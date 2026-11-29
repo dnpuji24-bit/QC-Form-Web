@@ -1,8 +1,10 @@
 import {useEffect, useRef, useState} from 'react'
 import type {ChangeEvent} from 'react'
+import {AutoComplete, Input} from 'antd'
 import type {User} from './types'
 import {canEditAccess, canViewAccess} from './accessControl'
 import {loadDraft, saveDraft} from './draftStore'
+import {loadOperationalResources, mergeResourceNames} from './masterOperationalResources'
 import {
   blankCultivatorRow, checkSymbols, CULTIVATOR_INTERVAL, CULTIVATOR_TITLE, cultivatorChecks,
   newCultivatorDraft, readCultivatorPhoto,
@@ -23,6 +25,8 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
   const [addingPhotos, setAddingPhotos] = useState(false)
   const [action, setAction] = useState<'save' | 'print' | 'excel'>()
   const photoInput = useRef<HTMLInputElement>(null)
+  const [names, setNames] = useState({mandor: [] as string[], asisten: [] as string[]})
+  const [masterUnavailable, setMasterUnavailable] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -33,6 +37,20 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
     })
     return () => { active = false }
   }, [draftKey])
+
+  useEffect(() => {
+    if (!editable) return
+    let active = true
+    void Promise.allSettled([loadOperationalResources('foreman'), loadOperationalResources('assistant')]).then(([foremen, assistants]) => {
+      if (!active) return
+      setNames({
+        mandor: foremen.status === 'fulfilled' ? mergeResourceNames(foremen.value) : [],
+        asisten: assistants.status === 'fulfilled' ? mergeResourceNames(assistants.value) : [],
+      })
+      setMasterUnavailable(foremen.status === 'rejected' || assistants.status === 'rejected')
+    })
+    return () => { active = false }
+  }, [editable])
 
   if (!draft) return <p role="status">Memuat draft Cultivator…</p>
   const report = draft
@@ -127,27 +145,27 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
     <fieldset className="cultivator-panel" disabled={editingDisabled}>
       <legend>Pemeriksaan per jam</legend>
       <p className="cultivator-hint">{CULTIVATOR_INTERVAL}</p>
-      <table className="cultivator-table" aria-label="Checklist kualitas Cultivator">
-        <colgroup><col className="cultivator-time"/><col className="cultivator-unit"/><col span={3}/>{editable && <col className="cultivator-remove"/>}</colgroup>
-        <thead>
-          <tr><th rowSpan={2} scope="col">Jam pemeriksaan</th><th rowSpan={2} scope="col">No. Unit</th><th colSpan={3} scope="colgroup">Checklist kualitas</th>{editable && <th rowSpan={2} scope="col">Aksi</th>}</tr>
-          <tr>{cultivatorChecks.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr>
-        </thead>
-        <tbody>
-          {report.rows.map((row, index) => <tr key={row.key}>
-            <td className="cultivator-entry" data-label="Jam pemeriksaan"><input type="time" aria-label={'Jam pemeriksaan ' + (index + 1)} value={row.time} onChange={e => changeRow(row.key, {time: e.target.value})}/></td>
-            <td className="cultivator-entry" data-label="No. Unit"><input aria-label={'No. Unit ' + (index + 1)} value={row.unit} maxLength={16} autoCapitalize="characters" onChange={e => changeRow(row.key, {unit: e.target.value})}/></td>
-            {cultivatorChecks.map(([key, label]) => <td key={key} data-label={label}>
-              <div className="cultivator-choices" role="group" aria-label={label + ', pemeriksaan ' + (index + 1)}>
-                {(['pass', 'fail'] as const).map(result => <button key={result} type="button" data-result={result}
-                  aria-label={result === 'pass' ? 'Sesuai' : 'Tidak sesuai'} aria-pressed={row[key] === result}
-                  onClick={() => changeRow(row.key, {[key]: row[key] === result ? '' : result})}>{checkSymbols[result]}</button>)}
-              </div>
-            </td>)}
-            {editable && <td className="cultivator-remove-cell"><button type="button" aria-label={'Hapus pemeriksaan ' + (index + 1)} onClick={() => removeRow(row)}>Hapus</button></td>}
-          </tr>)}
-        </tbody>
-      </table>
+      <div className="cultivator-checklist" data-editable={editable}>
+        <div className="cultivator-check-header" aria-hidden="true">
+          <span>Jam pemeriksaan</span><span>No. Unit</span>
+          {cultivatorChecks.map(([key, label]) => <span key={key}>{label}</span>)}
+          {editable && <span>Aksi</span>}
+        </div>
+        {report.rows.map((row, index) => <div className="cultivator-check-row" key={row.key} role="group" aria-label={'Pemeriksaan ' + (index + 1)}>
+          <h3>Pemeriksaan {index + 1}</h3>
+          <label className="cultivator-entry"><span>Jam pemeriksaan</span><input type="time" aria-label={'Jam pemeriksaan ' + (index + 1)} value={row.time} onChange={e => changeRow(row.key, {time: e.target.value})}/></label>
+          <label className="cultivator-entry"><span>No. Unit</span><input aria-label={'No. Unit ' + (index + 1)} value={row.unit} maxLength={16} autoCapitalize="characters" onChange={e => changeRow(row.key, {unit: e.target.value})}/></label>
+          {cultivatorChecks.map(([key, label]) => <div className="cultivator-criterion" key={key}>
+            <span>{label}</span>
+            <div className="cultivator-choices" role="group" aria-label={label + ', pemeriksaan ' + (index + 1)}>
+              {(['pass', 'fail'] as const).map(result => <button key={result} type="button" data-result={result}
+                aria-label={result === 'pass' ? 'Sesuai' : 'Tidak sesuai'} aria-pressed={row[key] === result}
+                onClick={() => changeRow(row.key, {[key]: row[key] === result ? '' : result})}>{checkSymbols[result]}</button>)}
+            </div>
+          </div>)}
+          {editable && <button className="cultivator-remove-row" type="button" aria-label={'Hapus pemeriksaan ' + (index + 1)} onClick={() => removeRow(row)}>Hapus</button>}
+        </div>)}
+      </div>
       <div className="cultivator-check-footer">
         {editable && <button type="button" onClick={() => {
           const row = blankCultivatorRow()
@@ -161,8 +179,11 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
       <legend>Catatan dan nama petugas</legend>
       <div className="cultivator-details">
         <label className="cultivator-notes">Catatan<textarea rows={3} maxLength={400} value={report.meta.notes} onChange={e => changeMeta('notes', e.target.value)}/></label>
-        <label>Nama Mandor<input value={report.meta.mandor} maxLength={55} onChange={e => changeMeta('mandor', e.target.value)}/></label>
-        <label>Nama Asisten<input value={report.meta.asisten} maxLength={55} onChange={e => changeMeta('asisten', e.target.value)}/></label>
+        <PersonnelField heading="Nama Mandor" kind="mandor" names={names.mandor} value={report.meta.mandor}
+          disabled={editingDisabled} onChange={value => changeMeta('mandor', value)}/>
+        <PersonnelField heading="Nama Asisten" kind="asisten" names={names.asisten} value={report.meta.asisten}
+          disabled={editingDisabled} onChange={value => changeMeta('asisten', value)}/>
+        {editable && masterUnavailable && <p className="cultivator-notes cultivator-hint" role="status">Sebagian daftar master belum bisa dimuat. Nama masih bisa diketik.</p>}
       </div>
     </fieldset>
     <fieldset className="cultivator-panel" disabled={editingDisabled}>
@@ -192,4 +213,31 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
       {message && <p role="status">{message}</p>}
     </div>
   </section>
+}
+
+function PersonnelField({heading, kind, names, value, disabled, onChange}: {
+  heading: string; kind: 'mandor' | 'asisten'; names: string[]; value: string; disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = 'cultivator-' + kind
+  return <div className="cultivator-person">
+    <label htmlFor={id}>{heading}</label>
+    <AutoComplete
+      id={id}
+      aria-label={heading}
+      value={value}
+      disabled={disabled}
+      allowClear
+      virtual={false}
+      options={names.map(name => ({value: name, label: name}))}
+      showSearch={{filterOption: (input, option) => {
+        const name = option?.value.toLocaleLowerCase('id') ?? ''
+        return input.trim().toLocaleLowerCase('id').split(/\s+/).every(term => name.includes(term))
+      }}}
+      onChange={onChange}
+      classNames={{popup: {root: 'cultivator-person-popup'}}}
+    >
+      <Input maxLength={55} autoComplete="off" placeholder={'Cari nama ' + kind}/>
+    </AutoComplete>
+  </div>
 }
