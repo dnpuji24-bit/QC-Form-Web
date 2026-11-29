@@ -90,6 +90,6 @@ export function buildBkmCandidates({date,daily=[],actual=[],history=[],monthly=[
  }
  return out.sort((a,b)=>a.pid.localeCompare(b.pid,undefined,{numeric:true})||a.description.localeCompare(b.description))
 }
-export function bkmAvailableCandidates(candidates,companyCode,wo,selectedIds=[],currentId=''){
- return candidates.filter(c=>c.company===key(companyCode)&&(!text(wo)||key(c.wo)===key(wo))&&(!selectedIds.includes(c.id)||c.id===currentId))
+export function bkmAvailableCandidates(candidates,companyCode,wo){
+ return candidates.filter(c=>c.company===key(companyCode)&&(!text(wo)||key(c.wo)===key(wo)))
 }
