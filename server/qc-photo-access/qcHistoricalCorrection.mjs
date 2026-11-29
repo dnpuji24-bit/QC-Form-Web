@@ -1,11 +1,9 @@
 import {isDeepStrictEqual} from 'node:util'
+import {isApprovedOwner} from './qcArchiveCore.mjs'
+import {areaOf,formValues,historicalPatch,num,optional,fertilizerCorrectionForm,planFertilizerCorrection} from '../../src/qcFertilizerCorrectionPlan.mjs'
+export {historicalPatch}
 // Historical corrections: trusted Owner, explicit version, narrow field allowlist.
-const norm=v=>String(v??'').trim().toLowerCase()
 const valid=(v,n)=>typeof v==='string'&&v.length<=n&&/^[A-Za-z0-9_-]+$/.test(v)
-const round=(v,n=2)=>{if(!Number.isFinite(v))throw Error('QC_HISTORICAL_INVALID_DATA');return Number(v.toFixed(n))}
-const num=v=>{if((typeof v!=='number'&&typeof v!=='string')||String(v).trim()===''||!Number.isFinite(Number(v))||Number(v)<0)throw Error('QC_HISTORICAL_INVALID_DATA');return Number(v)}
-const optional=v=>v===undefined||v===null||v===''?0:num(v)
-const areaOf=r=>num(r.actualAreaHa??r.area??r.resultArea)
 const version=s=>s.updateTime.seconds+':'+s.updateTime.nanoseconds
 function checkRow(s,id){
  if(!s.exists)throw Error('QC_HISTORICAL_CONFLICT')
@@ -13,57 +11,51 @@ function checkRow(s,id){
  if((r.id&&r.id!==id)||id.startsWith('qc-v2-')||r.operationalSaveId||r.operationalPhotoManifest||r.saveType!=='uploaded'||!['spray','fertilizer'].includes(r.formType))throw Error('QC_HISTORICAL_REVIEW_REQUIRED')
  return r
 }
-export function historicalPatch(row,changes){
- if(!changes||typeof changes!=='object'||Array.isArray(changes)||!Object.keys(changes).length)throw Error('INVALID_COMMAND')
- const keys=Object.keys(changes),allowed=row.formType==='spray'?['note','area']:['note','fillings']
- if(keys.some(k=>!allowed.includes(k)))throw Error('INVALID_COMMAND')
- const p={}
- if('note'in changes){
-  if(typeof changes.note!=='string'||changes.note.length>2000||changes.note.includes('[UNIT BERHENTI]'))throw Error('INVALID_COMMAND')
-  if(row.formType==='fertilizer'){
-   const suffix=String(row.catatan||row.noted||'').match(/(?:^|\s*\|\s*)\[UNIT BERHENTI\].*$/is)?.[0]?.replace(/^\s*\|\s*/,'')||''
-   p.catatan=[changes.note.trim(),suffix].filter(Boolean).join(' | ');p.noted=p.catatan
-  }else p.noted=changes.note.trim()
- }
- if('area'in changes||'fillings'in changes){
-  let area
-  if(row.formType==='spray'){
-   area=num(changes.area);if(area<=0)throw Error('QC_HISTORICAL_INVALID_DATA')
-   p.area=String(area)
-   if('resultArea'in row)p.resultArea=area
-   for(let i=1;i<=4;i++)if(row['pesticide'+i])p['estUsagePesticide'+i]=(num(row['dosage'+i])*area).toFixed(2)
-   p.estUsageAdjuvant=(optional(row.adjuvantDosage)*optional(row.waterRate)*area/1000).toFixed(2)
-  }else{
-   if(!Array.isArray(row.pengisianList)||!row.pengisianList.length||!Array.isArray(changes.fillings)||changes.fillings.length!==row.pengisianList.length||changes.fillings.length>100)throw Error('QC_HISTORICAL_INVALID_DATA')
-   p.pengisianList=row.pengisianList.map((old,i)=>{
-    const f=changes.fillings[i]
-    if(!f||typeof f!=='object'||Object.keys(f).sort().join(',')!=='hasilKerja,jumlah')throw Error('INVALID_COMMAND')
-    const jumlah=num(f.jumlah),hasilKerja=num(f.hasilKerja)
-    return {...old,jumlah,hasilKerja,dosisAktual:hasilKerja>0?round(jumlah/hasilKerja):0}
-   })
-   area=p.pengisianList.reduce((a,f)=>a+f.hasilKerja,0)
-   if(area<=0)throw Error('QC_HISTORICAL_INVALID_DATA')
-   const doses=p.pengisianList.map(f=>f.dosisAktual).filter(v=>v>0)
-   p.averageActualDosage=doses.length?round(doses.reduce((a,b)=>a+b,0)/doses.length):0
-   p.weightedActualDosage=round(p.pengisianList.reduce((a,f)=>a+f.jumlah,0)/area)
-   if('area'in row)p.area=area
-   if('resultArea'in row)p.resultArea=area
-  }
-  p.actualAreaHa=area
-  const minutes=optional(row.effectiveWorkingMinutes)
-  p.productivityHaPerHour=minutes>0?round(area/(minutes/60)):0
-  if(row.actualPlanMaterials!==undefined){
-   if(!Array.isArray(row.actualPlanMaterials))throw Error('QC_HISTORICAL_INVALID_DATA')
-   p.actualPlanMaterials=row.actualPlanMaterials.map(m=>({...m,totalMaterial:round(num(m.dosePerHa)*area,4)}))
-  }
- }
- return p
-}
 async function requireOwner(tx,db,actor){
  const p=(await tx.get(db.collection('users').doc(actor.uid))).data()
- if(!p||p.role!=='owner'||p.active!==true||!['approved','APPROVED'].includes(p.status)||!actor.email||norm(p.email)!==norm(actor.email))throw Error('OWNER_REQUIRED')
+ if(!isApprovedOwner(p,actor))throw Error('OWNER_REQUIRED')
  return p
 }
+
+// The original author and the operational photo manifest stay attached to the report.
+export async function correctOperationalFertilizer({db,actor,command,stamp}){
+ const {recordId,operationId,baseVersion,reason,changes}=command
+ const preview=command.action==='previewFertilizerCorrection'
+ if(!valid(recordId,160)||!recordId.startsWith('qc-v2-'))throw Error('INVALID_COMMAND')
+ const initial=preview&&changes===undefined
+ if(!initial&&(!valid(operationId,100)||typeof baseVersion!=='string'||typeof reason!=='string'||reason.trim().length<5||reason.length>300))throw Error('INVALID_COMMAND')
+ return db.runTransaction(async tx=>{
+  const profile=await requireOwner(tx,db,actor)
+  const q=db.collection('qc_records').doc(recordId),marker=db.collection('qc_archive_markers').doc(recordId)
+  const log=initial?null:db.collection('qc_admin_audit').doc('fertilizer_'+operationId)
+  const [qs,ms,ls]=await Promise.all([tx.get(q),tx.get(marker),log?tx.get(log):null])
+  if(ls?.exists){
+   const old=ls.data()
+   if(!preview&&old.action==='correctFertilizerQc'&&old.actorUid===actor.uid&&old.target===recordId&&old.baseVersion===baseVersion&&old.reason===reason.trim()&&isDeepStrictEqual(old.changes,changes))return {ok:true,replayed:true}
+   throw Error('QC_REVISION_CONFLICT')
+  }
+  const r=qs.data()
+  if(ms.exists||!r||r.id!==recordId||r.formType!=='fertilizer'||!r.ownerUid||!r.inputtedBy||!r.clientRevision||!r.operationalSaveId||
+     r.firestoreSaveState!=='confirmed'||!['draft','ready','uploaded'].includes(r.saveType))throw Error('QC_HISTORICAL_REVIEW_REQUIRED')
+  if(initial)return {ok:true,version:version(qs),record:fertilizerCorrectionForm(r)}
+  if(version(qs)!==baseVersion)throw Error('QC_REVISION_CONFLICT')
+  const actualRef=db.collection('daily_reports').doc('qcactual_'+recordId)
+  const [actual,linked]=await Promise.all([tx.get(actualRef),tx.get(db.collection('daily_reports').where('qcRecordId','==',recordId))])
+  const rows=r.multiPaddockMode?[...linked.docs].sort((a,b)=>a.id.localeCompare(b.id)):actual.exists?[actual]:[]
+  if(r.multiPaddockMode&&actual.exists||!r.multiPaddockMode&&linked.docs.some(s=>s.id!==actualRef.id))throw Error('QC_ACTUAL_LINK_CONFLICT')
+  const actualVersion=rows.length?rows.map(s=>s.id+'@'+version(s)).join(','):null
+  if(!preview&&command.baseActualVersion!==actualVersion)throw Error('QC_REVISION_CONFLICT')
+  const {patch,before,actualPatches,preview:planned}=planFertilizerCorrection(r,rows.map(s=>({id:s.id,data:s.data()})),changes)
+  if(preview)return {ok:true,version:baseVersion,actualVersion,...planned}
+  const revision='owner_'+operationId,username=profile.username||actor.uid
+  tx.update(q,{...patch,clientRevision:revision,operationalSaveId:revision,updatedAt:stamp(),updatedBy:username})
+  for(const item of actualPatches)tx.update(db.collection('daily_reports').doc(item.id),{...item.patch,updatedAt:stamp(),updatedBy:username,lastModifiedSource:'QC_OWNER_CORRECTION'})
+  tx.create(db.collection('qc_operational_audit').doc(recordId+':'+revision),{recordId,revision,actorUid:actor.uid,username,formType:r.formType,saveType:r.saveType,createdAt:stamp()})
+  tx.create(log,{action:'correctFertilizerQc',actorUid:actor.uid,target:recordId,reason:reason.trim(),baseVersion,revision,changes,before,after:patch,createdAt:stamp()})
+  return {ok:true,replayed:false}
+ })
+}
+
 export async function historicalQc({db,actor,command,stamp}){
  const {recordId,operationId,baseVersion,reason,changes}=command
  if(!valid(recordId,160))throw Error('INVALID_COMMAND')
@@ -73,7 +65,7 @@ export async function historicalQc({db,actor,command,stamp}){
   const marker=db.collection('qc_historical_correction_locks').doc(recordId)
   const qs=await tx.get(q),r=checkRow(qs,recordId)
   if(command.action==='previewHistoricalQc'&&changes===undefined){
-   return {ok:true,version:version(qs),record:{id:recordId,formType:r.formType,paddock:r.paddock||'',date:r.date||'',note:String(r.noted||r.catatan||'').replace(/\s*\|\s*\[UNIT BERHENTI\].*$/is,'').replace(/^\[UNIT BERHENTI\].*$/is,''),area:areaOf(r),fillings:Array.isArray(r.pengisianList)?r.pengisianList.map(f=>({jumlah:f.jumlah,hasilKerja:f.hasilKerja,jenisPupuk:f.jenisPupuk||''})):[]}}
+   return {ok:true,version:version(qs),record:formValues(r,recordId)}
   }
   const previewOnly=command.action==='previewHistoricalQc'
   if((!previewOnly&&command.action!=='correctHistoricalQc')||!valid(operationId,100)||typeof baseVersion!=='string'||typeof reason!=='string'||reason.trim().length<5||reason.length>300)throw Error('INVALID_COMMAND')

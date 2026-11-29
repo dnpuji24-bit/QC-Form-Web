@@ -9,7 +9,7 @@ if(process.env.FIREBASE_PROJECT_ID!==project||process.env.FIRESTORE_EMULATOR_HOS
 for(const k of ['GCLOUD_PROJECT','GOOGLE_CLOUD_PROJECT'])if(process.env[k]&&process.env[k]!==project)throw Error('INVALID_RUNTIME_PROJECT')
 const enabled=k=>{const v=process.env[k];if(v!==undefined&&!['true','false'].includes(v))throw Error('INVALID_FEATURE_FLAG');return v==='true'}
 const app=initializeApp({projectId:project,credential:applicationDefault()})
-const handler=createNativeAdminRuntime({db:getFirestore(app),auth:getAuth(app),stamp:()=>FieldValue.serverTimestamp(),allowedOrigin:process.env.QC_ADMIN_ALLOWED_ORIGIN,writesEnabled:enabled('QC_NATIVE_ADMIN_WRITES_ENABLED'),archiveEnabled:enabled('QC_ARCHIVE_ENABLED'),historicalEnabled:enabled('QC_HISTORICAL_ENABLED'),nameRequestsEnabled:enabled('QC_NAME_REQUESTS_ENABLED')})
+const handler=createNativeAdminRuntime({db:getFirestore(app),auth:getAuth(app),stamp:()=>FieldValue.serverTimestamp(),allowedOrigin:process.env.QC_ADMIN_ALLOWED_ORIGIN,writesEnabled:enabled('QC_NATIVE_ADMIN_WRITES_ENABLED'),archiveEnabled:enabled('QC_ARCHIVE_ENABLED'),historicalEnabled:enabled('QC_HISTORICAL_ENABLED'),nameRequestsEnabled:enabled('QC_NAME_REQUESTS_ENABLED'),fertilizerAdminEnabled:enabled('QC_FERTILIZER_ADMIN_ENABLED')})
 const server=createServer((req,res)=>{void handler(req,res).catch(()=>{if(!res.headersSent){res.writeHead(500,{'Cache-Control':'no-store'});res.end()}else res.destroy()})})
 server.requestTimeout=15000
 server.headersTimeout=10000

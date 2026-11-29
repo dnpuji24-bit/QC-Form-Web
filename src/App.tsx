@@ -3,7 +3,7 @@ import type { TableColumnsType } from 'antd'
 import {NativeAccountSettings} from './NativeAccountSettings'
 import {QcReleaseInfo} from './qcReleaseInfo'
 import {NativeHistoricalQcCorrection,canCorrectHistoricalQc} from './NativeHistoricalQcCorrection'
-import {NativeQcArchive,canArchiveQc,archiveQcFromPortal} from './NativeQcArchive'
+import {NativeQcArchive,canArchiveQc,archiveQcFromPortal,canManageFertilizerQc} from './NativeQcArchive'
 import {nativePortalEnabled} from './qcNativePortalConfig'
 import {qcMasterFirestoreEnabled} from './qcMasterDataFirestore'
 import {qcFirestoreOnly} from './qcCutover'
@@ -172,7 +172,7 @@ export default function App({embedded=false,requestedView,onViewChange}:{embedde
  function saveSession(nextToken:string,nextUser:User){setToken(nextToken);setUser(nextUser);setSessionNeedsVerification(false);setReloginOpen(false);persistSession(nextToken,nextUser);void hydrateUserAccess(nextUser).then(hydrated=>{setUser(hydrated);persistSession(nextToken,hydrated)});queueMicrotask(()=>{void refreshAfterLogin(nextToken)})}
  async function refreshAfterLogin(nextToken:string){try{const masterResult=await qcApi.masterData(nextToken);if(masterResult.data){setMaster(masterResult.data);if(!qcMasterFirestoreEnabled)localStorage.setItem(MASTER_KEY,JSON.stringify(masterResult.data))}}catch(error){setMessage(error instanceof Error?error.message:'Master data awal gagal dimuat')}}
  function clearSession(){setSessionNeedsVerification(false);setToken('');setUser(null);setRecords([]);setEditingSprayRecords([]);setEditingFertilizerRecords([]);clearPersistedSession()}async function logout(){try{if(token&&!nativePortalEnabled)await qcApi.logout(token)}catch{}await signOutFirebaseBridge();clearSession()}
- function handleSpraySaved(nextRecords:QcRecord[]){setRecords(old=>[...nextRecords,...old.filter(existing=>!nextRecords.some(record=>record.id===existing.id))]);setEditingSprayRecords([])}function handleFertilizerSaved(nextRecords:QcRecord[]){setRecords(old=>[...nextRecords,...old.filter(existing=>!nextRecords.some(record=>record.id===existing.id))]);setEditingFertilizerRecords([])}
+ function handleSpraySaved(nextRecords:QcRecord[]){setRecords(old=>[...nextRecords,...old.filter(existing=>!nextRecords.some(record=>record.id===existing.id))]);setEditingSprayRecords([])}function handleFertilizerSaved(nextRecords:QcRecord[],options?:{keepEditing:boolean}){setRecords(old=>[...nextRecords,...old.filter(existing=>!nextRecords.some(record=>record.id===existing.id))]);if(!options?.keepEditing)setEditingFertilizerRecords([])}
  function startEdit(record:QcRecord){if(!user)return;setMessage('');if(record.formType==='spray'){if(!canEditSpray(user,record))return;const group=records.filter(item=>sameSpraySession(record,item)&&isOperationalQcId(record.id)===isOperationalQcId(item.id)&&canEditSpray(user,item));setEditingSprayRecords(group.length?group:[record]);setEditingFertilizerRecords([]);setView('spray');return}if(!canEditFertilizer(user,record))return;const group=records.filter(item=>sameFertilizerSession(record,item)&&isOperationalQcId(record.id)===isOperationalQcId(item.id)&&canEditFertilizer(user,item));setEditingSprayRecords([]);setEditingFertilizerRecords(group.length?group:[record]);setView('fertilizer')}
  function openRecords(preset:RecordPreset={}){setRecordPreset({...preset});setView('records')}
  async function finalize(record:QcRecord){const targets=record.formType==='fertilizer'?records.filter(item=>sameFertilizerSession(record,item)&&canFinalize(user!,item)):records.filter(item=>sameSpraySession(record,item)&&canFinalize(user!,item));if(!targets.length)return;setBusy(true);setMessage('');let queued=0,retrying=0,completed=0,failed=0,lastError='';for(const target of targets){try{const result=await sendOrQueue(token,'finalizeRecord',{...target,saveType:'ready'});const state=String(result.uploadState||(result.queued?'queued':'uploaded'));if(result.queued){queued++;if(state==='failed')retrying++}const next:QcRecord={...target,...(result.clientRevision?{clientRevision:result.clientRevision,firestoreSaveState:'queued'}:{}),saveType:state==='uploaded'?'uploaded':'upload_queued',uploadState:state,uploadStateUpdatedAt:new Date().toISOString()};setRecords(old=>old.map(item=>item.id===target.id?next:item));completed++}catch(error){failed++;lastError=error instanceof Error?error.message:'Upload unit gagal';if(/sesi|login|izin|auth/i.test(lastError))break}}const parts=[`${completed} dari ${targets.length} unit diproses`];if(queued-retrying>0)parts.push(`${queued-retrying} dalam antrean`);if(retrying)parts.push(`${retrying} akan dicoba ulang otomatis`);if(failed)parts.push(`${failed} gagal${lastError?`: ${lastError}`:''}`);setMessage(parts.join('; ')+'.');setBusy(false)}
@@ -212,9 +212,9 @@ export default function App({embedded=false,requestedView,onViewChange}:{embedde
     const reason=window.prompt('Alasan pengarsipan QC '+record.paddock+' ('+record.date+')')
     if(reason===null)return
     if(reason.trim().length<5||reason.length>300){setMessage('Alasan harus 5–300 karakter.');return}
-    if(!window.confirm('Arsipkan QC beserta Actual Plan terkait?'))return
+    if(!window.confirm('Hapus laporan ini dari Data QC aktif? Laporan dan Actual Plan terkait akan masuk arsip.'))return
     setBusy(true);setMessage('')
-    try{await archiveQcFromPortal(record,reason.trim());setRecords(old=>old.filter(item=>item.id!==record.id));setEditingSprayRecords(old=>old.filter(item=>item.id!==record.id));setEditingFertilizerRecords(old=>old.filter(item=>item.id!==record.id));setMessage('QC diarsipkan. Verifikasi dashboard dan Actual Plan.')}
+    try{await archiveQcFromPortal(user,record,reason.trim());setRecords(old=>old.filter(item=>item.id!==record.id));setEditingSprayRecords(old=>old.filter(item=>item.id!==record.id));setEditingFertilizerRecords(old=>old.filter(item=>item.id!==record.id));setMessage('Laporan QC dipindahkan ke arsip.')}
     catch(error){setMessage(error instanceof Error?error.message:'Pengarsipan gagal. Periksa status sebelum mencoba lagi.')}finally{setBusy(false)}
     return
   }if(qcFirestoreOnly){setMessage('Penghapusan ditahan selama cutover Firestore; tidak ada data yang dihapus.');return}if(isOperationalQcId(record.id)){setMessage('Penghapusan QC baru belum diaktifkan.');return}if(!user||!canDelete(user))return;if(!window.confirm(`Hapus record ${record.paddock} (${record.date})?`))return;if(!navigator.onLine){setMessage('Penghapusan membutuhkan koneksi internet agar konsisten dengan Spreadsheet.');return}setBusy(true);setMessage('');try{await qcApi.deleteRecord(token,record.id);await removeQcActualFromFirestore(record.id).catch(error=>console.info('Actual turunan QC belum terhapus dari Firestore.',error));discardQueuedRecord(record.id);setRecords(old=>old.filter(item=>item.id!==record.id));setEditingSprayRecords(old=>old.filter(item=>item.id!==record.id));setEditingFertilizerRecords(old=>old.filter(item=>item.id!==record.id));setMessage('Record berhasil dihapus.')}catch(error){setMessage(error instanceof Error?error.message:'Hapus record gagal')}finally{setBusy(false)}}
@@ -332,6 +332,8 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
       const historicalFirestoreCheck = !isOperationalQcId(record.id) && qcFirestoreOnly
       return <div className="row-actions">
         {editable && <Button size="small" onClick={() => onEdit(record)}>{record.saveType === 'uploaded' ? 'Koreksi' : 'Edit Session'}</Button>}
+        {(!editable || record.multiPaddockMode) && canManageFertilizerQc(user, record) && <Button size="small" disabled={loading}
+          onClick={() => setHistoricalRecord(record)}>{record.multiPaddockMode ? 'Edit per Paddock' : 'Edit Laporan'}</Button>}
         {canCorrectHistoricalQc(user, record) && <Button size="small" disabled={loading || historicalRecord !== null}
           onClick={() => setHistoricalRecord(record)}>Koreksi Historis</Button>}
         <Button size="small" onClick={() => setReportRecord(record)}>Laporan</Button>
@@ -344,7 +346,7 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
         {(uploadInfo.state === 'failed' || uploadInfo.state === 'queued') && record.firestoreSaveState !== 'queued' &&
           <Button size="small" disabled={loading} onClick={() => onRetry(record)}>Coba Lagi</Button>}
         {(qcFirestoreOnly ? canArchiveQc(user, record) : canDelete(user)) &&
-          <Button size="small" danger disabled={loading} onClick={() => onDelete(record)}>{qcFirestoreOnly ? 'Arsipkan' : 'Hapus'}</Button>}
+          <Button size="small" danger disabled={loading} onClick={() => onDelete(record)}>{qcFirestoreOnly && !canManageFertilizerQc(user, record) ? 'Arsipkan' : 'Hapus'}</Button>}
       </div>
     } },
   ]
@@ -358,9 +360,9 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
       <div><div className="eyebrow">MONITORING</div><Typography.Title level={2}>Data QC</Typography.Title></div>
       <YinYangRefreshButton busy={loading} label="Refresh" className="qc-refresh-button" onClick={onRefresh}/>
     </div>
-    {historicalRecord&&canCorrectHistoricalQc(user,historicalRecord)&&<NativeHistoricalQcCorrection
+    {historicalRecord&&(canCorrectHistoricalQc(user,historicalRecord)||canManageFertilizerQc(user,historicalRecord))&&<NativeHistoricalQcCorrection
       key={user.firebaseUid+'|'+historicalRecord.id} record={historicalRecord} user={user}
-      onClose={()=>setHistoricalRecord(null)} onSaved={onRefresh}/>}
+      operational={canManageFertilizerQc(user,historicalRecord)} onClose={()=>setHistoricalRecord(null)} onSaved={onRefresh}/>}
     <div role="group" aria-label="Filter Data QC" className="record-filters qc-record-filters">
       <Input aria-label="Cari Data QC" placeholder="Cari seluruh data: paddock, unit, activity, bahan, catatan…" value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label="Jenis form" value={type} onChange={e=>setType(e.target.value as typeof type)}>

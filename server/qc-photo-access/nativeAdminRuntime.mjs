@@ -2,11 +2,11 @@
 // First release is read-only. No operational mutations unless explicitly enabled.
 import {createNativeAdminHandler} from './nativeAdminHttp.mjs'
 const norm=v=>String(v??'').trim().toLowerCase()
-export function createNativeAdminRuntime({db,auth,stamp,allowedOrigin,writesEnabled=false,archiveEnabled=false,historicalEnabled=false,nameRequestsEnabled=false}){
+export function createNativeAdminRuntime({db,auth,stamp,allowedOrigin,writesEnabled=false,archiveEnabled=false,historicalEnabled=false,nameRequestsEnabled=false,fertilizerAdminEnabled=false}){
  const origin=new URL(allowedOrigin)
  if(origin.protocol!=='https:'||origin.origin!==allowedOrigin)throw Error('INVALID_HTTPS_ORIGIN')
- if(!writesEnabled&&(archiveEnabled||historicalEnabled||nameRequestsEnabled))throw Error('WRITE_GATE_REQUIRED')
- const admin=createNativeAdminHandler({db,auth,stamp,allowedOrigin,archiveEnabled,historicalEnabled,nameRequestsEnabled})
+ if(!writesEnabled&&(archiveEnabled||historicalEnabled||nameRequestsEnabled||fertilizerAdminEnabled))throw Error('WRITE_GATE_REQUIRED')
+ const admin=createNativeAdminHandler({db,auth,stamp,allowedOrigin,archiveEnabled,historicalEnabled,nameRequestsEnabled,fertilizerAdminEnabled})
  return async(req,res)=>{
   const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data))}
   res.setHeader('Cache-Control','no-store')

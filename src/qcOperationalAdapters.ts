@@ -2,7 +2,7 @@ import {doc,getDocFromServer,setDoc,serverTimestamp} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {nativePortalEnabled} from './qcNativePortalConfig'
 import {canSyncVerifiedNativeUid} from './nativeOfflineRuntime'
-import {enqueueOperationalBatch,flushOperationalJobs,listOperationalJobs,type OperationalJob} from './qcOperationalQueue.mjs'
+import {enqueueAvailableOperationalBatch,enqueueOperationalBatch,flushOperationalJobs,listOperationalJobs,type OperationalJob} from './qcOperationalQueue.mjs'
 import {commitOperationalQc,type AtomicQcInput} from './qcAtomicFirestoreAdapter'
 import type {QcSaveIntent} from './qcFormSaveIntent.mjs'
 import type {QcRecord} from './types'
@@ -39,6 +39,9 @@ export async function queueOperationalQc(record:QcRecord,intent:QcSaveIntent,act
 }
 export async function queueOperationalSession(items:Array<{record:QcRecord;intent:QcSaveIntent}>){
   return enqueueOperationalBatch(items.map(({record,intent})=>makeJob(record,intent,'syncRecord')))
+}
+export async function queueAvailableOperationalSession(items:Array<{record:QcRecord;intent:QcSaveIntent}>){
+  return enqueueAvailableOperationalBatch(items.map(({record,intent})=>makeJob(record,intent,'syncRecord')))
 }
 export async function operationalQueuedRecords():Promise<PersistedQcJob[]>{
   const {uid}=requireSession()

@@ -27,12 +27,13 @@ async function transaction(factory,mode,run) {
   const db=await openOperationalQueue(factory);
   try {
     return await new Promise((resolve,reject)=>{
-      const tx=db.transaction('jobs',mode);let result;
+      const tx=db.transaction('jobs',mode);let result,abortReason;
       tx.oncomplete=()=>resolve(result);
-      tx.onabort=()=>reject(tx.error||Error('Queue transaction aborted'));
+      tx.onabort=()=>reject(abortReason||tx.error||Error('Penyimpanan antrean QC di perangkat dibatalkan. Periksa antrean sebelum mencoba lagi.'));
       tx.onerror=()=>reject(tx.error||Error('Queue transaction failed'));
-      try {run(tx.objectStore('jobs'),value=>{result=value})}
-      catch(error){tx.abort();reject(error)}
+      const abort=error=>{abortReason=error;tx.abort()};
+      try {run(tx.objectStore('jobs'),value=>{result=value},abort)}
+      catch(error){abort(error)}
     });
   } finally {db.close()}
 }
@@ -108,8 +109,8 @@ export function flushOperationalJobs(uid,deps,factory) {
   running.set(workerKey,promise);return promise;
 }
 
- // A session is accepted locally in one IndexedDB transaction, never partially.
-export async function enqueueOperationalBatch(jobs,factory) {
+// Check for existing jobs and insert eligible jobs in the same transaction.
+async function enqueueBatch(jobs,factory,skipPending) {
   if(!Array.isArray(jobs)||!jobs.length)throw Error('Empty QC batch');
   const uid=jobs[0].uploaderUid, ids=new Set();
   const rows=jobs.map(job=>{
@@ -117,14 +118,30 @@ export async function enqueueOperationalBatch(jobs,factory) {
     ids.add(job.record.id);
     return {...structuredClone(job),id:operationalQueueId(uid,job.record.id,job.record.clientRevision),createdAt:Date.now()};
   });
-  return transaction(factory,'readwrite',(store,done)=>{
+  return transaction(factory,'readwrite',(store,done,abort)=>{
     const req=store.getAll();
     req.onsuccess=()=>{
-      if(req.result.some(j=>j.uploaderUid===uid&&ids.has(j.record.id))){
-        store.transaction.abort();return;
+      const conflicts=req.result.filter(j=>j.uploaderUid===uid&&ids.has(j.record.id));
+      if(conflicts.length&&!skipPending){
+        const units=[...new Set(conflicts.map(j=>String(j.record.noUnit||'').trim()).filter(Boolean))];
+        const label=units.length?'Unit '+units.join(', '):'Sebagian unit di sesi ini';
+        const error=Error(label+' masih dalam antrean QC. Simpan sesi ini belum diproses. Cek Data QC pada HP ini dan tunggu konfirmasi sebelum menyimpan ulang.');
+        error.code='QC_QUEUE_UNIT_PENDING';
+        abort(error);return;
       }
-      for(const row of rows)store.add(row);
-      done(rows);
+      const pendingRecordIds=[...new Set(conflicts.map(j=>j.record.id))];
+      const pending=new Set(pendingRecordIds);
+      const queued=rows.filter(row=>!pending.has(row.record.id));
+      for(const row of queued)store.add(row);
+      done({queued,pendingRecordIds});
     };
   });
+}
+
+export async function enqueueOperationalBatch(jobs,factory){
+  return (await enqueueBatch(jobs,factory,false)).queued;
+}
+
+export function enqueueAvailableOperationalBatch(jobs,factory){
+  return enqueueBatch(jobs,factory,true);
 }

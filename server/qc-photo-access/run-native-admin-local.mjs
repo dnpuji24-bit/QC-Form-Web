@@ -10,7 +10,7 @@ if(process.env.GCLOUD_PROJECT!==projectId||!local(process.env.FIRESTORE_EMULATOR
 const origin=process.env.QC_ADMIN_ORIGIN||'http://localhost:5173'
 if(!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))throw Error('Local origin required')
 const app=initializeApp({projectId})
-const handler=createNativeAdminHandler({db:getFirestore(app),auth:getAuth(app),stamp:()=>FieldValue.serverTimestamp(),allowedOrigin:origin})
+const handler=createNativeAdminHandler({db:getFirestore(app),auth:getAuth(app),stamp:()=>FieldValue.serverTimestamp(),allowedOrigin:origin,fertilizerAdminEnabled:process.env.QC_FERTILIZER_ADMIN_ENABLED==='true'})
 const server=createServer((req,res)=>{if(req.url!=='/native-admin'){res.writeHead(404);res.end();return}void handler(req,res)})
 server.requestTimeout=15000
 server.listen(8787,'127.0.0.1',()=>console.log('Local native admin ready on 127.0.0.1:8787/native-admin'))

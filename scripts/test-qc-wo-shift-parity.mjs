@@ -118,7 +118,7 @@ test('Fertilizer recipe, Spray dosing and photo/queue pipeline are preserved',()
  assert.match(fert,/const first=matched\?\.materials\[0\],choices=fertilizerChoices/)
  assert.match(fert,/if\(!c\.fillings\.length\)/)
  assert.match(spray,/queueFormSession\(operationalItems\)/)
- assert.match(fert,/queueFormSession\(operationalItems\)/)
+ assert.match(fert,/queueAvailableFertilizerUnits\(operationalItems\)/)
  const picker=read('src/QcWorkOrderSmartSearch.tsx')
  for(const name of ['role="combobox"','role="listbox"',"ArrowDown","ArrowUp","Escape","onSelect(row)"]){
   assert.ok(picker.includes(name),'Missing keyboard smartsearch contract '+name)
