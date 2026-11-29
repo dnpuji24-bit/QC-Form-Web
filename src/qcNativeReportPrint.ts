@@ -123,6 +123,10 @@ function waitForPrintImage(image: HTMLImageElement): Promise<void> {
 
 /** Opens the system print dialog; choose "Save as PDF" for a selectable A4 PDF. */
 export async function printQcReportA4(root: HTMLElement, fileName: string): Promise<void> {
+  return openQcPrintDialog(fileName, QC_REPORT_PRINT_CSS, doc => doc.body.append(preparePrintableQcReport(root, doc)))
+}
+
+export async function openQcPrintDialog(fileName: string, css: string, render: (doc: Document) => void): Promise<void> {
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden', 'true')
   frame.setAttribute('title', 'Print QC A4')
@@ -137,10 +141,9 @@ export async function printQcReportA4(root: HTMLElement, fileName: string): Prom
     doc.close()
     doc.title = fileName.replace(/[^A-Za-z0-9_. -]+/g, '_')
     const style = doc.createElement('style')
-    style.textContent = QC_REPORT_PRINT_CSS
+    style.textContent = css
     doc.head.append(style)
-    const printable = preparePrintableQcReport(root, doc)
-    doc.body.append(printable)
+    render(doc)
     await Promise.all(Array.from(doc.querySelectorAll<HTMLImageElement>('img')).map(waitForPrintImage))
     if (doc.fonts) await doc.fonts.ready
     await new Promise<void>(resolve => printWindow.requestAnimationFrame(() => resolve()))

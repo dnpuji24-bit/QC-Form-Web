@@ -1,13 +1,17 @@
-import {useEffect,useState} from 'react'
+import {lazy,Suspense,useEffect,useState} from 'react'
 import {Alert,Button,Card,Tag,Typography} from 'antd'
 import {firebaseAuth} from './firebase'
 import {operationalQueuedRecords} from './qcOperationalAdapters'
 import type {OfflineLease} from './qcOfflineLease.mjs'
 import BkmWorkspace from './BkmWorkspace'
+import {canViewAccess} from './accessControl'
+
+const CultivatorForm=lazy(()=>import('./CultivatorForm'))
 
 type QueueRow={id:string;date:string;paddock:string;unit:string;form:string}
 const entries=[
  {key:'qc',title:'Form QC',permissions:['qc_spraying','qc_fertilizer','qc_records','qc_dashboard']},
+ {key:'cultivator',title:'QC Cultivator',permissions:['qc_cultivator']},
  {key:'monthly',title:'Monthly Plan',permissions:['data_plan_monthly','data_plan_monthly_import']},
  {key:'daily',title:'Daily Plan',permissions:['data_plan_daily','data_plan_daily_import']},
  {key:'actual',title:'Actual Plan',permissions:['data_plan_actual','data_plan_actual_import']},
@@ -25,7 +29,7 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
  const [checking,setChecking]=useState(false)
  const user=lease.user
  const permits=(keys:string[])=>keys.some(key=>['view','edit'].includes(user.permissions?.[key]||'none'))
- const menus=entries.filter(item=>permits(item.permissions))
+ const menus=entries.filter(item=>item.key==='cultivator'?canViewAccess(user,'qc_cultivator'):permits(item.permissions))
  const canSeeQueue=permits(['qc_records','qc_spraying','qc_fertilizer'])
  async function loadQueue(){
   setBusy(true);setError('');setRows([])
@@ -51,7 +55,7 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
   <Alert type="warning" showIcon message="Akses lokal — belum diverifikasi ulang"
    description={'Izin terakhir diverifikasi '+new Date(lease.verifiedAt).toLocaleString('id-ID')+'. Berlaku sampai '+new Date(lease.expiresAt).toLocaleString('id-ID')+'. Ini bukan login Firebase baru. Data server dan pengaturan pengguna membutuhkan koneksi; antrean lokal tidak dihapus.'}/>
   {chosen?<Card title={chosen.title} extra={<Button onClick={()=>setSelected('')}>Menu Utama</Button>}>
-    {chosen.key==='bkm'?<BkmWorkspace user={user} offlineOnly/>:chosen.key==='qc'&&canSeeQueue?<><Alert type="info" message="Antrean QC milik akun ini" description="Belum merupakan konfirmasi Firestore. Input dan edit form penuh tersedia setelah verifikasi online atau pada workspace yang sudah dibuka sebelum koneksi putus."/>
+    {chosen.key==='cultivator'?<Suspense fallback={<p role="status">Memuat QC Cultivator…</p>}><CultivatorForm user={user}/></Suspense>:chosen.key==='bkm'?<BkmWorkspace user={user} offlineOnly/>:chosen.key==='qc'&&canSeeQueue?<><Alert type="info" message="Antrean QC milik akun ini" description="Belum merupakan konfirmasi Firestore. Input dan edit form penuh tersedia setelah verifikasi online atau pada workspace yang sudah dibuka sebelum koneksi putus."/>
      <Button loading={busy} onClick={()=>void loadQueue()} style={{margin:'12px 0'}}>Muat ulang antrean lokal</Button>
      {error&&<Alert type="error" message={error}/>}
      {!busy&&!rows.length&&<Typography.Paragraph>Belum ada antrean operasional yang dapat ditampilkan.</Typography.Paragraph>}

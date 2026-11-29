@@ -4,7 +4,7 @@ import {collection,getDocsFromServer,query,orderBy,limit} from 'firebase/firesto
 import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {listNativeRegistrations,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
-import {PERMISSION_CATALOG,defaultPermissionsForRole,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
+import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
 import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
 import './native-users-access.css'
 
@@ -13,8 +13,8 @@ type View='users'|'permissions'|'registrations'|'logs'
 const endpoint=import.meta.env.VITE_QC_NATIVE_ADMIN_URL as string|undefined
 const validMode=(v:unknown):v is AccessMode=>v==='none'||v==='view'||v==='edit'
 const permissionsFor=(role:NativeRegistrationRole,raw?:Record<string,unknown>):NativeRolePermissions=>{
- const defaults=defaultPermissionsForRole(role)
  const saved=Object.fromEntries(Object.entries(raw||{}).filter(([,mode])=>validMode(mode))) as NativeRolePermissions
+ const defaults=normalizedPermissions({role,permissions:saved})
  return Object.fromEntries(PERMISSION_CATALOG.map(p=>{
    const value=saved[p.key]
    if(p.reportAction)return[p.key,qcReportPermissionMode({role,permissions:saved},p.key as QcReportPermission)]

@@ -1,4 +1,4 @@
-import {useContext,useEffect,useState} from 'react'
+import {lazy,Suspense,useContext,useEffect,useState} from 'react'
 import {Button,Layout,Tag,Typography,Alert} from 'antd'
 import {signOut} from 'firebase/auth'
 import {firebaseAuth} from './firebase'
@@ -21,11 +21,14 @@ import MasterPaddockWorkspace from './MasterPaddockWorkspace'
 import BkmWorkspace from './BkmWorkspace'
 import './native-sidebar.css'
 
+const CultivatorForm=lazy(()=>import('./CultivatorForm'))
+
 type Destination={id:string;label:string;keys:PermissionKey[]}
 const qc:Destination[]=[
  {id:'qc/dashboard',label:'Dashboard QC',keys:['qc_dashboard']},
  {id:'qc/spray',label:'Input Spraying',keys:['qc_spraying']},
  {id:'qc/fertilizer',label:'Input Fertilizer',keys:['qc_fertilizer']},
+ {id:'qc/cultivator',label:'QC Cultivator',keys:['qc_cultivator']},
  {id:'qc/records',label:'Data QC',keys:['qc_records']},
  {id:'qc/logs',label:'Activity Logs',keys:['qc_logs']},
  {id:'qc/settings',label:'Pengaturan',keys:['qc_settings']},
@@ -60,6 +63,7 @@ export default function NativeSidebarPortal(){
  const [opened,setOpened]=useState<string[]>(['data','plan'])
  const [collapsed,setCollapsed]=useState(()=>window.innerWidth<800)
  const [qcOpened,setQcOpened]=useState(false)
+ const [cultivatorOpened,setCultivatorOpened]=useState(false)
  const [qcView,setQcView]=useState<QcWorkspaceView>('dashboard')
  const [planOpened,setPlanOpened]=useState(false)
  const [planView,setPlanView]=useState<PlanTab>('monthly')
@@ -70,14 +74,16 @@ export default function NativeSidebarPortal(){
  const destinations=[...qc,...plan,...master,...operations,...reporting].filter(allowed)
  const canUsers=user?.role==='owner'&&!offline
  const current=selected==='home'||selected==='users'&&canUsers||destinations.some(x=>x.id===selected)?selected:'home'
- const qcActive=current.startsWith('qc/')
+ const cultivatorActive=current==='qc/cultivator'
+ const qcActive=current.startsWith('qc/')&&!cultivatorActive
  const planActive=current.startsWith('plan/')&&current!=='plan/bkm'
  useEffect(()=>{if(current!==selected)setSelected(current)},[current,selected])
  if(!user)return null
  const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id])
  function navigate(id:string){
   if(id!=='home'&&!(id==='users'&&canUsers)&&!destinations.some(x=>x.id===id))return
-  if(id.startsWith('qc/')){setQcView(id.slice(3) as QcWorkspaceView);setQcOpened(true)}
+  if(id==='qc/cultivator')setCultivatorOpened(true)
+  else if(id.startsWith('qc/')){setQcView(id.slice(3) as QcWorkspaceView);setQcOpened(true)}
   if(id.startsWith('plan/')&&id!=='plan/bkm'){setPlanView(id.slice(5) as PlanTab);setPlanOpened(true)}
   setSelected(id)
   if(window.innerWidth<800)setCollapsed(true)
@@ -119,6 +125,7 @@ export default function NativeSidebarPortal(){
      {canUsers&&<Button onClick={()=>navigate('users')}>Buka Users &amp; Access</Button>}
     </div></div>}
     {qcOpened&&<div hidden={!qcActive}><App embedded requestedView={qcView} onViewChange={v=>{setQcView(v);if(qcActive&&destinations.some(d=>d.id==='qc/'+v))setSelected('qc/'+v)}}/></div>}
+    {cultivatorOpened&&canViewAccess(user,'qc_cultivator')&&<div hidden={!cultivatorActive}><Suspense fallback={<p role="status">Memuat QC Cultivator…</p>}><CultivatorForm user={user}/></Suspense></div>}
     {planOpened&&<div hidden={!planActive}><PlanWorkspace embedded requestedTab={planView} user={user} onTabChange={v=>{setPlanView(v);if(planActive&&destinations.some(d=>d.id==='plan/'+v))setSelected('plan/'+v)}}/></div>}
     {current==='plan/bkm'&&<BkmWorkspace user={user}/>}
     {current==='paddock'&&<MasterPaddockWorkspace user={user}/>}

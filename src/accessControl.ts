@@ -8,6 +8,7 @@ export type PermissionKey=
   |'qc_dashboard'
   |'qc_spraying'
   |'qc_fertilizer'
+  |'qc_cultivator'
   |'qc_records'
   |'qc_logs'
   |'qc_settings'
@@ -37,6 +38,7 @@ export const PERMISSION_CATALOG:PermissionItem[]=[
   {key:'qc_dashboard',group:'Form QC',menu:'Dashboard',subMenu:'Dashboard',editable:false},
   {key:'qc_spraying',group:'Form QC',menu:'Input Spraying',subMenu:'Input Spraying',editable:true},
   {key:'qc_fertilizer',group:'Form QC',menu:'Input Fertilizer',subMenu:'Input Fertilizer',editable:true},
+  {key:'qc_cultivator',group:'Form QC',menu:'QC Cultivator',subMenu:'Input Cultivator',editable:true},
   {key:'qc_records',group:'Form QC',menu:'Data QC',subMenu:'Data QC / laporan',editable:true},
   {key:'qc_spray_report_edit',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Edit laporan',editable:true,reportAction:'edit'},
   {key:'qc_spray_report_delete',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Hapus laporan',editable:true,reportAction:'delete'},
@@ -71,7 +73,7 @@ function merge(...parts:UserPermissions[]):UserPermissions{return Object.assign(
 export function defaultPermissionsForRole(role:Role):UserPermissions{
   if(role==='owner')return setAll('edit')
   if(role==='asisten')return merge(setAll('none'),{
-    qc_dashboard:'view',qc_spraying:'edit',qc_fertilizer:'edit',qc_records:'edit',qc_logs:'view',qc_settings:'edit',
+    qc_dashboard:'view',qc_spraying:'edit',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'edit',qc_logs:'view',qc_settings:'edit',
     data_plan_summary:'view',data_plan_monthly:'edit',data_plan_monthly_import:'edit',data_plan_daily:'edit',data_plan_daily_import:'edit',
     data_plan_actual:'edit',data_plan_actual_import:'edit',data_plan_reconciliation:'view',
     data_master_paddock_list:'view',data_master_paddock_import:'edit',
@@ -80,8 +82,8 @@ export function defaultPermissionsForRole(role:Role):UserPermissions{
   } as UserPermissions)
   if(role==='manager')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'view',data_unit_dispatch:'view',data_master_employees:'view'} as UserPermissions)
   if(role==='admin')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'edit'} as UserPermissions)
-  if(role==='mandor_spraying')return merge(setAll('none'),{qc_dashboard:'view',qc_spraying:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view'} as UserPermissions)
-  if(role==='mandor_fertilizer')return merge(setAll('none'),{qc_dashboard:'view',qc_fertilizer:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view'} as UserPermissions)
+  if(role==='mandor_spraying')return merge(setAll('none'),{qc_dashboard:'view',qc_spraying:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view'} as UserPermissions)
+  if(role==='mandor_fertilizer')return merge(setAll('none'),{qc_dashboard:'view',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view'} as UserPermissions)
   if(role==='pengunjung')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'view'} as UserPermissions)
   return NONE
 }
@@ -90,7 +92,11 @@ export function normalizedPermissions(user:Pick<User,'role'|'permissions'>):User
   const defaults=defaultPermissionsForRole(user.role)
   if(user.role==='owner')return defaults
   const custom=user.permissions&&typeof user.permissions==='object'?user.permissions:{}
-  return {...defaults,...custom}
+  const permissions = {...defaults,...custom}
+  if (custom.qc_cultivator === undefined) {
+    permissions.qc_cultivator = permissions.qc_spraying === 'edit' || permissions.qc_fertilizer === 'edit' ? 'edit' : 'none'
+  }
+  return permissions
 }
 export function accessMode(user:Pick<User,'role'|'permissions'>,key:PermissionKey):AccessMode{
   return normalizedPermissions(user)[key]||'none'
