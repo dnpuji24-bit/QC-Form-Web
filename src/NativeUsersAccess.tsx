@@ -4,7 +4,7 @@ import {collection,getDocsFromServer,query,orderBy,limit} from 'firebase/firesto
 import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {listNativeRegistrations,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
-import {PERMISSION_CATALOG,defaultPermissionsForRole,type AccessMode} from './accessControl'
+import {PERMISSION_CATALOG,defaultPermissionsForRole,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
 import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
 import './native-users-access.css'
 
@@ -14,8 +14,10 @@ const endpoint=import.meta.env.VITE_QC_NATIVE_ADMIN_URL as string|undefined
 const validMode=(v:unknown):v is AccessMode=>v==='none'||v==='view'||v==='edit'
 const permissionsFor=(role:NativeRegistrationRole,raw?:Record<string,unknown>):NativeRolePermissions=>{
  const defaults=defaultPermissionsForRole(role)
+ const saved=Object.fromEntries(Object.entries(raw||{}).filter(([,mode])=>validMode(mode))) as NativeRolePermissions
  return Object.fromEntries(PERMISSION_CATALOG.map(p=>{
-   const value=raw?.[p.key]
+   const value=saved[p.key]
+   if(p.reportAction)return[p.key,qcReportPermissionMode({role,permissions:saved},p.key as QcReportPermission)]
    return[p.key,validMode(value)?value:defaults[p.key]||'none']
  })) as NativeRolePermissions
 }
@@ -173,7 +175,7 @@ export default function NativeUsersAccess(){
      {!filtered.length&&!busy&&<p className="ua-muted">Tidak ada pengguna yang cocok dengan pencarian.</p>}
    </section>}
    {view==='permissions'&&<section className="ua-pane">
-     <div className="ua-section-bar"><div><h3>Permission per Role</h3><p>Mengatur hak akses seluruh pengguna dengan role yang sama. Perubahan tidak memengaruhi role lain.</p></div><button className="ua-primary" type="button" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan {dirtyPermissions?dirtyPermissions+' Perubahan':'Permission'}</button></div>
+     <div className="ua-section-bar"><div><h3>Permission per Role</h3><p>Owner selalu punya akses penuh. Izin laporan berlaku untuk role yang dipilih.</p></div><button className="ua-primary" type="button" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan {dirtyPermissions?dirtyPermissions+' Perubahan':'Permission'}</button></div>
      <div className="ua-filters">
        <label>Pilih Role<select value={selectedRole} disabled={busy} onChange={e=>{if(dirtyPermissions&&!window.confirm('Buang perubahan permission role ini yang belum disimpan?'))return;setSelectedRole(e.target.value as NativeRegistrationRole)}}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select></label>
        <label>Cari menu<input type="search" value={permissionSearch} onChange={e=>setPermissionSearch(e.target.value)} placeholder="Cari menu / sub-menu…"/></label>
@@ -181,10 +183,12 @@ export default function NativeUsersAccess(){
      </div>
      <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Grup</th><th>Menu</th><th>Sub Menu</th><th>Permission Saat Ini</th><th>Ubah Permission</th></tr></thead><tbody>{permissionRows.map(item=>{
        const previous=currentServer[item.key],draft=currentDraft[item.key]
+       const ownLabel=item.reportAction?'Laporan sendiri':'Lihat'
+       const allLabel=item.reportAction?'Semua laporan':'Edit'
        return <tr key={item.key} className={draft!==previous?'ua-modified':''}>
-         <td>{item.group}</td><td>{item.menu}</td><td>{item.subMenu}</td><td>{previous==='edit'?'Edit':previous==='view'?'Lihat':'Tidak Akses'}</td>
+         <td>{item.group}</td><td>{item.menu}</td><td>{item.subMenu}</td><td>{previous==='edit'?allLabel:previous==='view'?ownLabel:'Tidak Akses'}</td>
          <td><select aria-label={'Permission '+item.key} value={draft} disabled={busy} onChange={e=>setDraftTemplates(current=>({...current,[selectedRole]:{...currentDraft,[item.key]:e.target.value as AccessMode}}))}>
-           <option value="none">Tidak Akses</option><option value="view">Lihat</option><option value="edit">Edit</option>
+           <option value="none">Tidak Akses</option><option value="view">{ownLabel}</option>{(!item.reportAction||!isQcMandor(selectedRole))&&<option value="edit">{allLabel}</option>}
          </select></td>
        </tr>})}</tbody></table></div>
      <div className="ua-footer"><span>{dirtyPermissions} perubahan belum disimpan</span><button type="button" disabled={busy||!dirtyPermissions} onClick={()=>setDraftTemplates(old=>({...old,[selectedRole]:{...currentServer}}))}>Batalkan Perubahan</button><button className="ua-primary" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan Permission Role</button></div>

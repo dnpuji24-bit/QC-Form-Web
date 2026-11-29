@@ -11,15 +11,15 @@ export function historicalFormChanges(formType,before,after){
   if(after.note.length>2000||after.note.includes('[UNIT BERHENTI]'))throw Error('Catatan tidak valid.')
   changes.note=after.note.trim()
  }
- if(formType==='spray'){
+ if(before.paddocks){
+  const paddocks=changedPaddocks(before.paddocks,after.paddocks)
+  if(paddocks.length)changes.paddocks=paddocks
+ }else if(formType==='spray'){
   if(!same(before.area,after.area)){
    const area=number(after.area)
    if(area<=0)throw Error('Luas harus lebih dari nol.')
    changes.area=area
   }
- }else if(before.paddocks){
-  const paddocks=changedPaddocks(before.paddocks,after.paddocks)
-  if(paddocks.length)changes.paddocks=paddocks
  }else{
   if(before.fillings.length!==after.fillings.length)throw Error('Jumlah pengisian tidak boleh berubah.')
   if(after.fillings.some((f,i)=>!same(f.jumlah,before.fillings[i].jumlah)||!same(f.hasilKerja,before.fillings[i].hasilKerja))){

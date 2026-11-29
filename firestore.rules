@@ -30,6 +30,37 @@ service cloud.firestore {
     function isFertMandor() { return role() == 'mandor_fertilizer'; }
     function ownsExisting() { return resource.data.inputtedBy == username(); }
     function ownsIncoming() { return request.resource.data.inputtedBy == username(); }
+    function qcReportOwnInputFallback(modes, form, actorRole) {
+      let inputMode = modes.get(form == 'spray' ? 'qc_spraying' : 'qc_fertilizer','');
+      return inputMode == 'edit' || inputMode == '' &&
+        (actorRole == 'asisten' || actorRole == (form == 'spray' ? 'mandor_spraying' : 'mandor_fertilizer'));
+    }
+    function qcRoleReportPermission(row, action, actor) {
+      let path = /databases/$(database)/documents/role_access/$(actor.role);
+      let modes = exists(path) ? get(path).data.get('permissions',{}) : {};
+      let mode = modes.get('qc_' + row.formType + '_report_' + action,'');
+      let recordsMode = modes.get('qc_records','');
+      let mandor = actor.role in ['mandor_spraying','mandor_fertilizer'];
+      return (recordsMode in ['view','edit'] || recordsMode == ''
+        && actor.role in ['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung'])
+        && (mode == 'edit' && !mandor
+        || row.inputtedBy == actor.username
+          && (row.get('ownerUid','') == request.auth.uid || !hasOperationalSave(row) && row.get('ownerUid','') == '')
+          && (mode in ['view','edit'] || mode == '' && action == 'edit'
+            && qcReportOwnInputFallback(modes,row.formType,actor.role)));
+    }
+    function qcReportPermission(row, action) {
+      return nativeRegistrationOwner() || qcRoleReportPermission(row,action,profile().data);
+    }
+    function qcApprovedReportActor(row, action, actor) {
+      return actor.active == true && actor.status in ['approved','APPROVED']
+        && request.auth.token.email is string && actor.email is string
+        && request.auth.token.email.lower() == actor.email.lower()
+        && (actor.role == 'owner' || qcRoleReportPermission(row,action,actor));
+    }
+    function qcReportActor(row, action) {
+      return signedIn() && qcApprovedReportActor(row,action,profile().data);
+    }
     function validQcMultiActualWrite(qc) {
       let workId = request.resource.data.get('qcWorkId','');
       let works = qc.get('paddockWorkById',{});
@@ -100,9 +131,13 @@ service cloud.firestore {
       let modes = next.permissions;
       return nativeRegistrationOwner() && adminManagedRole(roleId)
         && next.role == roleId && modes is map
-        && modes.keys().hasOnly(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees'])
+        && modes.keys().hasOnly(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees',
+          'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete'])
         && modes.keys().hasAll(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees'])
         && modes.values().hasOnly(['none','view','edit'])
+        && (!(roleId in ['mandor_spraying','mandor_fertilizer'])
+          || modes.get('qc_spray_report_edit','none') != 'edit' && modes.get('qc_spray_report_delete','none') != 'edit'
+            && modes.get('qc_fertilizer_report_edit','none') != 'edit' && modes.get('qc_fertilizer_report_delete','none') != 'edit')
         && next.updatedAt == request.time && next.updatedBy == request.auth.uid
         && adminAuditMatches(next.adminAuditId,'setPermissions',roleId,'template','updated');
     }
@@ -204,6 +239,12 @@ service cloud.firestore {
     function hasOperationalSave(data) {
       return data.keys().hasAny(['operationalSaveId']);
     }
+    function qcStatusOnlyFinalize() {
+      let old = resource.data;
+      let next = request.resource.data;
+      return old.saveType == 'ready' && next.saveType == 'uploaded'
+        && next.diff(old).affectedKeys().hasOnly(['saveType','clientRevision','operationalSaveId','firestoreSaveState','updatedAt','updatedBy']);
+    }
     function validOperationalAudit(recordId) {
       let next = request.resource.data;
       let audit = getAfter(operationalAuditPath(recordId, next.clientRevision)).data;
@@ -252,17 +293,62 @@ service cloud.firestore {
     function qcArchived(recordId) {
       return exists(/databases/$(database)/documents/qc_archive_markers/$(recordId));
     }
+    function qcArchiveMarkerPath(id) { return /databases/$(database)/documents/qc_archive_markers/$(id); }
+    function qcArchivedReportPath(id) { return /databases/$(database)/documents/qc_archived_records/$(id); }
+    function qcArchivedActualPath(id) { return /databases/$(database)/documents/qc_archived_actuals/$(id); }
+    function qcSparkArchiveMarker(marker) {
+      return signedIn() && marker.storageVersion == 'spark-v1'
+        && marker.actorUid == request.auth.uid && marker.archivedAt == request.time;
+    }
+    function qcArchivedChildGone(id, works, i) {
+      return works.size() <= i || !existsAfter(qcActualPath('qcactual_' + id + '__' + works[i].workId));
+    }
+    function validQcSparkArchive(id, marker) {
+      let row = get(qcFertilizerPath(id)).data;
+      let works = row.get('paddockWorks',[]);
+      return qcSparkArchiveMarker(marker) && qcOwnerCorrectionSource(id,row) && qcReportActor(row,'delete')
+        && marker.keys().hasOnly(['recordId','operationId','actorUid','baseRevision','reason','formType','storageVersion','archivedAt'])
+        && marker.recordId == id && marker.baseRevision == row.clientRevision && marker.formType == row.formType
+        && marker.operationId is string && marker.operationId.matches('^[A-Za-z0-9_-]{1,80}$')
+        && marker.reason is string && marker.reason.size() >= 5 && marker.reason.size() <= 300
+        && !existsAfter(qcFertilizerPath(id))
+        && (row.get('multiPaddockMode',false) == false || works is list && works.size() <= 8
+          && qcArchivedChildGone(id,works,4) && qcArchivedChildGone(id,works,5)
+          && qcArchivedChildGone(id,works,6) && qcArchivedChildGone(id,works,7));
+    }
+    function validQcSparkDelete(id, row) {
+      let marker = getAfter(qcArchiveMarkerPath(id)).data;
+      let works = row.get('paddockWorks',[]);
+      return qcSparkArchiveMarker(marker) && marker.baseRevision == row.clientRevision
+        && existsAfter(qcArchivedReportPath(id)) && !existsAfter(qcActualPath('qcactual_' + id))
+        && (row.get('multiPaddockMode',false) == false || qcArchivedChildGone(id,works,0)
+          && qcArchivedChildGone(id,works,1) && qcArchivedChildGone(id,works,2) && qcArchivedChildGone(id,works,3));
+    }
+    function validSparkActualArchive(id, snapshot) {
+      let row = get(qcFertilizerPath(id)).data;
+      return qcSparkArchiveMarker(getAfter(qcArchiveMarkerPath(id)).data)
+        && snapshot.keys().hasOnly(['recordId','byId']) && snapshot.recordId == id
+        && snapshot.byId is map && snapshot.byId.size() > 0
+        && snapshot.byId.size() <= (row.get('multiPaddockMode',false) ? row.paddockWorks.size() : 1);
+    }
     match /qc_archive_markers/{recordId} {
-      allow read: if nativeRegistrationOwner();
-      allow write: if false;
+      allow list: if nativeRegistrationOwner();
+      allow get: if nativeRegistrationOwner() || activeUser()
+        && (resource != null && resource.data.actorUid == request.auth.uid
+          || resource == null && qcReportActor(get(qcFertilizerPath(recordId)).data,'delete'));
+      allow create: if validQcSparkArchive(recordId,request.resource.data);
+      allow update, delete: if false;
     }
     match /qc_archived_records/{recordId} {
       allow read: if nativeRegistrationOwner();
-      allow write: if false;
+      allow create: if qcSparkArchiveMarker(getAfter(qcArchiveMarkerPath(recordId)).data)
+        && request.resource.data == get(qcFertilizerPath(recordId)).data;
+      allow update, delete: if false;
     }
     match /qc_archived_actuals/{recordId} {
       allow read: if nativeRegistrationOwner();
-      allow write: if false;
+      allow create: if validSparkActualArchive(recordId,request.resource.data);
+      allow update, delete: if false;
     }
 
     match /qc_archive_history/{operationId} {
@@ -293,17 +379,12 @@ service cloud.firestore {
     }
     function qcFertilizerPath(id) { return /databases/$(database)/documents/qc_records/$(id); }
     function qcActualPath(id) { return /databases/$(database)/documents/daily_reports/$(id); }
-    function qcCorrectionOwner() {
-      return nativeRegistrationOwner() && request.auth.token.email is string
-        && profile().data.email is string
-        && request.auth.token.email.lower() == profile().data.email.lower();
-    }
     function qcOwnerCorrectionRevision(revision) {
       return revision is string && revision.matches('^owner_[A-Za-z0-9_-]{1,80}$');
     }
     function qcOwnerCorrectionSource(id, old) {
       return id.matches('^qc-v2-[A-Za-z0-9_-]{1,154}$') && old.id == id
-        && old.formType == 'fertilizer' && old.firestoreSaveState == 'confirmed'
+        && old.formType in ['fertilizer','spray'] && old.firestoreSaveState == 'confirmed'
         && old.saveType in ['draft','ready','uploaded'] && hasOperationalSave(old)
         && old.ownerUid is string && old.inputtedBy is string && old.clientRevision is string;
     }
@@ -318,6 +399,16 @@ service cloud.firestore {
         'actualPlanMaterials':row.get('actualPlanMaterials',null), 'averageActualDosage':row.get('averageActualDosage',null),
         'weightedActualDosage':row.get('weightedActualDosage',null), 'productivityHaPerHour':row.get('productivityHaPerHour',null),
         'catatan':row.get('catatan',null), 'noted':row.get('noted',null)};
+    }
+    function qcOwnerHistoryMatches(before, history) {
+      let fields = ['actualAreaHa','area','resultArea','paddockWorks','paddockWorkById','multiMaterialSources',
+        'pengisianList','actualPlanMaterials','averageActualDosage','weightedActualDosage','productivityHaPerHour',
+        'catatan','noted','estUsagePesticide1','estUsagePesticide2','estUsagePesticide3','estUsagePesticide4',
+        'estUsageAdjuvant','actUsagePesticide1','actUsagePesticide2','actUsagePesticide3','actUsagePesticide4','actUsageAdjuvant'];
+      let diff = before.diff(history);
+      return (history.keys().hasOnly(fields) && diff.removedKeys().size() == 0
+        && diff.changedKeys().size() == 0 && !diff.addedKeys().hasAny(fields))
+        || (before.formType == 'fertilizer' && history == qcOwnerBeforeReport(before));
     }
     function qcOwnerNotesChanged(old, next) {
       return old.get('catatan','') != next.get('catatan','') || old.get('noted','') != next.get('noted','');
@@ -338,11 +429,15 @@ service cloud.firestore {
     function qcOwnerWorkAt(old, next, i) {
       return next.paddockWorks.size() <= i || qcOwnerWorkShape(old,next,i);
     }
+    function qcOwnerWorkNeedsActual(id, old, next, i, notesChanged, work) {
+      let workId = work.workId;
+      return (!notesChanged && work == old.paddockWorks[i]
+          && next.paddockWorkById[workId] == old.paddockWorkById[workId])
+        || qcOwnerActualSynced(id,'__' + workId,next,work.areaHa,i);
+    }
     function qcOwnerWorkSynced(id, old, next, i, notesChanged) {
       return next.paddockWorks.size() <= i
-        || (!notesChanged && next.paddockWorks[i] == old.paddockWorks[i]
-          && next.paddockWorkById[next.paddockWorks[i].workId] == old.paddockWorkById[next.paddockWorks[i].workId])
-        || qcOwnerActualSynced(id,'__' + next.paddockWorks[i].workId,next,next.paddockWorks[i].areaHa,i);
+        || qcOwnerWorkNeedsActual(id,old,next,i,notesChanged,next.paddockWorks[i]);
     }
     function qcOwnerAreaAt(works, i) { return works.size() <= i ? 0 : works[i].areaHa; }
     function qcOwnerMultiArea(works, area) {
@@ -356,8 +451,6 @@ service cloud.firestore {
         && next.paddockWorks.size() <= 8 && next.paddockWorkById is map
         && next.paddockWorkById.size() == next.paddockWorks.size()
         && next.paddockWorkById.keys().hasOnly(old.paddockWorkById.keys())
-        && (next.paddockWorks == old.paddockWorks && next.actualAreaHa == old.actualAreaHa
-          || qcOwnerMultiArea(next.paddockWorks,next.actualAreaHa))
         && (next.saveType == 'draft'
           ? qcOwnerWorkAt(old,next,0) && qcOwnerWorkAt(old,next,1) && qcOwnerWorkAt(old,next,2) && qcOwnerWorkAt(old,next,3)
           : qcOwnerWorkSynced(id,old,next,4,changed) && qcOwnerWorkSynced(id,old,next,5,changed)
@@ -375,16 +468,25 @@ service cloud.firestore {
     function qcOwnerReportShape(id, old, next) {
       return next.diff(old).affectedKeys().hasOnly(['actualAreaHa','area','resultArea','paddockWorks','paddockWorkById',
           'multiMaterialSources','pengisianList','actualPlanMaterials','averageActualDosage','weightedActualDosage',
-          'productivityHaPerHour','catatan','noted','clientRevision','operationalSaveId','updatedAt','updatedBy'])
+          'productivityHaPerHour','catatan','noted','clientRevision','operationalSaveId','updatedAt','updatedBy',
+          'estUsagePesticide1','estUsagePesticide2','estUsagePesticide3','estUsagePesticide4','estUsageAdjuvant',
+          'actUsagePesticide1','actUsagePesticide2','actUsagePesticide3','actUsagePesticide4','actUsageAdjuvant'])
+        && (old.formType == 'spray'
+          ? !next.diff(old).affectedKeys().hasAny(['pengisianList','averageActualDosage','weightedActualDosage'])
+          : !next.diff(old).affectedKeys().hasAny(['estUsagePesticide1','estUsagePesticide2','estUsagePesticide3','estUsagePesticide4','estUsageAdjuvant',
+            'actUsagePesticide1','actUsagePesticide2','actUsagePesticide3','actUsagePesticide4','actUsageAdjuvant']))
         && next.operationalSaveId == next.clientRevision && next.clientRevision != old.clientRevision
         && next.updatedAt == request.time && next.updatedBy == username()
         && next.actualAreaHa is number && next.actualAreaHa >= 0
         && next.get('pengisianList',[]) is list && next.get('pengisianList',[]).size() == old.get('pengisianList',[]).size()
         && next.get('multiMaterialSources',[]) is list && next.get('multiMaterialSources',[]).size() <= 100
         && next.get('actualPlanMaterials',[]) is list && next.get('actualPlanMaterials',[]).size() <= 100
-        && (!qcOwnerNotesChanged(old,next) || next.catatan is string && next.catatan == next.noted && next.catatan.size() <= 14000)
+        && (!qcOwnerNotesChanged(old,next) || next.noted is string && next.noted.size() <= 14000
+          && (old.formType == 'spray' || next.catatan == next.noted))
         && (next.get('multiPaddockMode',false) == true
-          ? qcOwnerMultiSynced(id,old,next)
+          ? (next.paddockWorks == old.paddockWorks && next.actualAreaHa == old.actualAreaHa
+              || qcOwnerMultiArea(next.paddockWorks,next.actualAreaHa))
+            && qcOwnerMultiSynced(id,old,next)
           : !next.diff(old).affectedKeys().hasAny(['paddockWorks','paddockWorkById','multiMaterialSources'])
             && (next.saveType == 'draft' || next.get('dailyPlanId','') == '' || old.actualAreaHa <= 0
               || old.actualAreaHa == next.actualAreaHa && old.get('actualPlanMaterials',[]) == next.get('actualPlanMaterials',[]) && !qcOwnerNotesChanged(old,next)
@@ -401,18 +503,21 @@ service cloud.firestore {
       let path = qcFertilizerPath(a.recordId);
       let before = get(path).data;
       let after = getAfter(path).data;
-      return qcCorrectionOwner() && qcOwnerCorrectionSource(a.recordId,before)
+      return qcReportActor(before,'edit') && qcOwnerCorrectionSource(a.recordId,before)
         && a.keys().hasOnly(['recordId','revision','baseRevision','actorUid','reason','changes','createdAt','beforeQc','beforeActual'])
         && qcOwnerCorrectionRevision(a.revision) && auditId == a.recordId + ':' + a.revision
         && a.baseRevision == before.clientRevision && after.clientRevision == a.revision
         && a.actorUid == request.auth.uid && a.createdAt == request.time && after.updatedAt == request.time
         && a.reason is string && a.reason.size() >= 5 && a.reason.size() <= 300
-        && a.changes is map && a.changes.keys().hasOnly(['note','fillings','paddocks']) && a.changes.size() > 0
-        && a.beforeActual is map && a.beforeActual.size() <= 8 && a.beforeQc == qcOwnerBeforeReport(before)
+        && a.changes is map && a.changes.keys().hasOnly(['note','area','fillings','paddocks']) && a.changes.size() > 0
+        && a.beforeActual is map && a.beforeActual.size() <= 8 && a.beforeQc is map && qcOwnerHistoryMatches(before,a.beforeQc)
         && (before.get('multiPaddockMode',false) == false || qcOwnerMultiShape(a.recordId,before,after));
     }
     match /qc_fertilizer_owner_corrections/{auditId} {
-      allow get: if qcCorrectionOwner();
+      allow get: if nativeRegistrationOwner()
+        || activeUser() && auditId.matches('^qc-v2-[A-Za-z0-9_-]+:owner_[A-Za-z0-9_-]{1,80}$')
+          && (resource != null && resource.data.actorUid == request.auth.uid
+            || resource == null && qcReportActor(get(qcFertilizerPath(auditId.split(':')[0])).data,'edit'));
       allow create: if validQcOwnerAudit(auditId,request.resource.data);
       allow update, delete: if false;
     }
@@ -438,7 +543,9 @@ service cloud.firestore {
 
       allow update: if qcOwnerCorrectionRevision(request.resource.data.get('clientRevision',''))
         ? validQcOwnerReportUpdate(recordId,resource.data,request.resource.data)
-        : activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId) && ((!hasOperationalSave(resource.data) && !hasOperationalSave(request.resource.data)) || (hasOperationalSave(request.resource.data) && request.resource.data.ownerUid == resource.data.ownerUid && request.resource.data.formType == resource.data.formType && request.resource.data.inputtedBy == resource.data.inputtedBy && validOperationalAudit(recordId))) && (
+        : activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId)
+          && (qcReportPermission(resource.data,'edit') || qcStatusOnlyFinalize())
+          && ((!hasOperationalSave(resource.data) && !hasOperationalSave(request.resource.data)) || (hasOperationalSave(request.resource.data) && request.resource.data.ownerUid == resource.data.ownerUid && request.resource.data.formType == resource.data.formType && request.resource.data.inputtedBy == resource.data.inputtedBy && validOperationalAudit(recordId))) && (
         (request.resource.data.formType == 'spray'
           && canEditKey('qc_spraying',['owner','asisten','mandor_spraying'])
           && (!isSprayMandor() || (ownsExisting() && ownsIncoming())))
@@ -448,7 +555,9 @@ service cloud.firestore {
           && (!isFertMandor() || (ownsExisting() && ownsIncoming())))
       );
 
-      allow delete: if activeUser() && !historicalQcLocked(recordId) && !hasOperationalSave(resource.data) && canEditKey('qc_records',['owner','manager','admin','asisten']);
+      allow delete: if activeUser() && (hasOperationalSave(resource.data)
+        ? validQcSparkDelete(recordId,resource.data)
+        : !historicalQcLocked(recordId) && qcReportPermission(resource.data,'delete'));
     }
 
 
@@ -838,10 +947,14 @@ service cloud.firestore {
         canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
         || (resource.data.sourceOrigin == 'QC' && resource.data.qcRecordId == request.resource.data.qcRecordId && validQcActualWrite())
       );
-      allow delete: if activeUser() && !lockedHistoricalActual(reportId, resource.data) && !archivedActual(reportId, resource.data) && (
+      allow delete: if activeUser() && (resource.data.sourceOrigin == 'QC'
+          && resource.data.get('qcRecordId','') != '' && existsAfter(qcArchiveMarkerPath(resource.data.qcRecordId))
+        ? qcSparkArchiveMarker(getAfter(qcArchiveMarkerPath(resource.data.qcRecordId)).data)
+          && getAfter(qcArchivedActualPath(resource.data.qcRecordId)).data.byId.get(reportId,{}) == resource.data
+        : !lockedHistoricalActual(reportId, resource.data) && !archivedActual(reportId, resource.data) && (
         role() == 'owner'
         || (resource.data.sourceOrigin == 'QC' && canEditKey('qc_records',['owner','manager','admin','asisten']))
-      );
+      ));
     }
 
     match /actual_plan_import_logs/{batchId} {
