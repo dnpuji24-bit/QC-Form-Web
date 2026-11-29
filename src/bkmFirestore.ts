@@ -5,7 +5,7 @@ import {canViewAccess,canEditAccess} from './accessControl'
 import {canSyncVerifiedNativeUid} from './nativeOfflineRuntime'
 import {buildBkmCandidates,type BkmCandidate,type BkmSource} from './bkmAggregation.mjs'
 import {bkmValidQuantity,type BkmActivity,type BkmPaddock} from './bkmRealization.mjs'
-import {bkmOperationCandidate,bkmOperationIncomplete,operationFieldLimits,type BkmOperationFields} from './bkmOperation'
+import {bkmOperationRows,bkmOperationIncomplete,operationFieldLimits,type BkmOperationFields} from './bkmOperation'
 import {hasMaterial} from './bkmMaterial'
 export type BkmInputRow={filterWo:string;candidate:BkmCandidate|null;bkm:string;note:string;activityFilter?:string;hiOverride?:number|null;hiManual?:boolean;hkOverride?:number|null;operationFields?:Partial<BkmOperationFields>}
 export type BkmMaterialEntry={pid:string;code:string;name:string;unit:string;hi:number|null;shi:number|null;wo:string;bkm:string;note:string;extra:string[]}
@@ -71,15 +71,11 @@ export async function saveBkm(input:BkmDocument){
  if(input.rows.some(row=>row.operationFields&&Object.entries(row.operationFields).some(([field,value])=>
   !Object.hasOwn(operationFieldLimits,field)||typeof value!=='string'||value.length>operationFieldLimits[field as keyof BkmOperationFields])))throw Error('Isian kolom Operation tidak valid.')
  if(input.rows.some(row=>bkmOperationIncomplete(row,input.company)))throw Error('Lengkapi Desc dan Paddock pada setiap baris Operation yang diisi.')
- const operations=input.rows.flatMap(row=>{
-  const candidate=bkmOperationCandidate(row,input.company)
-  return candidate?[{row,candidate}]:[]
- })
+ const operations=bkmOperationRows(input.rows,input.company).flatMap(row=>row.candidate?[row.candidate]:[])
  const rows=input.rows
  if(!input.company.trim()||!input.division.trim()||!operations.length||rows.length>100)throw Error('PT, Divisi dan 1–100 pekerjaan diperlukan.')
- if(operations.some(({candidate})=>candidate.conflict||candidate.company!==input.company.toUpperCase()))throw Error('Periksa konflik Actual dan PT sebelum menyimpan.')
- if(new Set(operations.map(({candidate})=>candidate.id)).size!==operations.length)throw Error('Pekerjaan ganda tidak dapat disimpan.')
- const actualIds=operations.flatMap(({candidate})=>candidate.actualIds)
+ if(operations.some(candidate=>candidate.conflict||candidate.company!==input.company.toUpperCase()))throw Error('Periksa konflik Actual dan PT sebelum menyimpan.')
+ const actualIds=operations.flatMap(candidate=>candidate.actualIds)
  if(new Set(actualIds).size!==actualIds.length)throw Error('Record Actual yang sama tidak boleh masuk lebih dari sekali.')
  if(rows.some(r=>!bkmValidQuantity(r.hiOverride)||!bkmValidQuantity(r.hkOverride)||(r.hiManual!==undefined&&typeof r.hiManual!=='boolean')))throw Error('HI dan HK harus berupa angka tidak negatif.')
  const materialColumns=input.materialColumns||[],materialEntries=input.materialEntries

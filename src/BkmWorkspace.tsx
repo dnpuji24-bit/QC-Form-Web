@@ -3,9 +3,9 @@ import {Alert,AutoComplete,Button,Input,InputNumber,Select,Typography,Tooltip,Po
 import {firebaseAuth} from './firebase'
 import {canEditAccess} from './accessControl'
 import {bkmAvailableCandidates,type BkmCandidate} from './bkmAggregation.mjs'
-import {bkmManualCandidate,bkmRealization,type BkmActivity,type BkmPaddock} from './bkmRealization.mjs'
+import {bkmManualCandidate,type BkmActivity,type BkmPaddock} from './bkmRealization.mjs'
 import {loadBkmCandidates,listBkm,saveBkm,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
-import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,operationFieldLimits,type BkmOperationFields} from './bkmOperation'
+import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
 import type {User} from './types'
 import './bkm.css'
@@ -19,9 +19,8 @@ const blank=():BkmInputRow=>({filterWo:'',activityFilter:'',candidate:null,bkm:'
 const initial=():BkmDocument=>({id:'',revision:0,date:today(),company:'',division:'UnM',number:'',rows:Array.from({length:10},blank)})
 const format=(n:number|null|undefined)=>n===null||n===undefined?'':n.toLocaleString('id-ID',{maximumFractionDigits:4})
 const formatPercent=(n:number|null)=>n===null?'':n.toLocaleString('id-ID',{maximumFractionDigits:0})+'%'
-const operationGrid=(doc:BkmDocument)=>doc.rows.map(row=>({...row,candidate:bkmOperationCandidate(row,doc.company)}))
+const operationGrid=(doc:BkmDocument)=>bkmOperationRows(doc.rows,doc.company)
 const actualRows=(doc:BkmDocument)=>operationGrid(doc).filter(row=>row.candidate)
-const idsFor=(rows:BkmInputRow[])=>rows.map(r=>r.candidate!.id)
 const autoMaterial=(doc:BkmDocument):BkmMaterialEntry[]=>actualRows(doc).flatMap(r=>r.candidate!.material.map(m=>({pid:r.candidate!.pid,...m,wo:r.candidate!.wo,bkm:r.bkm,note:'Alokasi terukur'+(r.candidate!.warnings.some(w=>w.includes('material'))?' (parsial)':''),extra:Array(doc.materialColumns?.length||0).fill('')})))
 function materialGrid(doc:BkmDocument){
  if(doc.materialEntries?.length)return doc.materialEntries
@@ -33,15 +32,19 @@ function qcMaterialGrid(doc:BkmDocument){
  return [...rows,...Array.from({length:Math.max(0,materialGrid(doc).length-rows.length)},()=>blankMaterial(doc.materialColumns?.length||0))]
 }
 const materialValues=(m:BkmMaterialEntry,i:number)=>[i+1,m.pid,m.code,m.name,m.unit,m.hi??'',m.shi??'',m.wo,m.bkm,m.note,...m.extra]
-const effective=(r:BkmInputRow,field:'hk'|'target'|'hi'|'shi')=>field==='hk'?(r.hkOverride??r.candidate?.hk??null):field==='target'?(r.candidate?.wo?r.candidate.target:null):field==='hi'?bkmRealization(r.candidate,r.hiOverride,r.hiManual).hi:bkmRealization(r.candidate,r.hiOverride,r.hiManual).balance
+const effective=(r:BkmResolvedRow,field:'hk'|'target'|'hi'|'shi')=>field==='hk'?(r.hkOverride??r.candidate?.hk??null):field==='target'?(r.candidate?.wo?r.candidate.target:null):field==='hi'?r.realization.hi:r.realization.balance
 const notes=(r:BkmInputRow)=>[r.note,...(r.candidate?.warnings||[])].filter(Boolean).join(' · ')
 function operationUnit(rows:BkmInputRow[]){
  const units=new Set(rows.map(row=>row.candidate?.uom.trim()||''))
  return units.size===1?[...units][0]:null
 }
-const total=(rows:BkmInputRow[],field:'hk'|'target'|'shi')=>rows.length&&(field==='hk'||operationUnit(rows)!==null)&&rows.every(r=>effective(r,field)!==null)?rows.reduce((a,r)=>a+(effective(r,field)??0),0):null
+function total(rows:BkmResolvedRow[],field:'hk'|'target'|'shi'){
+ const entries=field==='hk'?rows:rows.filter(row=>!row.repeatedWork)
+ return entries.length&&(field==='hk'||operationUnit(rows)!==null)&&entries.every(r=>effective(r,field)!==null)?
+  entries.reduce((sum,row)=>sum+(effective(row,field)??0),0):null
+}
 const unitKey=(unit:string)=>unit.trim().toLowerCase()
-function operationSummary(rows:BkmInputRow[],input?:BkmTotalInput){
+function operationSummary(rows:BkmResolvedRow[],input?:BkmTotalInput){
  const units=[...new Map(rows.flatMap(row=>{
   const unit=row.candidate?.uom.trim()
   return unit?[[unitKey(unit),unit] as const]:[]
@@ -54,7 +57,7 @@ function operationSummary(rows:BkmInputRow[],input?:BkmTotalInput){
  const hi=selected?input?.hiOverride??automatic:automatic
  return {units,unit,hi,hk:total(rows,'hk'),target:total(rows,'target'),shi:total(rows,'shi')}
 }
-const values=(r:BkmInputRow,i:number)=>{const c=r.candidate,a=bkmRealization(c,r.hiOverride,r.hiManual);return [i+1,c?.operationCode||'',c?.description||'',c?.pid||'',c?.area??'',effective(r,'hk')??'',c?.uom||'',effective(r,'target')??'',a.hi??'',a.balance??'',a.progress!=null?a.progress/100:'',c?.wo||'',r.bkm,notes(r)]}
+const values=(r:BkmResolvedRow,i:number)=>{const c=r.candidate,a=r.realization;return [i+1,c?.operationCode||'',c?.description||'',c?.pid||'',c?.area??'',effective(r,'hk')??'',c?.uom||'',effective(r,'target')??'',a.hi??'',a.balance??'',a.progress!=null?a.progress/100:'',c?.wo||'',r.bkm,notes(r)]}
 const opHeaders=['No','Opr Code','Desc','Paddock / Block','Luas Area','Jml HK','UoM','Luas WO','HI','SHI','%','No WO','No BKM','Keterangan']
 const matHeaders=['No','Block/Paddock','No Material','Nama Material','UoM','Qty HI','Qty SHI','No WO','No BKM','Keterangan']
 async function downloadExcel(report:BkmDocument){
@@ -126,7 +129,7 @@ function Paper({report,onEditMaterial}:{report:BkmDocument;onEditMaterial?:()=>v
   <table className="bkm-sign"><thead><tr><th>Disetujui Oleh</th><th>Diverifikasi oleh,</th><th>Dibuat oleh,</th></tr></thead><tbody><tr><td/><td/><td/></tr></tbody><tfoot><tr><th>General Manager</th><th>Manager</th><th>Asisten</th></tr></tfoot></table>
  </div></div>
 }
-function OperationTotal({rows,input,actions=false,onChange}:{rows:BkmInputRow[];input?:BkmTotalInput;actions?:boolean;onChange?:(value:BkmTotalInput)=>void}){
+function OperationTotal({rows,input,actions=false,onChange}:{rows:BkmResolvedRow[];input?:BkmTotalInput;actions?:boolean;onChange?:(value:BkmTotalInput)=>void}){
  const {units,unit,hi,hk,target,shi}=operationSummary(rows,input)
  const [search,setSearch]=useState<string|null>(null)
  return <tfoot className="bkm-operation-total"><tr>
@@ -242,7 +245,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [online,setOnline]=useState(()=>navigator.onLine)
  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[])
  const serverAvailable=online&&!offlineOnly
- const selected=actualRows(report)
+ const grid=operationGrid(report)
+ const selected=grid.filter(row=>row.candidate)
  const actualIds=selected.flatMap(r=>r.candidate!.actualIds)
  const gridMaterials=materialGrid(report)
  const operationFields=report.rows.map(bkmOperationFields)
@@ -252,7 +256,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const materialBkmOptions=numberOptions(report.rows.map(row=>row.bkm),'BKM')
  const validMaterials=gridMaterials.every(m=>!hasMaterial(m)||(m.pid.trim()&&m.name.trim()&&m.unit.trim()))
  const incompleteOperation=report.rows.some(row=>bkmOperationIncomplete(row,report.company))
- const valid=!incompleteOperation&&validMaterials&&!!report.company.trim()&&!!report.division.trim()&&selected.length>0&&new Set(idsFor(selected)).size===selected.length&&new Set(actualIds).size===actualIds.length&&!selected.some(r=>r.candidate?.conflict||r.candidate?.company!==report.company.toUpperCase())
+ const valid=!incompleteOperation&&validMaterials&&!!report.company.trim()&&!!report.division.trim()&&selected.length>0&&new Set(actualIds).size===actualIds.length&&!selected.some(r=>r.candidate?.conflict||r.candidate?.company!==report.company.toUpperCase())
  const companies=[...new Set([...candidates.map(c=>c.company),...masterPaddocks.map(p=>p.company)])].sort()
  const materialColumns=report.materialColumns||[]
  const materialWidths=[...matEntryWidths,...materialColumns.map(()=>100),56]
@@ -262,7 +266,6 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const activitiesByCode=new Map(masterActivities.map(activity=>[activity.operationCode,activity]))
  const paddocksByPid=new Map(masterPaddocks.filter(p=>p.pid&&p.company===report.company.toUpperCase()).map(p=>[p.pid,p]))
  const woOptions=[...new Set(scoped.map(c=>c.wo).filter(Boolean))].sort().map(value=>({value,label:value,searchText:'WO '+value}))
- const ids=selected.map(r=>r.candidate!.id)
  useEffect(()=>()=>{requestId.current++},[])
  function patchHeader<K extends 'date'|'company'|'division'|'number'>(key:K,value:string){
   if((key==='date'||key==='company')&&(selected.length||incompleteOperation)&&!window.confirm('Mengubah tanggal/PT akan mengosongkan isian pekerjaan. Lanjut?'))return
@@ -396,14 +399,13 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    <div className="bkm-grid-scroll"><table className="bkm-grid bkm-operation bkm-sheet-grid bkm-operation-sheet bkm-entry-grid" style={{width:gridWidth(opEntryWidths)}}><EntryCols widths={opEntryWidths}/><OperationHeader actions/><tbody>
     {report.rows.map((r,i)=>{
      const source=r.candidate
-     const c=bkmOperationCandidate(r,report.company)
-     const fields=bkmOperationFields(r)
-     const resolved={...r,candidate:c}
-     const realization=bkmRealization(c,r.hiOverride,r.hiManual)
+     const resolved=grid[i]
+     const {candidate:c,realization}=resolved
+     const fields=operationFields[i]
      const disabled=busy||!editable
      const activityFilter=r.activityFilter||''
      const knownWo=woOptions.find(option=>option.value.toUpperCase()===fields.wo.trim().toUpperCase())?.value
-     const matchesWo=knownWo?bkmAvailableCandidates(scoped,report.company,knownWo,ids,source?.id||''):[]
+     const matchesWo=knownWo?bkmAvailableCandidates(scoped,report.company,knownWo):[]
      const jobs=matchesWo.filter(job=>!activityFilter||job.operationCode===activityFilter)
      const activities=knownWo?[...new Map(matchesWo.filter(job=>job.operationCode).map(job=>
       [job.operationCode,activitiesByCode.get(job.operationCode)||job] as const)).values()]:[...activitiesByCode.values()]
@@ -422,7 +424,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
        ...(r.note===source?.notes?{note:''}:{}),operationFields:wo?{wo}:{}})
      }
      const chooseWo=(wo:string)=>{
-      const matches=bkmAvailableCandidates(scoped,report.company,wo,ids,source?.id||'')
+      const matches=bkmAvailableCandidates(scoped,report.company,wo)
       const match=matches.find(job=>job.id===source?.id)||(matches.length===1?matches[0]:undefined)
       if(match){applyCandidate(match,wo);return}
       resetWo(wo,wo)

@@ -28,7 +28,7 @@ test('same WO on distinct paddocks, both shifts, as-of SHI, no duplicate record'
  assert.equal(bkmAvailableCandidates(rows,'GPA','WO-1').length,2)
  assert.equal(bkmAvailableCandidates(rows,'GPA','').length,2)
  assert.equal(bkmAvailableCandidates(rows,'GPA','WO-OTHER').length,0)
- assert.equal(bkmAvailableCandidates(rows,'GPA','',[rows[0].id]).length,1)
+ assert.equal(bkmAvailableCandidates(rows,' gpa ','wo-1').length,2)
 })
 test('optional WO and missing monthly link never invent a target or cumulative quantity',()=>{
  const r={...line,id:'D4',dailyPlanId:'D4',monthlyPlanLineId:'',woNumber:'',date}
