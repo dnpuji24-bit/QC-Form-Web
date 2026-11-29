@@ -140,7 +140,7 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
       {copyRowId===r.id&&<div className="daily-card-copy-date"><label><span>Salin ke tanggal</span><input type="date" value={rowCopyDate} onChange={e=>setRowCopyDate(e.target.value)}/></label><button type="button" onClick={()=>setCopyRowId('')}>Batal</button><button type="button" className="primary" onClick={()=>void copyRowsToDate([r],rowCopyDate)}>Salin</button></div>}
       <div className="daily-draft-pids"><span>📍 {r.pid||'-'} <b>{ha(r.actualAreaHa)}</b></span>{r.woNumber&&<small>WO <b>{r.woNumber}</b> · Operation {r.operationCode||'-'} · CoA {r.coaCode||'-'} · WO Shift {r.plannedShift||'-'} → Aktual Shift {r.shift}</small>}</div>
       <div className="daily-draft-details"><span>👷 Mandor <b>{r.foreman||'-'}</b></span><span>HK <b>{r.manpower}</b></span><span>🚜 Alat <b>{r.unitName||'-'}</b></span><span>⚙️ 🟢{r.unitReady} · 🔴{r.unitBreakdown} · 🟡{r.unitStandby}</span><span>Plan <b>{r.plannedDailyAreaHa?ha(r.plannedDailyAreaHa):'-'}</b></span></div>
-      {r.materials.length>0&&<div className="daily-draft-materials">{r.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b> · Tot {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</span>)}</div>}
+      {r.materials.length>0&&<div className="daily-draft-materials">{r.materials.map((m,index)=><span key={m.material+'|'+m.unit+'|'+index}><b>{m.material}</b> · Tot {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</span>)}</div>}
       {r.notes&&<div className="daily-draft-note">ℹ️ {r.notes}</div>}
     </article>)}</div></section>})}</div>
     {!filtered.length&&<div className="daily-draft-empty">Belum ada Actual Plan pada tanggal ini.</div>}

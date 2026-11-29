@@ -285,6 +285,137 @@ service cloud.firestore {
       allow read: if nativeRegistrationOwner();
       allow write: if false;
     }
+
+    // Operational Fertilizer corrections keep QC and Actual document IDs and retain
+    // the previous values in one immutable audit per QC revision.
+    function qcOwnerAuditPath(id, revision) {
+      return /databases/$(database)/documents/qc_fertilizer_owner_corrections/$(id + ':' + revision);
+    }
+    function qcFertilizerPath(id) { return /databases/$(database)/documents/qc_records/$(id); }
+    function qcActualPath(id) { return /databases/$(database)/documents/daily_reports/$(id); }
+    function qcCorrectionOwner() {
+      return nativeRegistrationOwner() && request.auth.token.email is string
+        && profile().data.email is string
+        && request.auth.token.email.lower() == profile().data.email.lower();
+    }
+    function qcOwnerCorrectionRevision(revision) {
+      return revision is string && revision.matches('^owner_[A-Za-z0-9_-]{1,80}$');
+    }
+    function qcOwnerCorrectionSource(id, old) {
+      return id.matches('^qc-v2-[A-Za-z0-9_-]{1,154}$') && old.id == id
+        && old.formType == 'fertilizer' && old.firestoreSaveState == 'confirmed'
+        && old.saveType in ['draft','ready','uploaded'] && hasOperationalSave(old)
+        && old.ownerUid is string && old.inputtedBy is string && old.clientRevision is string;
+    }
+    function qcOwnerBeforeActual(row) {
+      return {'actualAreaHa':row.get('actualAreaHa',null), 'dailyVarianceHa':row.get('dailyVarianceHa',null),
+        'materials':row.get('materials',null), 'notes':row.get('notes',null)};
+    }
+    function qcOwnerBeforeReport(row) {
+      return {'actualAreaHa':row.get('actualAreaHa',null), 'area':row.get('area',null), 'resultArea':row.get('resultArea',null),
+        'paddockWorks':row.get('paddockWorks',null), 'paddockWorkById':row.get('paddockWorkById',null),
+        'multiMaterialSources':row.get('multiMaterialSources',null), 'pengisianList':row.get('pengisianList',null),
+        'actualPlanMaterials':row.get('actualPlanMaterials',null), 'averageActualDosage':row.get('averageActualDosage',null),
+        'weightedActualDosage':row.get('weightedActualDosage',null), 'productivityHaPerHour':row.get('productivityHaPerHour',null),
+        'catatan':row.get('catatan',null), 'noted':row.get('noted',null)};
+    }
+    function qcOwnerNotesChanged(old, next) {
+      return old.get('catatan','') != next.get('catatan','') || old.get('noted','') != next.get('noted','');
+    }
+    function qcOwnerActualSynced(id, suffix, next, area, index) {
+      let a = getAfter(qcActualPath('qcactual_' + id + suffix)).data;
+      return a.qcOwnerCorrectionRevision == next.clientRevision && a.actualAreaHa == area
+        && a.qcOwnerCorrectionWorkIndex == index && a.updatedAt == request.time;
+    }
+    function qcOwnerWorkShape(old, next, i) {
+      let a = old.paddockWorks[i];
+      let b = next.paddockWorks[i];
+      let work = next.paddockWorkById[b.workId];
+      return work.areaHa == b.areaHa && work.diff(old.paddockWorkById[b.workId]).affectedKeys().hasOnly(['areaHa'])
+        && b.diff(a).affectedKeys().hasOnly(['areaHa','materialAllocations']) && b.areaHa >= 0
+        && b.get('materialAllocations',{}) is map;
+    }
+    function qcOwnerWorkAt(old, next, i) {
+      return next.paddockWorks.size() <= i || qcOwnerWorkShape(old,next,i);
+    }
+    function qcOwnerWorkSynced(id, old, next, i, notesChanged) {
+      return next.paddockWorks.size() <= i
+        || (!notesChanged && next.paddockWorks[i] == old.paddockWorks[i]
+          && next.paddockWorkById[next.paddockWorks[i].workId] == old.paddockWorkById[next.paddockWorks[i].workId])
+        || qcOwnerActualSynced(id,'__' + next.paddockWorks[i].workId,next,next.paddockWorks[i].areaHa,i);
+    }
+    function qcOwnerAreaAt(works, i) { return works.size() <= i ? 0 : works[i].areaHa; }
+    function qcOwnerMultiArea(works, area) {
+      let total = qcOwnerAreaAt(works,0) + qcOwnerAreaAt(works,1) + qcOwnerAreaAt(works,2) + qcOwnerAreaAt(works,3)
+        + qcOwnerAreaAt(works,4) + qcOwnerAreaAt(works,5) + qcOwnerAreaAt(works,6) + qcOwnerAreaAt(works,7);
+      return area >= total - 0.000001 && area <= total + 0.000001;
+    }
+    function qcOwnerMultiShape(id, old, next) {
+      let changed = qcOwnerNotesChanged(old,next);
+      return next.paddockWorks is list && next.paddockWorks.size() == old.paddockWorks.size()
+        && next.paddockWorks.size() <= 8 && next.paddockWorkById is map
+        && next.paddockWorkById.size() == next.paddockWorks.size()
+        && next.paddockWorkById.keys().hasOnly(old.paddockWorkById.keys())
+        && (next.paddockWorks == old.paddockWorks && next.actualAreaHa == old.actualAreaHa
+          || qcOwnerMultiArea(next.paddockWorks,next.actualAreaHa))
+        && (next.saveType == 'draft'
+          ? qcOwnerWorkAt(old,next,0) && qcOwnerWorkAt(old,next,1) && qcOwnerWorkAt(old,next,2) && qcOwnerWorkAt(old,next,3)
+          : qcOwnerWorkSynced(id,old,next,4,changed) && qcOwnerWorkSynced(id,old,next,5,changed)
+            && qcOwnerWorkSynced(id,old,next,6,changed) && qcOwnerWorkSynced(id,old,next,7,changed));
+    }
+    function qcOwnerMultiSynced(id, old, next) {
+      let changed = qcOwnerNotesChanged(old,next);
+      // Split work checks with the mandatory audit to stay inside the
+      // per-document evaluation and document-access limits.
+      return next.saveType == 'draft'
+        ? qcOwnerWorkAt(old,next,4) && qcOwnerWorkAt(old,next,5) && qcOwnerWorkAt(old,next,6) && qcOwnerWorkAt(old,next,7)
+        : qcOwnerWorkSynced(id,old,next,0,changed) && qcOwnerWorkSynced(id,old,next,1,changed)
+        && qcOwnerWorkSynced(id,old,next,2,changed) && qcOwnerWorkSynced(id,old,next,3,changed);
+    }
+    function qcOwnerReportShape(id, old, next) {
+      return next.diff(old).affectedKeys().hasOnly(['actualAreaHa','area','resultArea','paddockWorks','paddockWorkById',
+          'multiMaterialSources','pengisianList','actualPlanMaterials','averageActualDosage','weightedActualDosage',
+          'productivityHaPerHour','catatan','noted','clientRevision','operationalSaveId','updatedAt','updatedBy'])
+        && next.operationalSaveId == next.clientRevision && next.clientRevision != old.clientRevision
+        && next.updatedAt == request.time && next.updatedBy == username()
+        && next.actualAreaHa is number && next.actualAreaHa >= 0
+        && next.get('pengisianList',[]) is list && next.get('pengisianList',[]).size() == old.get('pengisianList',[]).size()
+        && next.get('multiMaterialSources',[]) is list && next.get('multiMaterialSources',[]).size() <= 100
+        && next.get('actualPlanMaterials',[]) is list && next.get('actualPlanMaterials',[]).size() <= 100
+        && (!qcOwnerNotesChanged(old,next) || next.catatan is string && next.catatan == next.noted && next.catatan.size() <= 14000)
+        && (next.get('multiPaddockMode',false) == true
+          ? qcOwnerMultiSynced(id,old,next)
+          : !next.diff(old).affectedKeys().hasAny(['paddockWorks','paddockWorkById','multiMaterialSources'])
+            && (next.saveType == 'draft' || next.get('dailyPlanId','') == '' || old.actualAreaHa <= 0
+              || old.actualAreaHa == next.actualAreaHa && old.get('actualPlanMaterials',[]) == next.get('actualPlanMaterials',[]) && !qcOwnerNotesChanged(old,next)
+              || qcOwnerActualSynced(id,'',next,next.actualAreaHa,-1)));
+    }
+    function validQcOwnerReportUpdate(id, old, next) {
+      let a = getAfter(qcOwnerAuditPath(id,next.clientRevision)).data;
+      return signedIn() && qcOwnerCorrectionSource(id,old)
+        && a.recordId == id && a.actorUid == request.auth.uid && a.baseRevision == old.clientRevision
+        && a.revision == next.clientRevision && a.createdAt == request.time
+        && qcOwnerReportShape(id,old,next);
+    }
+    function validQcOwnerAudit(auditId, a) {
+      let path = qcFertilizerPath(a.recordId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return qcCorrectionOwner() && qcOwnerCorrectionSource(a.recordId,before)
+        && a.keys().hasOnly(['recordId','revision','baseRevision','actorUid','reason','changes','createdAt','beforeQc','beforeActual'])
+        && qcOwnerCorrectionRevision(a.revision) && auditId == a.recordId + ':' + a.revision
+        && a.baseRevision == before.clientRevision && after.clientRevision == a.revision
+        && a.actorUid == request.auth.uid && a.createdAt == request.time && after.updatedAt == request.time
+        && a.reason is string && a.reason.size() >= 5 && a.reason.size() <= 300
+        && a.changes is map && a.changes.keys().hasOnly(['note','fillings','paddocks']) && a.changes.size() > 0
+        && a.beforeActual is map && a.beforeActual.size() <= 8 && a.beforeQc == qcOwnerBeforeReport(before)
+        && (before.get('multiPaddockMode',false) == false || qcOwnerMultiShape(a.recordId,before,after));
+    }
+    match /qc_fertilizer_owner_corrections/{auditId} {
+      allow get: if qcCorrectionOwner();
+      allow create: if validQcOwnerAudit(auditId,request.resource.data);
+      allow update, delete: if false;
+    }
     match /qc_records/{recordId} {
       // A reservation permits its owner to check a not-yet-created QC document.
       allow get: if activeUser() && resource == null
@@ -305,7 +436,9 @@ service cloud.firestore {
           && (!isFertMandor() || ownsIncoming()))
       );
 
-      allow update: if activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId) && ((!hasOperationalSave(resource.data) && !hasOperationalSave(request.resource.data)) || (hasOperationalSave(request.resource.data) && request.resource.data.ownerUid == resource.data.ownerUid && request.resource.data.formType == resource.data.formType && request.resource.data.inputtedBy == resource.data.inputtedBy && validOperationalAudit(recordId))) && (
+      allow update: if qcOwnerCorrectionRevision(request.resource.data.get('clientRevision',''))
+        ? validQcOwnerReportUpdate(recordId,resource.data,request.resource.data)
+        : activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId) && ((!hasOperationalSave(resource.data) && !hasOperationalSave(request.resource.data)) || (hasOperationalSave(request.resource.data) && request.resource.data.ownerUid == resource.data.ownerUid && request.resource.data.formType == resource.data.formType && request.resource.data.inputtedBy == resource.data.inputtedBy && validOperationalAudit(recordId))) && (
         (request.resource.data.formType == 'spray'
           && canEditKey('qc_spraying',['owner','asisten','mandor_spraying'])
           && (!isSprayMandor() || (ownsExisting() && ownsIncoming())))
@@ -661,13 +794,47 @@ service cloud.firestore {
       return (reportId.matches('^qcactual_.+') && historicalQcLocked(reportId.replace('^qcactual_', '')))
         || (data.get('qcRecordId','') is string && data.get('qcRecordId','') != '' && historicalQcLocked(data.qcRecordId));
     }
+    function qcOwnerActualLink(reportId, qc, old, next) {
+      let workId = old.get('qcWorkId','');
+      let work = qc.get('paddockWorkById',{}).get(workId,{});
+      let i = next.qcOwnerCorrectionWorkIndex;
+      return qc.get('multiPaddockMode',false) == true
+        ? i is int && i >= 0 && i < qc.paddockWorks.size()
+          && qc.paddockWorks[i].workId == workId && workId != '' && reportId == 'qcactual_' + qc.id + '__' + workId
+          && old.dailyPlanId == work.dailyPlanId && old.pid == work.pid && next.actualAreaHa == work.areaHa
+          && qcOwnerWorkShape(get(qcFertilizerPath(qc.id)).data,qc,i)
+        : i == -1 && reportId == 'qcactual_' + qc.id && old.dailyPlanId == qc.dailyPlanId
+          && next.actualAreaHa == qc.actualAreaHa;
+    }
+    function validQcOwnerActualUpdate(reportId, old, next) {
+      let id = old.qcRecordId;
+      let qc = getAfter(qcFertilizerPath(id)).data;
+      let audit = getAfter(qcOwnerAuditPath(id,next.qcOwnerCorrectionRevision)).data;
+      return signedIn() && qc.saveType in ['ready','uploaded']
+        && old.sourceOrigin == 'QC' && qc.clientRevision == next.qcOwnerCorrectionRevision
+        && qc.updatedAt == request.time && next.updatedAt == request.time && next.updatedBy == qc.updatedBy
+        && next.lastModifiedSource == 'QC_OWNER_CORRECTION' && audit.createdAt == request.time
+        && audit.actorUid == request.auth.uid
+        && audit.beforeActual[reportId] == qcOwnerBeforeActual(old)
+        && next.diff(old).affectedKeys().hasOnly(['actualAreaHa','dailyVarianceHa','materials','notes',
+          'qcOwnerCorrectionRevision','qcOwnerCorrectionWorkIndex','updatedAt','updatedBy','lastModifiedSource'])
+        && qcOwnerActualLink(reportId,qc,old,next)
+        && next.actualAreaHa is number && next.actualAreaHa > 0
+        && (next.actualAreaHa == old.actualAreaHa || next.dailyVarianceHa == old.get('plannedDailyAreaHa',0) - next.actualAreaHa)
+        && next.get('materials',[]) is list && next.get('materials',[]).size() <= 100;
+    }
     match /daily_reports/{reportId} {
       allow read: if activeUser();
-      allow create: if activeUser() && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, request.resource.data) && (
+      allow create: if activeUser() && request.resource.data.get('qcOwnerCorrectionRevision','') == ''
+        && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, request.resource.data) && (
         canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
         || validQcActualWrite()
       );
-      allow update: if activeUser() && !lockedHistoricalActual(reportId, resource.data) && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, resource.data) && !archivedActual(reportId, request.resource.data) && (
+      allow update: if request.resource.data.get('qcOwnerCorrectionRevision','') != ''
+          && request.resource.data.qcOwnerCorrectionRevision != resource.data.get('qcOwnerCorrectionRevision','')
+        ? qcOwnerCorrectionRevision(request.resource.data.qcOwnerCorrectionRevision)
+          && validQcOwnerActualUpdate(reportId,resource.data,request.resource.data)
+        : activeUser() && !lockedHistoricalActual(reportId, resource.data) && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, resource.data) && !archivedActual(reportId, request.resource.data) && (
         canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
         || (resource.data.sourceOrigin == 'QC' && resource.data.qcRecordId == request.resource.data.qcRecordId && validQcActualWrite())
       );

@@ -21,6 +21,7 @@ export async function queueOperationalSession(items){
   return {scope:'uat-form-capture',uploaderUid:fixtureUid,record,baseRevision:intent.baseRevision,changes:intent.changes,action:'syncRecord'}
  }),factory)
 }
+export const queueAvailableOperationalSession=async()=>{throw Error('FERTILIZER_ONLY')}
 export const queueOperationalQc=async()=>{throw Error('NOT_TESTED')}
 export const operationalQueuedRecords=()=>listOperationalJobs(fixtureUid,factory)
 const dp=(id,shift,pid,foreman,order,overrides={})=>({dailyPlanId:id,monthlyPlanLineId:'MP-'+id,companyCode:'UAT',farm:'Farm UAT',date:fixtureDate,shift,foreman,pid,activity:'Post Emergence',description:'Post A',type:'SPRAY',activityCategory:'Spray',masterVariety:'UAT-V1',areaHa:20,sourceType:'monthly',unitName:'Boom Sprayer',planningOrder:order,materials:[{material:'Synthetic A',dosePerHa:2,doseUnit:'L',unit:'L',totalMaterial:40},{material:'Synthetic B',dosePerHa:.5,doseUnit:'kg',unit:'kg',totalMaterial:10}],...overrides})

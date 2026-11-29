@@ -17,6 +17,9 @@ export function historicalFormChanges(formType,before,after){
    if(area<=0)throw Error('Luas harus lebih dari nol.')
    changes.area=area
   }
+ }else if(before.paddocks){
+  const paddocks=changedPaddocks(before.paddocks,after.paddocks)
+  if(paddocks.length)changes.paddocks=paddocks
  }else{
   if(before.fillings.length!==after.fillings.length)throw Error('Jumlah pengisian tidak boleh berubah.')
   if(after.fillings.some((f,i)=>!same(f.jumlah,before.fillings[i].jumlah)||!same(f.hasilKerja,before.fillings[i].hasilKerja))){
@@ -28,4 +31,24 @@ export function historicalFormChanges(formType,before,after){
  }
  if(!Object.keys(changes).length)throw Error('Belum ada perubahan.')
  return changes
+}
+
+function changedPaddocks(before,after){
+ if(!after||before.length!==after.length)throw Error('Daftar paddock telah berubah.')
+ return after.flatMap((work,index)=>{
+  const old=before[index]
+  if(work.workId!==old.workId||work.materials.length!==old.materials.length)throw Error('Data paddock telah berubah.')
+  const patch={workId:work.workId}
+  if(!same(work.areaHa,old.areaHa)){
+   patch.areaHa=number(work.areaHa)
+   if(patch.areaHa<=0)throw Error('Luas hasil kerja '+(work.pid||'paddock')+' harus lebih dari nol.')
+  }
+  const allocations=work.materials.flatMap((material,materialIndex)=>{
+   const previous=old.materials[materialIndex]
+   if(material.sourceId!==previous.sourceId)throw Error('Daftar pengisian pupuk telah berubah.')
+   return same(material.quantity,previous.quantity)?[]:[[material.sourceId,number(material.quantity)]]
+  })
+  if(allocations.length)patch.allocations=Object.fromEntries(allocations)
+  return Object.keys(patch).length>1?[patch]:[]
+ })
 }
