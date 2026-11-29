@@ -67,6 +67,8 @@ try{
  await assertFails(template(owner,'manager',{...permissions,qc_records:'root'},id(10)))
  await assertFails(template(owner,'manager',{qc_records:'edit'},id(11)))
  await assertFails(template(mandor,'manager',permissions,id(12)))
+ await assertSucceeds(template(owner,'asisten',{...permissions,qc_cultivator:'edit'},id(13)))
+ assert.equal((await getDoc(doc(owner,'role_access','asisten'))).data().permissions.qc_cultivator,'edit')
  await assertFails(updateDoc(ownerRef,{role:'manager'}))
  await assertFails(updateDoc(doc(owner,'role_access','asisten'),{role:'owner'}))
  process.stdout.write('PASS: Owner-only audited role/status and role templates; no Owner takeover or unauthorized writes\n')

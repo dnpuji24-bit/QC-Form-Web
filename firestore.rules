@@ -132,7 +132,7 @@ service cloud.firestore {
       return nativeRegistrationOwner() && adminManagedRole(roleId)
         && next.role == roleId && modes is map
         && modes.keys().hasOnly(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees',
-          'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete'])
+          'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete','qc_cultivator'])
         && modes.keys().hasAll(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees'])
         && modes.values().hasOnly(['none','view','edit'])
         && (!(roleId in ['mandor_spraying','mandor_fertilizer'])

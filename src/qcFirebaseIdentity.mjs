@@ -8,7 +8,7 @@ export function resolveFirebaseProfile(identity,profile,template,keys){
   const permissions={}
   for(const key of keys){
     const mode=template?.role===profile.role?template?.permissions?.[key]:undefined
-    if(profile.role!=='owner'&&/^qc_(spray|fertilizer)_report_(edit|delete)$/.test(key)&&mode===undefined)continue
+    if(profile.role!=='owner'&&mode===undefined&&(key==='qc_cultivator'||/^qc_(spray|fertilizer)_report_(edit|delete)$/.test(key)))continue
     permissions[key]=profile.role==='owner'?'edit':['none','view','edit'].includes(mode)?mode:'none'
   }
   return {username:profile.username,fullName:profile.fullName,email:identity.email,role:profile.role,status:'approved',firebaseUid:identity.uid,permissions}
