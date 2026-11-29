@@ -2,9 +2,9 @@ import {useEffect,useRef,useState} from 'react'
 import {command} from './NativeUsersAccess'
 import {nativePortalEnabled} from './qcNativePortalConfig'
 import {qcFirestoreOnly} from './qcCutover'
-import {canManageFertilizerQc,fertilizerOwnerFirestoreEnabled} from './NativeQcArchive'
+import {canCorrectOperationalQc,fertilizerOwnerFirestoreEnabled} from './NativeQcArchive'
 import {firebaseAuth,firestoreDb} from './firebase'
-import {runOwnerFertilizerCorrection} from './qcOwnerFertilizerFirestore.mjs'
+import {runQcReportCorrection} from './qcOwnerFertilizerFirestore.mjs'
 import {historicalFormChanges,type CorrectionPaddock,type HistoricalForm} from './qcHistoricalForm.mjs'
 import type {QcRecord,User} from './types'
 
@@ -21,7 +21,7 @@ const str=(v:unknown)=>typeof v==='string'||typeof v==='number'?String(v):''
 const labels:Record<string,string>={area:'Luas (Ha)',actualAreaHa:'Luas aktual (Ha)',resultArea:'Hasil kerja (Ha)',noted:'Catatan',catatan:'Catatan',productivityHaPerHour:'Produktivitas (Ha/jam)',averageActualDosage:'Dosis rata-rata (kg/Ha)',weightedActualDosage:'Dosis tertimbang (kg/Ha)',estUsageAdjuvant:'Estimasi adjuvant',actualPlanMaterials:'Material plan',materials:'Material',dailyVarianceHa:'Selisih luas (Ha)',notes:'Catatan Actual',pengisianList:'Pengisian pupuk',paddocks:'Realisasi per paddock'}
 function asPaddock(value:unknown):CorrectionPaddock{
  const work=asObject(value)
- if(!Array.isArray(work.materials))throw Error('Daftar pupuk per paddock tidak tersedia.')
+ if(!Array.isArray(work.materials))throw Error('Daftar material per paddock tidak tersedia.')
  return {workId:str(work.workId),pid:str(work.pid),dailyPlanId:str(work.dailyPlanId),areaHa:str(work.areaHa),
   materials:work.materials.map(value=>{
    const source=asObject(value)
@@ -51,23 +51,25 @@ function show(v:unknown,key:string){
 function Diff({before,after}:{before:Dict;after:Dict}){
  return <div className="table-wrap"><table><thead><tr><th>Field</th><th>Sebelum</th><th>Sesudah</th></tr></thead><tbody>{Object.keys(after).map(k=><tr key={k}><td>{labels[k]||k}</td><td style={{whiteSpace:'pre-wrap'}}>{show(before[k],k)}</td><td style={{whiteSpace:'pre-wrap'}}>{show(after[k],k)}</td></tr>)}</tbody></table></div>
 }
-const errors:Record<string,string>={QC_REVISION_CONFLICT:'QC atau Actual telah berubah. Tutup form, muat data terbaru, lalu ulangi pemeriksaan.',QC_ACTUAL_LINK_CONFLICT:'Hubungan Actual Plan tidak sesuai. Laporan memerlukan pemeriksaan manual.',QC_HISTORICAL_REVIEW_REQUIRED:'Laporan atau material Actual memerlukan pemeriksaan khusus.',QC_HISTORICAL_INVALID_DATA:'Data laporan tidak valid untuk perubahan ini.',QC_FERTILIZER_PADDOCK_INVALID:'Periksa luas hasil kerja dan jumlah pupuk per paddock. Laporan Ready atau Uploaded memerlukan luas dan total setiap pengisian yang lebih dari nol.',QC_HISTORICAL_DISABLED:'Layanan koreksi historis belum diaktifkan.',QC_FERTILIZER_ADMIN_DISABLED:'Layanan edit laporan QC Fertilizer belum diaktifkan.',OWNER_REQUIRED:'Hanya Owner aktif yang dapat melakukan koreksi.',INVALID_COMMAND:'Isian koreksi tidak valid.'}
-const errorText=(e:unknown)=>e instanceof Error?(errors[e.message]||e.message):'Permintaan gagal.'
+const errors:Record<string,string>={QC_REVISION_CONFLICT:'QC atau Actual telah berubah. Tutup form, muat data terbaru, lalu ulangi pemeriksaan.',QC_ACTUAL_LINK_CONFLICT:'Hubungan Actual Plan tidak sesuai. Laporan memerlukan pemeriksaan manual.',QC_HISTORICAL_REVIEW_REQUIRED:'Laporan atau material Actual memerlukan pemeriksaan khusus.',QC_HISTORICAL_INVALID_DATA:'Data laporan tidak valid untuk perubahan ini.',QC_FERTILIZER_PADDOCK_INVALID:'Periksa luas hasil kerja dan jumlah material per paddock. Laporan Ready atau Uploaded memerlukan luas yang lebih dari nol dan alokasi material yang sesuai.',QC_REPORT_ACCESS_DENIED:'Sesi akun belum terverifikasi untuk mengedit laporan.',QC_HISTORICAL_DISABLED:'Layanan koreksi historis belum diaktifkan.',QC_FERTILIZER_ADMIN_DISABLED:'Layanan edit laporan QC Fertilizer belum diaktifkan.',OWNER_REQUIRED:'Hanya Owner aktif yang dapat melakukan koreksi.',INVALID_COMMAND:'Isian koreksi tidak valid.'}
+const errorText=(e:unknown)=>e&&typeof e==='object'&&'code'in e&&e.code==='permission-denied'
+ ?'Hak Edit untuk laporan ini tidak tersedia. Periksa izin role di Users & Access.'
+ :e instanceof Error?(errors[e.message]||e.message):'Permintaan gagal.'
 export function NativeHistoricalQcCorrection({record,user,onClose,onSaved,operational=false}:{record:QcRecord;user:User;onClose:()=>void;onSaved:()=>void;operational?:boolean}){
  const [base,setBase]=useState<HistoricalForm|null>(null),[form,setForm]=useState<HistoricalForm|null>(null)
  const [version,setVersion]=useState(''),[reason,setReason]=useState(''),[review,setReview]=useState<Review|null>(null)
  const [busy,setBusy]=useState(true),[attempted,setAttempted]=useState(false),[saved,setSaved]=useState(false),[message,setMessage]=useState('')
  const lock=useRef(false),panel=useRef<HTMLElement|null>(null)
  const uid=user.firebaseUid
- const allowed=operational?canManageFertilizerQc(user,record):canCorrectHistoricalQc(user,record)
+ const allowed=operational?canCorrectOperationalQc(user,record):canCorrectHistoricalQc(user,record)
  const previewAction=operational?'previewFertilizerCorrection':'previewHistoricalQc'
  const applyAction=operational?'correctFertilizerQc':'correctHistoricalQc'
- const title=operational?'Edit Laporan QC Fertilizer':'Koreksi QC Historis'
+ const title=operational?'Edit Laporan QC '+(record.formType==='spray'?'Spraying':'Fertilizer'):'Koreksi QC Historis'
  function send(body:Dict,expectedUid:string){
   if(!operational||!fertilizerOwnerFirestoreEnabled)return command(body,expectedUid)
   const actor=firebaseAuth?.currentUser
   if(!firestoreDb||actor?.uid!==expectedUid)throw Error('AUTH_SESSION_CHANGED')
-  return runOwnerFertilizerCorrection({db:firestoreDb,actor,currentUid:()=>firebaseAuth?.currentUser?.uid??null,command:body})
+  return runQcReportCorrection({db:firestoreDb,actor,currentUid:()=>firebaseAuth?.currentUser?.uid??null,command:body})
  }
  useEffect(()=>{
   let cancelled=false
@@ -131,7 +133,7 @@ export function NativeHistoricalQcCorrection({record,user,onClose,onSaved,operat
       updatePaddock(work.workId,current=>({...current,areaHa}))
      }}/></label>
      {work.materials.map(material=><label key={material.sourceId}>
-      {material.name} · Pengisian {material.index} ({material.unit})
+      {material.name} · {record.formType==='fertilizer'?'Pengisian':'Bahan'} {material.index} ({material.unit})
       <input type="number" min="0" step="any" value={material.quantity} onChange={e=>{
        const quantity=e.target.value
        updatePaddock(work.workId,current=>({...current,materials:current.materials.map(source=>source.sourceId===material.sourceId?{...source,quantity}:source)}))

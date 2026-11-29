@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing'
-import {collection,doc,getDocFromServer,getDocs,serverTimestamp,updateDoc,writeBatch} from 'firebase/firestore'
-import {runOwnerFertilizerCorrection} from '../src/qcOwnerFertilizerFirestore.mjs'
+import {collection,deleteDoc,doc,getDocFromServer,getDocs,serverTimestamp,updateDoc,writeBatch} from 'firebase/firestore'
+import {runQcReportCorrection} from '../src/qcOwnerFertilizerFirestore.mjs'
+import {archiveQcReportInFirestore} from '../src/qcReportArchiveFirestore.mjs'
 import {planFertilizerCorrection} from '../src/qcFertilizerCorrectionPlan.mjs'
 import {qcMultiMaterialRows,qcWorkMap} from '../src/qcMultiPaddock.mjs'
 
@@ -11,9 +12,9 @@ if(process.env.GCLOUD_PROJECT!==projectId||!/^127\.0\.0\.1:\d+$/.test(emulator))
 const [host,port]=emulator.split(':')
 const rules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')
 const env=await initializeTestEnvironment({projectId,firestore:{host,port:Number(port),rules}})
-const actors=Object.fromEntries(['owner','mandor','other','inactive'].map(name=>{
+const actors=Object.fromEntries(['owner','mandor','other','inactive','manager'].map(name=>{
  const user={uid:'spark-'+name,email:name+'@example.test',username:'spark_'+name,
-  role:['owner','inactive'].includes(name)?'owner':'mandor_fertilizer',active:name!=='inactive',status:'approved'}
+  role:['owner','inactive'].includes(name)?'owner':name==='manager'?'manager':'mandor_fertilizer',active:name!=='inactive',status:'approved'}
  return [name,{user,db:env.authenticatedContext(user.uid,{email:user.email}).firestore()}]
 }))
 const reportId='qc-v2-spark-multi',draftId='qc-v2-spark-draft',singleId='qc-v2-spark-single',wideId='qc-v2-spark-eight'
@@ -43,11 +44,12 @@ const single=fixture(singleId,1,{multiPaddockMode:false,actualPlanMaterials:[{ma
 const read=(actor,path,id)=>getDocFromServer(doc(actors[actor].db,path,id)).then(s=>s.data())
 const execute=(name,command)=>{
  const {user,db}=actors[name]
- return runOwnerFertilizerCorrection({db,actor:user,currentUid:()=>user.uid,command})
+ return runQcReportCorrection({db,actor:user,currentUid:()=>user.uid,command})
 }
-const initial=recordId=>execute('owner',{action:'previewFertilizerCorrection',recordId})
 const qcOldFields=['actualAreaHa','area','resultArea','paddockWorks','paddockWorkById','multiMaterialSources','pengisianList','actualPlanMaterials',
- 'averageActualDosage','weightedActualDosage','productivityHaPerHour','catatan','noted']
+ 'averageActualDosage','weightedActualDosage','productivityHaPerHour','catatan','noted',
+ 'estUsagePesticide1','estUsagePesticide2','estUsagePesticide3','estUsagePesticide4','estUsageAdjuvant',
+ 'actUsagePesticide1','actUsagePesticide2','actUsagePesticide3','actUsagePesticide4','actUsageAdjuvant']
 const values=(row,fields)=>Object.fromEntries(fields.map(key=>[key,row[key]??null]))
 const actualOldFields=['actualAreaHa','dailyVarianceHa','materials','notes']
 const edits={paddocks:[{workId:'w0',areaHa:2.5,allocations:{f1:17}}]}
@@ -61,7 +63,7 @@ function direct(name,op,{patch={},skipActual=false,badHistory=false}={}){
  })
  batch.set(doc(db,'qc_fertilizer_owner_corrections',reportId+':'+revision),{
   recordId:reportId,revision,baseRevision:'old-1',actorUid:user.uid,reason:'Uji koreksi',createdAt:serverTimestamp(),changes:edits,
-  beforeQc:badHistory?{}:values(multi.row,qcOldFields),
+  beforeQc:badHistory?{}:Object.fromEntries(qcOldFields.filter(field=>Object.hasOwn(multi.row,field)).map(field=>[field,multi.row[field]])),
   beforeActual:Object.fromEntries(planned.actualPatches.map(item=>[item.id,values(item.before,actualOldFields)])),
  })
  return batch.commit()
@@ -79,7 +81,6 @@ try{
   await batch.commit()
  })
  await assertFails(direct('other','foreign'))
- await assertFails(direct('mandor','mandor_owner_route'))
  await assertFails(direct('inactive','inactive'))
  await assertFails(direct('owner','partial',{skipActual:true}))
  await assertFails(direct('owner','tamper_history',{badHistory:true}))
@@ -92,12 +93,12 @@ try{
  assert.equal((await read('owner','daily_reports',multi.actual[0].id)).actualAreaHa,1)
  console.log('PASS: unauthorized, incomplete, stale, and forged transactions cannot change QC or Actual')
 
- async function previewAndCommit(recordId,changes,operationId){
-  const {version}=await initial(recordId)
+ async function previewAndCommit(recordId,changes,operationId,name='owner'){
+  const {version}=await execute(name,{action:'previewFertilizerCorrection',recordId})
   const payload={recordId,baseVersion:version,operationId,changes,reason:'Koreksi hasil ukur'}
-  const reviewed=await execute('owner',{...payload,action:'previewFertilizerCorrection'})
+  const reviewed=await execute(name,{...payload,action:'previewFertilizerCorrection'})
   const submit={...payload,action:'correctFertilizerQc',baseActualVersion:reviewed.actualVersion}
-  await execute('owner',submit)
+  await execute(name,submit)
   return {reviewed,submit}
  }
  const {reviewed,submit}=await previewAndCommit(reportId,edits,'first')
@@ -154,4 +155,83 @@ try{
  await ordinary('mandor',reportId,'ordinary-own')
  assert.equal((await read('mandor','qc_records',reportId)).noted,'Catatan mandor')
  console.log('PASS: Mandor still edits their own report only, including after Owner correction')
+
+ const sprayId='qc-v2-spark-spray', spray=fixture(sprayId,2,{formType:'spray',pengisianList:[],actUsagePesticide1:'10',area:'2'})
+ const spraySources=[{id:'p1',material:'Herbisida',unit:'L',quantity:10}]
+ const sprayWorks=spray.row.paddockWorks.map(work=>({...work,materialAllocations:{p1:5}}))
+ Object.assign(spray.row,{paddockWorks:sprayWorks,paddockWorkById:qcWorkMap(sprayWorks),multiMaterialSources:spraySources})
+ spray.actual.forEach((item,i)=>Object.assign(item.data,{qcFormType:'spray',materials:qcMultiMaterialRows(sprayWorks[i],spraySources)}))
+ await env.withSecurityRulesDisabled(async context=>{
+  const db=context.firestore(),batch=writeBatch(db)
+  batch.set(doc(db,'qc_records',sprayId),spray.row)
+  for(const {id,data} of spray.actual)batch.set(doc(db,'daily_reports',id),data)
+  await batch.commit()
+ })
+
+ const menuKeys=['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings',
+  'data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import',
+  'data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import',
+  'data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import',
+  'data_company','data_unit_dispatch','data_master_employees']
+ function savePermissions(role,sequence,permissions){
+  const {db,user}=actors.owner,batch=writeBatch(db),adminAuditId='ua_'+String(sequence).padStart(24,'0')
+  batch.set(doc(db,'role_access',role),{role,permissions:{...Object.fromEntries(menuKeys.map(key=>[key,'view'])),...permissions},
+   updatedAt:serverTimestamp(),updatedBy:user.uid,adminAuditId})
+  batch.set(doc(db,'qc_admin_audit',adminAuditId),{action:'setPermissions',target:role,before:'template',after:'updated',
+   actorUid:user.uid,createdAt:serverTimestamp()})
+  return batch.commit()
+ }
+ const archive=(name,id,baseRevision,operationId)=>{
+  const {db,user}=actors[name]
+  return archiveQcReportInFirestore({db,uid:user.uid,currentUid:()=>user.uid,id,baseRevision,operationId,reason:'Uji arsip laporan'})
+ }
+ const sprayEdit={paddocks:[{workId:'w0',areaHa:2.5,allocations:{p1:7}}]}
+ await assertFails(savePermissions('mandor_fertilizer',1,{qc_fertilizer_report_delete:'edit'}))
+ await savePermissions('mandor_fertilizer',2,{qc_fertilizer:'edit',qc_fertilizer_report_edit:'view',qc_fertilizer_report_delete:'view'})
+ await savePermissions('manager',3,{qc_spray_report_edit:'edit',qc_spray_report_delete:'none',qc_fertilizer_report_edit:'none'})
+ await assertFails(previewAndCommit(reportId,{note:'Edit Fertilizer'},'manager_denied','manager'))
+ await previewAndCommit(sprayId,sprayEdit,'spray_manager','manager')
+ const sprayEdited=await read('owner','qc_records',sprayId)
+ assert.equal(sprayEdited.actUsagePesticide1,'12')
+ assert.equal(sprayEdited.actualAreaHa,3.5)
+ assert.equal(sprayEdited.ownerUid,actors.mandor.user.uid)
+ assert.equal((await read('owner','daily_reports',spray.actual[0].id)).materials[0].totalMaterial,7)
+ assert.equal((await read('owner','daily_reports',spray.actual[0].id)).actualAreaHa,2.5)
+ assert.deepEqual(await read('owner','daily_reports',spray.actual[1].id),spray.actual[1].data)
+ await assertFails(archive('manager',sprayId,'owner_spray_manager','manager_denied'))
+ await assertFails(archive('other',wideId,'owner_wide','mandor_denied'))
+ await assertFails(deleteDoc(doc(actors.owner.db,'qc_records',wideId)))
+ assert.equal((await read('owner','qc_records',wideId)).actualAreaHa,12)
+ console.log('PASS: saved role permissions distinguish type and action, and Mandor cannot manage another author')
+
+ await savePermissions('manager',4,{qc_spray_report_edit:'none',qc_spray_report_delete:'edit'})
+ await assertFails(previewAndCommit(sprayId,{note:'Akses edit ditarik'},'revoked','manager'))
+ await previewAndCommit(sprayId,{note:'Edit langsung oleh Owner'},'spray_owner')
+ const sprayBackup=await read('owner','qc_records',sprayId)
+ await assert.rejects(archive('manager',sprayId,'owner_spray_manager','stale'),/QC_REVISION_CONFLICT/)
+ await archive('manager',sprayId,'owner_spray_owner','archive-spray')
+ assert.equal(await read('owner','qc_records',sprayId),undefined)
+ assert.deepEqual(await read('owner','qc_archived_records',sprayId),sprayBackup)
+ assert.equal((await archive('manager',sprayId,'owner_spray_owner','archive-spray')).replayed,true)
+ const archivedSprayActual=await read('owner','qc_archived_actuals',sprayId)
+ assert.equal(archivedSprayActual.byId[spray.actual[0].id].materials[0].totalMaterial,7)
+ for(const {id} of spray.actual)assert.equal(await read('owner','daily_reports',id),undefined)
+ await archive('mandor',draftId,'owner_draft','archive-own-draft')
+ assert.equal(await read('owner','qc_records',draftId),undefined)
+ assert.equal(await read('owner','qc_archived_actuals',draftId),undefined)
+ await savePermissions('manager',5,{qc_fertilizer_report_edit:'edit'})
+ await previewAndCommit(wideId,{paddocks:wide.row.paddockWorks.map(work=>({
+  workId:work.workId,areaHa:2,allocations:{f1:9},
+ }))},'manager_eight','manager')
+ const wideBackup=await read('owner','qc_records',wideId)
+ assert.equal(wideBackup.actualAreaHa,16)
+ await archive('owner',wideId,'owner_manager_eight','archive-eight')
+ assert.deepEqual(await read('owner','qc_archived_records',wideId),wideBackup)
+ assert.equal(await read('owner','qc_records',wideId),undefined)
+ const archivedWideActual=await read('owner','qc_archived_actuals',wideId)
+ for(const {id} of wide.actual){
+  assert.equal(await read('owner','daily_reports',id),undefined)
+  assert.equal(archivedWideActual.byId[id].actualAreaHa,2)
+ }
+ console.log('PASS: Spraying and Fertilizer archive originals and remove linked Actual rows atomically, including eight paddocks')
 }finally{await env.cleanup()}

@@ -11,6 +11,9 @@ const sourcesOf=row=>row.multiMaterialSources??[]
 const allocationOf=(work,id)=>Object.hasOwn(work.materialAllocations??{},id)?Number(work.materialAllocations[id]):0
 
 function editableSources(row){
+ if(row.formType==='spray')return sourcesOf(row).map((source,index)=>({
+  sourceId:source.id,index:index+1,name:source.material,unit:source.unit,
+ }))
  return fillingsOf(row).flatMap((f,index)=>{
   const name=String(f.jenisPupuk??'').trim()
   return validId(f.sourceFillingId)&&name?[{sourceId:f.sourceFillingId,index:index+1,name,unit:'kg'}]:[]
@@ -60,7 +63,17 @@ export function multiFertilizerPatch(row,updates){
  const totalArea=sum(nextWorks.map(work=>work.areaHa))
  if(!Number.isFinite(totalArea))throw invalid()
  const patch={paddockWorks:nextWorks,paddockWorkById:qcWorkMap(nextWorks)}
- if(editedSources.size){
+ if(editedSources.size&&row.formType==='spray'){
+  patch.multiMaterialSources=sourcesOf(row).map(source=>{
+   if(!editedSources.has(source.id))return source
+   const unallocated=ready?0:Math.max(0,source.quantity-sum(works.map(work=>allocationOf(work,source.id))))
+   const quantity=sum(nextWorks.map(work=>allocationOf(work,source.id)))+unallocated
+   if(!Number.isFinite(quantity)||quantity<0)throw invalid()
+   if(/^p[1-4]$/.test(source.id))patch['actUsagePesticide'+source.id.slice(1)]=String(quantity)
+   if(source.id==='adjuvant')patch.actUsageAdjuvant=String(quantity)
+   return {...source,quantity}
+  })
+ }else if(editedSources.size){
   const nextFillings=fillingsOf(row).map(filling=>{
    const id=filling.sourceFillingId
    if(!editedSources.has(id))return filling
@@ -84,7 +97,7 @@ export function multiFertilizerPatch(row,updates){
  if(ready&&validateQcMultiPaddock(nextWorks,patch.multiMaterialSources??sourcesOf(row),{ready,totalArea}))throw invalid()
  if(updates.some(update=>Object.hasOwn(update,'areaHa'))){
   patch.actualAreaHa=totalArea
-  if('area' in row)patch.area=totalArea
+  if('area' in row)patch.area=row.formType==='spray'?String(totalArea):totalArea
   if('resultArea' in row)patch.resultArea=totalArea
   const minutes=Number(row.effectiveWorkingMinutes??0)
   patch.productivityHaPerHour=minutes>0?round(totalArea/(minutes/60)):0

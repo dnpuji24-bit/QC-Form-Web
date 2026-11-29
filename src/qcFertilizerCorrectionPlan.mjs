@@ -61,9 +61,11 @@ function fertilizerPatch(row,changes){
  if(!row.multiPaddockMode)return historicalPatch(row,changes)
  if(!changes||typeof changes!=='object'||Array.isArray(changes)||!Object.keys(changes).length||
     Object.keys(changes).some(key=>!['note','paddocks'].includes(key)))throw Error('INVALID_COMMAND')
+ const paddockPatch='paddocks' in changes?multiFertilizerPatch(row,changes.paddocks):{}
+ const sprayTotals=row.formType==='spray'&&paddockPatch.actualAreaHa>0?historicalPatch(row,{area:paddockPatch.actualAreaHa}):{}
  return {
   ...('note' in changes?historicalPatch(row,{note:changes.note}):{}),
-  ...('paddocks' in changes?multiFertilizerPatch(row,changes.paddocks):{}),
+  ...paddockPatch,...sprayTotals,
  }
 }
 
@@ -118,7 +120,7 @@ export function planFertilizerCorrection(r,rows,changes){
     update.materials=patch.actualPlanMaterials??[]
    }
    if('note' in changes){
-    const prefix=r.multiPaddockMode?'AUTO QC · MULTI-PADDOCK · '+(workIndex+1)+'/'+r.paddockWorks.length:'AUTO QC · FERTILIZER'
+    const prefix=r.multiPaddockMode?'AUTO QC · MULTI-PADDOCK · '+(workIndex+1)+'/'+r.paddockWorks.length:'AUTO QC · '+r.formType.toUpperCase()
     const before=r.multiPaddockMode?r.noted:r.noted||r.catatan
     if(a.notes&&a.notes!==[prefix,before].filter(Boolean).join(' · '))throw Error('QC_ACTUAL_LINK_CONFLICT')
     update.notes=[prefix,patch.noted].filter(Boolean).join(' · ')

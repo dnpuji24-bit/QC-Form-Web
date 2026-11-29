@@ -3,7 +3,7 @@ import type { TableColumnsType } from 'antd'
 import {NativeAccountSettings} from './NativeAccountSettings'
 import {QcReleaseInfo} from './qcReleaseInfo'
 import {NativeHistoricalQcCorrection,canCorrectHistoricalQc} from './NativeHistoricalQcCorrection'
-import {NativeQcArchive,canArchiveQc,archiveQcFromPortal,canManageFertilizerQc} from './NativeQcArchive'
+import {NativeQcArchive,canArchiveQc,archiveQcFromPortal,canCorrectOperationalQc} from './NativeQcArchive'
 import {nativePortalEnabled} from './qcNativePortalConfig'
 import {qcMasterFirestoreEnabled} from './qcMasterDataFirestore'
 import {qcFirestoreOnly} from './qcCutover'
@@ -24,7 +24,7 @@ import { removeQcActualFromFirestore } from './firestoreStore'
 import SprayForm from './SprayForm'
 import FertilizerForm from './FertilizerForm'
 import { ActivityLogs } from './AdminPages'
-import { canEditAccess, canViewAccess } from './accessControl'
+import { canActOnQcReport, canEditAccess, canViewAccess } from './accessControl'
 import { hydrateUserAccess } from './userAccess'
 import { saveRegistrationRoleIntent } from './registrationRoleIntent'
 import { UploadStatusPill, uploadStatusInfo } from './UploadStatus'
@@ -49,7 +49,19 @@ function networkFailure(error:unknown){return !navigator.onLine||/failed to fetc
 function authSessionFailure(error:unknown){return /AUTH_REQUIRED|AUTH_EXPIRED|sesi.*(berakhir|kedaluwarsa|tidak valid)|login kembali|autentikasi.*(gagal|berakhir)/i.test(errorText(error))}
 function readMaster():MasterData{if(qcMasterFirestoreEnabled)return {};try{return JSON.parse(localStorage.getItem(MASTER_KEY)||'{}')as MasterData}catch{return{}}}
 function canSpray(user:User){return canViewAccess(user,'qc_spraying')}function canFertilizer(user:User){return canViewAccess(user,'qc_fertilizer')}function canDelete(user:User){return canEditAccess(user,'qc_records')}function canLogs(user:User){return canViewAccess(user,'qc_logs')}
-function canEditSpray(user:User,record:QcRecord){if(qcFirestoreOnly&&!isOperationalQcId(record.id))return false;if(isOperationalQcId(record.id)&&(!operationalSaveEnabled||!firebaseAuth?.currentUser||record.ownerUid!==firebaseAuth.currentUser.uid||record.firestoreSaveState==='queued'||String(record.saveType).includes('queued')||typeof record.clientRevision!=='string'))return false;if(!canEditAccess(user,'qc_spraying')||record.formType!=='spray'||record.saveType==='upload_queued')return false;return user.role!=='mandor_spraying'||record.inputtedBy===user.username}function canEditFertilizer(user:User,record:QcRecord){if(qcFirestoreOnly&&!isOperationalQcId(record.id))return false;if(isOperationalQcId(record.id)&&(!operationalSaveEnabled||!firebaseAuth?.currentUser||record.ownerUid!==firebaseAuth.currentUser.uid||record.firestoreSaveState==='queued'||String(record.saveType).includes('queued')||typeof record.clientRevision!=='string'))return false;if(!canEditAccess(user,'qc_fertilizer')||record.formType!=='fertilizer'||record.saveType==='upload_queued')return false;return user.role!=='mandor_fertilizer'||record.inputtedBy===user.username}function canFinalize(user:User,record:QcRecord){if(qcFirestoreOnly&&!isOperationalQcId(record.id))return false;if(isOperationalQcId(record.id)&&(!operationalSaveEnabled||!firebaseAuth?.currentUser||record.ownerUid!==firebaseAuth.currentUser.uid))return false;if(record.saveType!=='ready'||record.firestoreSaveState==='queued')return false;if(record.formType==='spray')return canEditAccess(user,'qc_spraying')&&(user.role!=='mandor_spraying'||record.inputtedBy===user.username);return canEditAccess(user,'qc_fertilizer')&&(user.role!=='mandor_fertilizer'||record.inputtedBy===user.username)}
+function canEditOwnQcForm(user:User,record:QcRecord,formType:QcRecord['formType']){
+  if(record.formType!==formType||record.saveType==='upload_queued')return false
+  if(!canEditAccess(user,formType==='spray'?'qc_spraying':'qc_fertilizer'))return false
+  if(qcFirestoreOnly&&!isOperationalQcId(record.id))return false
+  if(isOperationalQcId(record.id))return operationalSaveEnabled&&Boolean(firebaseAuth?.currentUser)
+    &&record.ownerUid===firebaseAuth?.currentUser?.uid&&record.firestoreSaveState!=='queued'
+    &&!String(record.saveType).includes('queued')&&typeof record.clientRevision==='string'
+    &&canActOnQcReport(user,record,'edit')
+  return !user.role.startsWith('mandor_')||record.inputtedBy===user.username
+}
+function canEditSpray(user:User,record:QcRecord){return canEditOwnQcForm(user,record,'spray')}
+function canEditFertilizer(user:User,record:QcRecord){return canEditOwnQcForm(user,record,'fertilizer')}
+function canFinalize(user:User,record:QcRecord){if(qcFirestoreOnly&&!isOperationalQcId(record.id))return false;if(isOperationalQcId(record.id)&&(!operationalSaveEnabled||!firebaseAuth?.currentUser||record.ownerUid!==firebaseAuth.currentUser.uid))return false;if(record.saveType!=='ready'||record.firestoreSaveState==='queued')return false;if(record.formType==='spray')return canEditAccess(user,'qc_spraying')&&(user.role!=='mandor_spraying'||record.inputtedBy===user.username);return canEditAccess(user,'qc_fertilizer')&&(user.role!=='mandor_fertilizer'||record.inputtedBy===user.username)}
 function sameFertilizerSession(a:QcRecord,b:QcRecord){if(a.formType!=='fertilizer'||b.formType!=='fertilizer')return false;const x=String(a.sessionId||''),y=String(b.sessionId||'');return x&&y?x===y:a.id===b.id}
 function sameSpraySession(a:QcRecord,b:QcRecord){if(a.formType!=='spray'||b.formType!=='spray')return false;const x=String(a.sessionId||''),y=String(b.sessionId||'');return x&&y?x===y:a.id===b.id}
 function mergeRecordLists(existing:QcRecord[],incoming:QcRecord[]){
@@ -332,7 +344,7 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
       const historicalFirestoreCheck = !isOperationalQcId(record.id) && qcFirestoreOnly
       return <div className="row-actions">
         {editable && <Button size="small" onClick={() => onEdit(record)}>{record.saveType === 'uploaded' ? 'Koreksi' : 'Edit Session'}</Button>}
-        {(!editable || record.multiPaddockMode) && canManageFertilizerQc(user, record) && <Button size="small" disabled={loading}
+        {(!editable || user.role==='owner'&&record.multiPaddockMode) && canCorrectOperationalQc(user, record) && <Button size="small" disabled={loading}
           onClick={() => setHistoricalRecord(record)}>{record.multiPaddockMode ? 'Edit per Paddock' : 'Edit Laporan'}</Button>}
         {canCorrectHistoricalQc(user, record) && <Button size="small" disabled={loading || historicalRecord !== null}
           onClick={() => setHistoricalRecord(record)}>Koreksi Historis</Button>}
@@ -346,7 +358,7 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
         {(uploadInfo.state === 'failed' || uploadInfo.state === 'queued') && record.firestoreSaveState !== 'queued' &&
           <Button size="small" disabled={loading} onClick={() => onRetry(record)}>Coba Lagi</Button>}
         {(qcFirestoreOnly ? canArchiveQc(user, record) : canDelete(user)) &&
-          <Button size="small" danger disabled={loading} onClick={() => onDelete(record)}>{qcFirestoreOnly && !canManageFertilizerQc(user, record) ? 'Arsipkan' : 'Hapus'}</Button>}
+          <Button size="small" danger disabled={loading} onClick={() => onDelete(record)}>Hapus</Button>}
       </div>
     } },
   ]
@@ -360,9 +372,9 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
       <div><div className="eyebrow">MONITORING</div><Typography.Title level={2}>Data QC</Typography.Title></div>
       <YinYangRefreshButton busy={loading} label="Refresh" className="qc-refresh-button" onClick={onRefresh}/>
     </div>
-    {historicalRecord&&(canCorrectHistoricalQc(user,historicalRecord)||canManageFertilizerQc(user,historicalRecord))&&<NativeHistoricalQcCorrection
+    {historicalRecord&&(canCorrectHistoricalQc(user,historicalRecord)||canCorrectOperationalQc(user,historicalRecord))&&<NativeHistoricalQcCorrection
       key={user.firebaseUid+'|'+historicalRecord.id} record={historicalRecord} user={user}
-      operational={canManageFertilizerQc(user,historicalRecord)} onClose={()=>setHistoricalRecord(null)} onSaved={onRefresh}/>}
+      operational={canCorrectOperationalQc(user,historicalRecord)} onClose={()=>setHistoricalRecord(null)} onSaved={onRefresh}/>}
     <div role="group" aria-label="Filter Data QC" className="record-filters qc-record-filters">
       <Input aria-label="Cari Data QC" placeholder="Cari seluruh data: paddock, unit, activity, bahan, catatan…" value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label="Jenis form" value={type} onChange={e=>setType(e.target.value as typeof type)}>
