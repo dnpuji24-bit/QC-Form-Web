@@ -1,5 +1,6 @@
 import { collection, getDocs, getDocsFromServer } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
+import { key, normalizeUnitNumber } from './unitDispatchModel'
 
 export type OperationalResourceKind=
   |'unit'
@@ -88,6 +89,23 @@ export function unitNumbersForUnit(resources:OperationalResource[],unitName:stri
     (!row.parentUnitId&&String(row.parentUnitName||'').trim().toLowerCase()===wanted)||
     (!unit&&String(row.parentUnitName||'').trim().toLowerCase()===wanted)
   )
+}
+
+export async function loadUnitNumbersForEquipment(equipmentName: string): Promise<string[]> {
+  if (!firestoreDb) throw Error('Firestore belum tersedia.')
+  const [equipment, unitNumbers] = await Promise.all([
+    getDocs(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit)),
+    getDocs(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit_number)),
+  ])
+  const equipmentById = new Map(equipment.docs.map(item => [item.id, text(item.data().name)]))
+  const wanted = key(equipmentName)
+  const matching = unitNumbers.docs.flatMap(item => {
+    const raw = item.data()
+    const unit = normalizeUnitNumber(item.id, raw)
+    const kind = equipmentById.get(unit.parentUnitId) || unit.kind || text(raw.equipmentType)
+    return unit.active && key(kind) === wanted ? [unit.code] : []
+  })
+  return mergeResourceNames(matching)
 }
 
 export function preferFirestoreNames(resources:OperationalResource[],fallback:string[]=[]){
