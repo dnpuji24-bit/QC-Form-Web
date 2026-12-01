@@ -3,13 +3,13 @@ import { collection, doc, getDoc, query as fsQuery, limit, serverTimestamp, wher
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import DailyActionIcon from './DailyPlanActionIcon'
 import DailyUnitAvailability from './DailyUnitAvailability'
-import {supportUnitRows,duplicateUnitCode} from './dailyUnitSupport'
+import {supportUnitRows,unitCodes,duplicateUnitCode,updateSupportUnit,type SupportUnitRequirement} from './dailyUnitSupport'
 import { dailyPlansToWhatsApp, type DailyPlanTransfer } from './dailyPlanActions'
 import type { DailyComposerRequest } from './dailyPlanWorkspaceTypes'
 import { clearPlanDraft, materialLinesFromComponents, planHa, planNum, planRowId, planText, readPlanDraft, writePlanDraft } from './planInputUtils'
 import type { User } from './types'
-import { canEditAccess } from './accessControl'
-import { loadOperationalResources } from './masterOperationalResources'
+import { canEditAccess, canViewAccess } from './accessControl'
+import { loadOperationalResources, type OperationalResource } from './masterOperationalResources'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { getPlanDocsWithCache } from './planOfflineReads'
 import DailyWoSmartSearch from './DailyWoSmartSearch'
@@ -23,8 +23,7 @@ type Actual={id:string;monthlyPlanLineId:string;pid:string;activity:string;descr
 type MasterPaddock={pid:string;companyCode:string;farm:string;stage:string;variety:string}
 type MasterActivity={id:string;description:string;activity:string;type:string;activityCategory:string;active:boolean;componentsSnapshot:unknown[]}
 type PidDraft={id:string;search:string;woSearch:string;monthlyId:string;pid:string;area:string;pidNotes:string;descriptionSearch:string;masterActivityId:string;persistedDocId?:string;persistedDailyPlanId?:string}
-type SupportUnitDraft={id:string;unitName:string;unitRequired:string;unitPreferredCodes:string[];notes:string}
-type WorkDraft={id:string;supportUnits:SupportUnitDraft[];sourceType:'MONTHLY'|'ADHOC'|'SUPPORT';shift:string;foreman:string;activitySearch:string;manpower:string;unitName:string;unitRequired:string;unitPreferredCodes:string[];unitReady:string;unitStandby:string;unitBreakdown:string;notes:string;pids:PidDraft[]}
+type WorkDraft={id:string;supportUnits:SupportUnitRequirement[];sourceType:'MONTHLY'|'ADHOC'|'SUPPORT';shift:string;foreman:string;activitySearch:string;manpower:string;unitName:string;unitRequired:string;unitPreferredCodes:string[];unitReady:string;unitStandby:string;unitBreakdown:string;notes:string;pids:PidDraft[]}
 type DraftState={date:string;active:WorkDraft;works:WorkDraft[];editingId:string}
 type PersistedEditContext={groupKey:string;workGroupId:string;planningOrder:number;originalRows:Array<{id:string;dailyPlanId:string;monthlyPlanLineId:string}>}
 type PidInfo={pid:PidDraft;choices:Monthly[];selected:Monthly|null;paddock:MasterPaddock|null;area:number;actual:number;remaining:number;description:string;masterActivity:MasterActivity|null;taskOptions:MasterActivity[];materials:ReturnType<typeof materialLinesFromComponents>}
@@ -37,7 +36,7 @@ function normalizeWork(value:unknown,legacyShift='1',legacyForeman=''):WorkDraft
   const source=(['MONTHLY','ADHOC','SUPPORT'].includes(planText(row.sourceType))?planText(row.sourceType):'MONTHLY') as WorkDraft['sourceType']
   const rawPids=Array.isArray(row.pids)?row.pids:[{search:row.search,monthlyId:row.monthlyId,pid:row.adhocPid,area:row.area}]
   const pids=rawPids.length?rawPids.map(item=>{const p=(item&&typeof item==='object'?item:{}) as Record<string,unknown>;return{id:planText(p.id)||planRowId('pid'),search:planText(p.search),woSearch:planText(p.woSearch),monthlyId:planText(p.monthlyId),pid:planText(p.pid).toUpperCase(),area:planText(p.area),pidNotes:planText(p.pidNotes||p.notes),descriptionSearch:planText(p.descriptionSearch||p.description),masterActivityId:planText(p.masterActivityId),persistedDocId:planText(p.persistedDocId)||undefined,persistedDailyPlanId:planText(p.persistedDailyPlanId)||undefined}}):[blankPid()]
-  return{id:planText(row.id)||planRowId('daily'),sourceType:source,shift:planText(row.shift)||legacyShift||'1',foreman:planText(row.foreman)||legacyForeman,activitySearch:planText(row.activitySearch||row.adhocActivity),manpower:planText(row.manpower)||'0',unitName:planText(row.unitName),unitRequired:planText(row.unitRequired)||'0',unitPreferredCodes:Array.isArray(row.unitPreferredCodes)?row.unitPreferredCodes.map(planText):[],supportUnits:supportUnitRows(row.supportUnits).map(x=>({...x,unitRequired:String(x.unitRequired)})),unitReady:planText(row.unitReady)||'0',unitStandby:planText(row.unitStandby)||'0',unitBreakdown:planText(row.unitBreakdown)||'0',notes:planText(row.notes),pids}
+  return{id:planText(row.id)||planRowId('daily'),sourceType:source,shift:planText(row.shift)||legacyShift||'1',foreman:planText(row.foreman)||legacyForeman,activitySearch:planText(row.activitySearch||row.adhocActivity),manpower:planText(row.manpower)||'0',unitName:planText(row.unitName),unitRequired:planText(row.unitRequired)||'0',unitPreferredCodes:unitCodes(row.unitPreferredCodes),supportUnits:supportUnitRows(row.supportUnits),unitReady:planText(row.unitReady)||'0',unitStandby:planText(row.unitStandby)||'0',unitBreakdown:planText(row.unitBreakdown)||'0',notes:planText(row.notes),pids}
 }
 function normalizeDraft(raw:unknown):DraftState{
   const today=new Date().toISOString().slice(0,10)
@@ -101,7 +100,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,onDateChange,o
   const storedInitial=normalizeDraft(readPlanDraft<unknown>(draftKey,null))
   const initial={...storedInitial,date:selectedDate||storedInitial.date}
   const[monthly,setMonthly]=useState<Monthly[]>([]),[activityMonthly,setActivityMonthly]=useState<Monthly[]>([]),[daily,setDaily]=useState<Daily[]>([]),[linkedDaily,setLinkedDaily]=useState<Daily[]>([]),[actuals,setActuals]=useState<Actual[]>([]),[linkedActuals,setLinkedActuals]=useState<Actual[]>([]),[paddocks,setPaddocks]=useState<MasterPaddock[]>([]),[activities,setActivities]=useState<MasterActivity[]>([])
-  const[resourceUnits,setResourceUnits]=useState<string[]>([]),[resourceShifts,setResourceShifts]=useState<string[]>([]),[resourceForemen,setResourceForemen]=useState<string[]>([])
+  const[resourceUnits,setResourceUnits]=useState<OperationalResource[]>([]),[resourceShifts,setResourceShifts]=useState<string[]>([]),[resourceForemen,setResourceForemen]=useState<string[]>([])
   const[state,setState]=useState<DraftState>(initial),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[draggingId,setDraggingId]=useState(''),[persistedEdit,setPersistedEdit]=useState<PersistedEditContext|null>(()=>readPlanDraft<PersistedEditContext|null>(draftKey+'_saved_edit',null))
   const[activityOpen,setActivityOpen]=useState(false),[pidSearchBusy,setPidSearchBusy]=useState(false)
   const[pidMonthly,setPidMonthly]=useState<Monthly[]>([]),[woMonthly,setWoMonthly]=useState<Monthly[]>([]),[woSearchBusy,setWoSearchBusy]=useState(false)
@@ -278,8 +277,8 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,onDateChange,o
 
   useEffect(()=>{
     void loadMasters()
-    void Promise.all([loadOperationalResources('unit'), loadOperationalResources('shift'), loadOperationalResources('foreman')]).then(([units, shifts, foremen])=>{
-      setResourceUnits(units.map(x=>x.name))
+    void loadOperationalResources('unit').then(setResourceUnits).catch(()=>{})
+    void Promise.all([loadOperationalResources('shift'), loadOperationalResources('foreman')]).then(([shifts, foremen])=>{
       setResourceShifts(shifts.map(x=>x.name))
       setResourceForemen(foremen.map(x=>x.name))
     }).catch(()=>{})
@@ -298,7 +297,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,onDateChange,o
       const monthlyRow=availableMonthly.find(item=>item.planLineId===row.monthlyPlanLineId&&compactPaddockKey(item.pid)===compactPaddockKey(row.pid)&&(!row.description||searchKey(item.description||item.activity)===searchKey(row.description)))||availableMonthly.find(item=>item.planLineId===row.monthlyPlanLineId&&compactPaddockKey(item.pid)===compactPaddockKey(row.pid))||availableMonthly.find(item=>item.planLineId===row.monthlyPlanLineId)||null
       return{id:planRowId('pid'),search:monthlyRow?monthlyOptionLabel(monthlyRow):row.pid,woSearch:monthlyRow?.woNumber||'',monthlyId:monthlyRow?.id||'',pid:row.pid,area:String(row.areaHa),pidNotes:row.pidNotes||'',descriptionSearch:row.description||'',masterActivityId:'',persistedDocId:duplicate?undefined:row.id,persistedDailyPlanId:duplicate?undefined:row.dailyPlanId}
     })
-    const work=blankWork({id:duplicate?planRowId('daily'):group.workGroupId,sourceType:(['MONTHLY','ADHOC','SUPPORT'].includes(group.sourceType)?group.sourceType:'MONTHLY') as WorkDraft['sourceType'],shift:group.shift,foreman:group.foreman,activitySearch:group.activity||group.description,manpower:String(group.manpower),unitName:group.unitName,unitRequired:String(group.unitRequired||0),unitPreferredCodes:duplicate?[]:group.unitPreferredCodes||[],supportUnits:(group.supportUnits||[]).map(x=>({...x,unitRequired:String(x.unitRequired),unitPreferredCodes:duplicate?[]:[...x.unitPreferredCodes]})),unitReady:String(group.unitReady),unitStandby:String(group.unitStandby),unitBreakdown:String(group.unitBreakdown),notes:group.notes,pids})
+    const work=blankWork({id:duplicate?planRowId('daily'):group.workGroupId,sourceType:(['MONTHLY','ADHOC','SUPPORT'].includes(group.sourceType)?group.sourceType:'MONTHLY') as WorkDraft['sourceType'],shift:group.shift,foreman:group.foreman,activitySearch:group.activity||group.description,manpower:String(group.manpower),unitName:group.unitName,unitRequired:String(group.unitRequired||0),unitPreferredCodes:duplicate?[]:group.unitPreferredCodes||[],supportUnits:(group.supportUnits||[]).map(x=>({...x,unitPreferredCodes:duplicate?[]:[...x.unitPreferredCodes]})),unitReady:String(group.unitReady),unitStandby:String(group.unitStandby),unitBreakdown:String(group.unitBreakdown),notes:group.notes,pids})
     setState(current=>({...current,date:group.date,active:work,editingId:''}))
     setPersistedEdit(duplicate?null:{groupKey:group.groupKey,workGroupId:group.workGroupId,planningOrder:group.planningOrder,originalRows:group.rows.map(row=>({id:row.id,dailyPlanId:row.dailyPlanId,monthlyPlanLineId:row.monthlyPlanLineId}))})
     onDateChange?.(group.date)
@@ -528,34 +527,16 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,onDateChange,o
         <div className="daily-form-group-title"><span>02</span><div><strong>Tenaga & Alat</strong><small>Resource bersama untuk seluruh PID</small></div></div>
         <div className="plan-grid daily-resource-grid">
           <label><span>Jumlah HK</span><input type="number" min="0" step="1" value={state.active.manpower} onChange={e=>patchActive({manpower:e.target.value})}/></label>
-          <label className="daily-unit-field"><span>Jenis Unit / Equipment</span><input list="daily-resource-units" value={state.active.unitName} onChange={e=>patchActive({unitName:e.target.value,unitPreferredCodes:[]})} placeholder="Contoh: Stool Splitter"/><datalist id="daily-resource-units">{resourceUnits.map(x=><option key={x} value={x}/>)}</datalist></label>
-          <label><span>Jumlah Unit Diperlukan</span><input type="number" min="0" step="1" value={state.active.unitRequired} onChange={e=>patchActive({unitRequired:e.target.value,unitPreferredCodes:state.active.unitPreferredCodes.slice(0,Math.max(0,Math.floor(Number(e.target.value)||0)))})}/></label>
-          <DailyUnitAvailability unitName={state.active.unitName} date={state.date} shift={state.active.shift} required={planNum(state.active.unitRequired)} preferred={state.active.unitPreferredCodes} onPreferred={codes=>patchActive({unitPreferredCodes:codes})}/>
-          <div style={{gridColumn:'1/-1',display:'grid',gap:10,marginTop:8}}>
-            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
-              <div><strong>Unit Tambahan / Support</strong><small style={{display:'block',color:'#64748b'}}>Satu Activity boleh memakai beberapa jenis unit. Contoh: Stool Splitter + Dump Truck (DT).</small></div>
-              <button type="button" onClick={()=>patchActive({supportUnits:[...state.active.supportUnits,{id:planRowId('support-unit'),unitName:'',unitRequired:'1',unitPreferredCodes:[],notes:''}]})}>＋ Tambah Unit Support</button>
-            </div>
-            {state.active.supportUnits.map((item,index)=><div key={item.id} style={{border:'1px solid #dce5ef',borderRadius:10,padding:12,display:'grid',gap:8,background:'#f7faff'}}>
-              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>
-                <strong>Unit Support {index+1}</strong>
-                <button type="button" onClick={()=>patchActive({supportUnits:state.active.supportUnits.filter(u=>u.id!==item.id)})}>Hapus</button>
-              </div>
-              <div className="form-grid">
-                <label>Jenis Unit / Equipment
-                  <input list="daily-resource-units" value={item.unitName} onChange={e=>patchActive({supportUnits:state.active.supportUnits.map(u=>u.id===item.id?{...u,unitName:e.target.value,unitPreferredCodes:[]}:u)})} placeholder="Contoh: DUMP TRUCK"/>
-                </label>
-                <label>Jumlah Unit Support
-                  <input type="number" min="1" step="1" value={item.unitRequired} onChange={e=>patchActive({supportUnits:state.active.supportUnits.map(u=>u.id===item.id?{...u,unitRequired:e.target.value,unitPreferredCodes:u.unitPreferredCodes.slice(0,Math.max(0,Number(e.target.value)||0))}:u)})}/>
-                </label>
-              </div>
-              <DailyUnitAvailability unitName={item.unitName} date={state.date} shift={state.active.shift} required={planNum(item.unitRequired)} preferred={item.unitPreferredCodes} onPreferred={codes=>patchActive({supportUnits:state.active.supportUnits.map(u=>u.id===item.id?{...u,unitPreferredCodes:codes}:u)})}/>
-              <label>Keterangan Support
-                <input value={item.notes} onChange={e=>patchActive({supportUnits:state.active.supportUnits.map(u=>u.id===item.id?{...u,notes:e.target.value}:u)})} placeholder="Misal: DT untuk pengangkutan material"/>
-              </label>
-            </div>)}
-          </div>
-          <small className="muted" style={{gridColumn:'1/-1'}}>Ready, Standby, Breakdown dan Maintenance otomatis dibaca dari Master Unit dan Dispatch. Angka lama pada record historis tetap dipertahankan.</small>
+          <DailyUnitAvailability key={state.active.id} unitTypes={resourceUnits} unitName={state.active.unitName}
+            date={state.date} shift={state.active.shift} canViewDispatch={canViewAccess(user,'data_unit_dispatch')}
+            required={planNum(state.active.unitRequired)} preferred={state.active.unitPreferredCodes} support={state.active.supportUnits}
+            onEquipment={unitName=>patchActive({unitName,unitRequired:'0',unitPreferredCodes:[]})}
+            onPreferred={codes=>patchActive({unitPreferredCodes:codes,unitRequired:String(codes.length)})}
+            onSupport={(code,name,selected)=>patchActive({
+              supportUnits:updateSupportUnit(state.active.supportUnits,code,name,selected,planRowId('support-unit')),
+            })}
+            onSupportNotes={(id,notes)=>patchActive({supportUnits:state.active.supportUnits.map(item=>item.id===id?{...item,notes}:item)})}
+            onRemoveSupport={id=>patchActive({supportUnits:state.active.supportUnits.filter(item=>item.id!==id)})}/>
           <label className="plan-span-2 daily-notes-field"><span>Keterangan</span><input value={state.active.notes} onChange={e=>patchActive({notes:e.target.value})} placeholder="Opsional"/></label>
         </div>
       </section>

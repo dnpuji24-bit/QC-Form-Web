@@ -1,67 +1,187 @@
-import { useEffect, useMemo, useState } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { collection } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
-import { conditionAt, unitMatchesType, normalizeAssignment, normalizeEvent, normalizeUnitNumber, overlaps, shiftWindow, type UnitAssignment, type UnitEvent, type UnitNumber } from './unitDispatchModel'
+import type { SupportUnitRequirement } from './dailyUnitSupport'
+import type { OperationalResource } from './masterOperationalResources'
+import { getPlanDocsWithCache } from './planOfflineReads'
+import { conditionAt, key, normalizeAssignment, normalizeEvent, normalizeUnitNumber, overlaps, shiftWindow, unitMatchesType, type UnitAssignment, type UnitEvent, type UnitNumber } from './unitDispatchModel'
 
-type Props={unitName:string;date:string;shift:string;required:number;preferred:string[];onPreferred:(codes:string[])=>void}
-export default function DailyUnitAvailability({unitName,date,shift,required,preferred,onPreferred}:Props){
-  const[units,setUnits]=useState<UnitNumber[]>([]),[events,setEvents]=useState<UnitEvent[]>([]),[assignments,setAssignments]=useState<UnitAssignment[]>([])
-  const[error,setError]=useState(''),[loading,setLoading]=useState(false)
-  const hasUnit=Boolean(unitName.trim())
-  useEffect(()=>{
-    if(!hasUnit)return
-    let valid=true;setLoading(true);setError('')
-    async function load(){
-      if(!firestoreDb)return
-      const [numberSnap,eventSnap,assignedSnap]=await Promise.all([
-        getDocs(collection(firestoreDb,'master_unit_numbers')),
-        getDocs(collection(firestoreDb,'unit_events')),
-        getDocs(collection(firestoreDb,'unit_assignments')),
-      ])
-      if(!valid)return
-      setUnits(numberSnap.docs.map(d=>normalizeUnitNumber(d.id,d.data())).filter(u=>u.active))
-      setEvents(eventSnap.docs.map(d=>normalizeEvent(d.id,d.data())))
-      setAssignments(assignedSnap.docs.map(d=>normalizeAssignment(d.id,d.data())))
+type Picker = 'primary' | 'support'
+type Props = {
+  unitTypes: OperationalResource[]
+  unitName: string
+  date: string
+  shift: string
+  canViewDispatch: boolean
+  required: number
+  preferred: string[]
+  support: SupportUnitRequirement[]
+  onEquipment: (name: string) => void
+  onPreferred: (codes: string[]) => void
+  onSupport: (code: string, name: string, selected: boolean) => void
+  onSupportNotes: (id: string, notes: string) => void
+  onRemoveSupport: (id: string) => void
+}
+type DispatchSnapshot = {events: UnitEvent[]; assignments: UnitAssignment[]}
+type UnitOption = Pick<UnitNumber, 'id' | 'code' | 'kind' | 'active' | 'implement'>
+const conditionLabel = {
+  READY: 'Ready', BREAKDOWN: 'Breakdown', MAINTENANCE: 'Maintenance',
+  OUT_OF_SERVICE: 'Out of Service', PENDING_INSPECTION: 'Pemeriksaan',
+}
+
+export default function DailyUnitAvailability({
+  unitTypes, unitName, date, shift, canViewDispatch, required, preferred, support,
+  onEquipment, onPreferred, onSupport, onSupportNotes, onRemoveSupport,
+}: Props) {
+  const id = useId()
+  const triggers = useRef<Partial<Record<Picker, HTMLButtonElement | null>>>({})
+  const [picker, setPicker] = useState<Picker | null>(null)
+  const [query, setQuery] = useState('')
+  const [units, setUnits] = useState<UnitNumber[] | null>(null)
+  const [catalogError, setCatalogError] = useState(false)
+  const [dispatch, setDispatch] = useState<DispatchSnapshot | null>(null)
+  const [dispatchChecked, setDispatchChecked] = useState(false)
+  const pickerOpen = picker !== null
+
+  useEffect(() => {
+    const db = firestoreDb
+    if (!db) { setCatalogError(true); return }
+    let current = true
+    void getPlanDocsWithCache(collection(db, 'master_unit_numbers')).then(snapshot => {
+      if (current) setUnits(snapshot.docs.map(doc => normalizeUnitNumber(doc.id, doc.data())).filter(unit => unit.active && unit.code))
+    }).catch(() => { if (current) setCatalogError(true) })
+    return () => { current = false }
+  }, [])
+
+  useEffect(() => {
+    const db = firestoreDb
+    setDispatch(null)
+    setDispatchChecked(false)
+    if (!db || !canViewDispatch || !pickerOpen || !date) return
+    let current = true
+    void Promise.all([
+      getPlanDocsWithCache(collection(db, 'unit_events')),
+      getPlanDocsWithCache(collection(db, 'unit_assignments')),
+    ]).then(([events, assignments]) => {
+      if (current) setDispatch({
+        events: events.docs.map(doc => normalizeEvent(doc.id, doc.data())),
+        assignments: assignments.docs.map(doc => normalizeAssignment(doc.id, doc.data())),
+      })
+    }).catch(() => {}).finally(() => { if (current) setDispatchChecked(true) })
+    return () => { current = false }
+  }, [canViewDispatch, pickerOpen, date, shift])
+
+  const catalog = useMemo(() => {
+    const typesById = new Map(unitTypes.map(type => [type.id, type.name]))
+    return (units || []).map(unit => ({ ...unit, kind: typesById.get(unit.parentUnitId) || unit.kind || unit.implement }))
+      .sort((a, b) => a.code.localeCompare(b.code, 'id', {numeric:true}))
+  }, [unitTypes, units])
+  const typeNames = Array.from(new Set([
+    ...unitTypes.map(type => type.name), ...catalog.map(unit => unit.kind), unitName,
+  ].filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id'))
+  const supportCodes = support.flatMap(row => row.unitPreferredCodes)
+  const activePicker = !unitName && !preferred.length && picker === 'primary' ? null : picker
+  const isPrimary = activePicker === 'primary'
+  const selectedCodes = isPrimary ? preferred : supportCodes
+  const selected = new Set(selectedCodes.map(code => code.toUpperCase()))
+  const used = new Set((isPrimary ? supportCodes : preferred).map(code => code.toUpperCase()))
+  const options = new Map<string, UnitOption>()
+  for (const unit of catalog) {
+    if ((!isPrimary && unit.kind) || (isPrimary && unitMatchesType(unit, unitName))) {
+      const code = unit.code.toUpperCase()
+      if (!options.has(code)) options.set(code, unit)
     }
-    void load().catch(e=>{if(valid)setError(e instanceof Error?e.message:'Status unit tidak tersedia.')}).finally(()=>{if(valid)setLoading(false)})
-    return()=>{valid=false}
-  },[date,shift,hasUnit])
-  const summary=useMemo(()=>{
-    const range=shiftWindow(date,shift)
-    const matching=units.filter(u=>unitMatchesType(u,unitName))
-    const results=matching.map(u=>{
-      const condition=conditionAt(events,u.id,range.startMinute)
-      const allocated=assignments.some(a=>a.unitId===u.id&&a.status!=='CANCELLED'&&a.status!=='REPLACED'&&overlaps(a,range))
-      return{...u,condition,allocated}
+  }
+  // Existing drafts can contain units that were renamed, deactivated, or removed.
+  // Keep them removable even while the catalog is unavailable.
+  for (const code of selectedCodes) {
+    const codeKey = code.toUpperCase()
+    if (!options.has(codeKey)) options.set(codeKey, {
+      id:'', code, kind:isPrimary ? unitName : support.find(row => row.unitPreferredCodes.includes(code))?.unitName || '',
+      active:false, implement:'',
     })
-    const ready=results.filter(u=>u.condition==='READY')
-    const available=ready.filter(u=>!u.allocated)
-    return{results,ready,available,breakdown:results.filter(u=>u.condition==='BREAKDOWN').length,maintenance:results.filter(u=>u.condition==='MAINTENANCE').length,out:results.filter(u=>u.condition==='OUT_OF_SERVICE').length}
-  },[units,events,assignments,date,shift,unitName])
-  if(!unitName.trim())return <small className="muted">Pilih jenis unit terlebih dahulu.</small>
-  return <div style={{gridColumn:'1/-1',background:'#f6f9fc',border:'1px solid #e0e8f0',borderRadius:10,padding:12,display:'grid',gap:9}}>
-    <strong style={{fontSize:13}}>Ketersediaan Unit — otomatis dari Dispatch</strong>
-    {loading&&<small>Memeriksa kondisi dan jadwal unit…</small>}
-    {error&&<p role="alert" className="alert">{error} · Ketersediaan belum dapat diverifikasi.</p>}
-    {!loading&&!error&&<div style={{display:'flex',gap:14,flexWrap:'wrap',fontSize:13}}>
-      <span>Total <b>{summary.results.length}</b></span>
-      <span>Ready <b>{summary.ready.length}</b></span>
-      <span>Standby <b>{summary.available.length}</b></span>
-      <span>Breakdown <b>{summary.breakdown}</b></span>
-      <span>Maintenance <b>{summary.maintenance}</b></span>
-      <span>Out of Service <b>{summary.out}</b></span>
-    </div>}
-    <small className="muted">Required {required} unit · Dapat diusulkan sekarang {summary.available.length} unit · {Math.max(0,required-summary.available.length)} unit berpotensi kurang. Jumlah yang tersedia dapat berubah menurut jadwal.</small>
-    {required>0&&<div style={{display:'grid',gap:5}}>
-      <strong style={{fontSize:12}}>Pilih unit untuk pekerjaan ini (opsional)</strong>
-      <small className="muted">Unit Ready tersedia untuk Shift 1 maupun 2. Centang unit untuk usulan Daily Plan, lalu atur jam kerja di Unit Dispatch agar tidak bentrok.</small>
-      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-        {summary.available.map(u=><label key={u.id} style={{display:'inline-flex',gap:5,alignItems:'center',padding:'6px 8px',border:'1px solid #dce5ef',borderRadius:8,fontSize:12}}>
-          <input type="checkbox" checked={preferred.includes(u.code)} disabled={!preferred.includes(u.code)&&preferred.length>=required} onChange={e=>onPreferred(e.target.checked?[...preferred,u.code]:preferred.filter(c=>c!==u.code))}/>
-          {u.code}
-        </label>)}
-        {!summary.available.length&&<small className="muted">Tidak ada unit Ready yang bebas pada waktu shift ini. Periksa status Breakdown/Maintenance atau jadwal unit.</small>}
+  }
+  const search = key(query)
+  const visible = [...options.entries()].filter(([, unit]) => key([unit.code, unit.kind, unit.implement].join(' ')).includes(search))
+  const range = date ? shiftWindow(date, shift) : null
+  const checking = canViewDispatch && !!date && !dispatchChecked
+
+  function open(next: Picker | null) {
+    setPicker(next)
+    setQuery('')
+  }
+  function toggleUnit(unit: UnitOption, checked: boolean) {
+    if (isPrimary) onPreferred(checked ? [...preferred, unit.code] : preferred.filter(code => key(code) !== key(unit.code)))
+    else onSupport(unit.code, unit.kind, checked)
+  }
+  function disclosure(group: Picker, label: string, count: number, planned = count) {
+    const expanded = activePicker === group
+    return <button type="button" ref={el => { triggers.current[group] = el }} className="daily-unit-trigger"
+      aria-expanded={expanded} aria-controls={id+'-'+group} disabled={group==='primary'&&!unitName&&!preferred.length}
+      onClick={() => open(expanded ? null : group)}>
+      <span>{label}</span>
+      <output>{planned === count ? count+' unit' : count+' dipilih / '+planned+' dibutuhkan'}</output>
+      <span className="daily-unit-chevron" aria-hidden="true" />
+    </button>
+  }
+
+  return <>
+    <label className="daily-unit-field"><span>Jenis Unit / Equipment</span>
+      <select value={unitName} onChange={event => {
+        const name = event.currentTarget.value
+        onEquipment(name)
+        open(name ? 'primary' : null)
+      }}>
+        <option value="">Pilih equipment</option>
+        {typeNames.map(name => <option key={name} value={name}>{name}</option>)}
+      </select>
+    </label>
+    <div className="daily-units">
+      <div className="daily-unit-triggers">
+        {disclosure('primary', 'Unit utama', preferred.length, required)}
+        {disclosure('support', 'Unit support tambahan', supportCodes.length, support.reduce((total, row) => total + row.unitRequired, 0))}
       </div>
-    </div>}
-  </div>
+      {(['primary','support'] as const).map(group => <section key={group} id={id+'-'+group} hidden={activePicker!==group}
+        aria-label={group==='primary'?'Pilihan unit utama':'Pilihan unit support'} className="daily-unit-panel"
+        onKeyDown={event => {
+          if(event.key==='Enter' && event.target instanceof HTMLInputElement && event.target.type==='search')event.preventDefault()
+          if(event.key==='Escape'){event.preventDefault();open(null);triggers.current[group]?.focus()}
+        }}>
+        {activePicker===group&&<>
+          <input type="search" aria-label={isPrimary?'Cari nomor unit utama':'Cari nomor atau jenis unit support'}
+            placeholder={isPrimary?'Cari nomor unit':'Cari nomor atau jenis unit'} autoComplete="off" value={query} onChange={event=>setQuery(event.currentTarget.value)} />
+          {catalogError ? <small role="status">Daftar Unit Management belum dapat dimuat.</small>
+            : !units ? <small role="status">Memuat Unit Management…</small>
+              : checking ? <small role="status">Memeriksa ketersediaan dari Unit Dispatch…</small>
+                : !dispatch ? <small role="status">Ketersediaan Dispatch belum terverifikasi.</small> : null}
+          {visible.length>0&&<div className="daily-unit-options">
+            {visible.map(([code, unit]) => {
+              const checked = selected.has(code)
+              const alreadyUsed = used.has(code)
+              const condition = dispatch && range ? conditionAt(dispatch.events, unit.id, range.startMinute) : null
+              const assigned = dispatch && range && dispatch.assignments.some(assignment =>
+                assignment.unitId === unit.id && !['CANCELLED','REPLACED'].includes(assignment.status) && overlaps(assignment, range))
+              const unavailable = condition && condition !== 'READY'
+              const status = alreadyUsed ? (isPrimary ? 'Dipilih sebagai support' : 'Dipilih sebagai unit utama')
+                : !unit.active ? 'Di luar daftar aktif'
+                  : unavailable ? conditionLabel[condition] : assigned ? 'Sudah terjadwal' : condition ? conditionLabel[condition] : ''
+              return <label className="daily-unit-option" key={code}>
+                <input type="checkbox" checked={checked} disabled={!checked && (alreadyUsed || checking || !!unavailable || !!assigned)}
+                  onChange={event=>toggleUnit(unit,event.currentTarget.checked)} />
+                <span><strong>{unit.code}</strong><small>{[unit.kind, status].filter(Boolean).join(' · ')}</small></span>
+              </label>
+            })}
+          </div>}
+          {!visible.length && units && <small role="status">{search?'Unit tidak ditemukan.':'Belum ada unit aktif untuk pilihan ini.'}</small>}
+          {dispatch&&<small className="muted">Unit Ready tersedia untuk Shift 1 maupun 2 jika belum terjadwal.</small>}
+          {group==='support'&&support.map(row=><div key={row.id} className="daily-unit-note">
+            <label><span>Keterangan {row.unitName}</span>
+              <input value={row.notes} onChange={event=>onSupportNotes(row.id,event.currentTarget.value)} placeholder="Opsional" />
+            </label>
+            <button type="button" onClick={()=>onRemoveSupport(row.id)}>Hapus {row.unitName}</button>
+          </div>)}
+        </>}
+      </section>)}
+    </div>
+  </>
 }
