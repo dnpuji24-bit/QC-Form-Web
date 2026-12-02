@@ -71,6 +71,7 @@
   box-shadow:inset 0 2px 0 #ffffff38,0 8px 20px var(--scene-shadow)
 }
 .plan-scene .daily-draft-summary>div{border:0;border-radius:0;background:transparent;padding:10px}
+.plan-scene :is(.daily-period-saved,.actual-period-saved) .daily-draft-summary>div:last-child{grid-column:auto}
 .plan-scene .daily-draft-summary>div+div{border-inline-start:1px solid var(--scene-border)}
 .plan-scene .daily-draft-summary strong{font-size:clamp(15px,2.2vw,23px);color:var(--scene-ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .plan-scene .plan-entry-screen .plan-grid :is(input,select,textarea):not([type="checkbox"]),
