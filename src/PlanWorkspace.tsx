@@ -7,10 +7,11 @@ import PlanReconciliationPanel from './PlanReconciliationPanel'
 import PlanOfflineBanner from './PlanOfflineBanner'
 import type { User } from './types'
 import { canViewAccess } from './accessControl'
+import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 
 export type PlanTab='monthly'|'daily'|'actual'|'reconciliation'
 type Tab=PlanTab
-type Props={user:User;embedded?:boolean;requestedTab?:PlanTab;onTabChange?:(tab:PlanTab)=>void}
+type Props={user:User;embedded?:boolean;requestedTab?:PlanTab;onTabChange?:(tab:PlanTab)=>void;calendarJump?:DailyPlanJump|null}
 export type PlanWorkspaceHandle={goBack:()=>boolean}
 
 const planMenu = [
@@ -20,8 +21,8 @@ const planMenu = [
   { value: 'reconciliation', label: 'Rekonsiliasi', icon: 'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4' },
 ] as const
 
-const PlanWorkspace=forwardRef<PlanWorkspaceHandle,Props>(function PlanWorkspace({user,embedded=false,requestedTab,onTabChange},ref){
-  const[tab,setTab]=useState<Tab>(requestedTab||'monthly'),[actualPrefill,setActualPrefill]=useState<string[]>([]),[dailyJump,setDailyJump]=useState<{date:string;monthlyPlanLineId:string;pid:string}|null>(null),[actualJump,setActualJump]=useState<{monthlyPlanLineId:string;actualReportIds:string[];label:string}|null>(null)
+const PlanWorkspace=forwardRef<PlanWorkspaceHandle,Props>(function PlanWorkspace({user,embedded=false,requestedTab,onTabChange,calendarJump},ref){
+  const[tab,setTab]=useState<Tab>(requestedTab||'monthly'),[dailyJump,setDailyJump]=useState<DailyPlanJump|null>(calendarJump||null),[actualJump,setActualJump]=useState<{monthlyPlanLineId:string;actualReportIds:string[];label:string}|null>(null)
   const tabHistoryRef=useRef<Tab[]>([])
   const allowed=useMemo(()=>({
     monthly:canViewAccess(user,'data_plan_monthly')||canViewAccess(user,'data_plan_monthly_import'),
@@ -30,6 +31,10 @@ const PlanWorkspace=forwardRef<PlanWorkspaceHandle,Props>(function PlanWorkspace
     reconciliation:canViewAccess(user,'data_plan_reconciliation'),
   }),[user])
   useEffect(()=>{if(requestedTab&&allowed[requestedTab])setTab(requestedTab)},[requestedTab,allowed])
+  useEffect(()=>{
+    if(calendarJump&&allowed.daily)setDailyJump(calendarJump)
+    else setDailyJump(current=>current?.dailyPlanId?null:current)
+  },[calendarJump,allowed.daily])
   useEffect(()=>{if(embedded)onTabChange?.(tab)},[tab])
   function navigateTab(next:Tab){
     if(next===tab||!allowed[next])return
@@ -67,7 +72,7 @@ const PlanWorkspace=forwardRef<PlanWorkspaceHandle,Props>(function PlanWorkspace
       })}
       onChange={next => { if(next==='daily')setDailyJump(null); navigateTab(next) }} />}
     <div key={tab} className="ui-view-transition plan-tab-transition">
-      {allowed[tab] && (tab==='monthly'?<MonthlyPlanWorkspace user={user} onOpenDailyPlan={request=>{setDailyJump(request);navigateTab('daily')}} onOpenActualSource={request=>{setActualJump(request);setActualPrefill([]);navigateTab('actual')}}/>:tab==='daily'?<DailyPlanWorkspace user={user} jumpRequest={dailyJump} onCopyToActual={ids=>{setActualPrefill(ids);navigateTab('actual')}}/>:tab==='actual'?<ActualPlanWorkspace user={user} prefillDailyPlanIds={actualPrefill} jumpRequest={actualJump}/>:<PlanReconciliationPanel/>)}
+      {allowed[tab] && (tab==='monthly'?<MonthlyPlanWorkspace user={user} onOpenDailyPlan={request=>{setDailyJump(request);navigateTab('daily')}} onOpenActualSource={request=>{setActualJump(request);navigateTab('actual')}}/>:tab==='daily'?<DailyPlanWorkspace user={user} jumpRequest={dailyJump}/>:tab==='actual'?<ActualPlanWorkspace user={user} jumpRequest={actualJump}/>:<PlanReconciliationPanel/>)}
     </div>
   </section>
 })

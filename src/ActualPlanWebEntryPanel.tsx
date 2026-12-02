@@ -24,6 +24,7 @@ type Props={
   onDateChange?:(date:string)=>void
   onSaved?:()=>void
   composerRequest?:ActualComposerRequest
+  draftScope?:string
   onComposerRequestHandled?:()=>void
 }
 type Daily={id:string;workGroupId:string;cancellation:DailyPlanCancellation|null;dailyPlanId:string;date:string;shift:string;woNumber:string;plannedShift:string;operationCode:string;coaCode:string;department:string;monthlyPlanLineId:string;sourceType:string;companyCode:string;farm:string;pid:string;activity:string;description:string;areaHa:number;manpower:number;unitName:string;unitPreferredCodes:string[];supportUnits:SupportUnitRequirement[];unitReady:number;unitStandby:number;unitBreakdown:number;foreman:string;notes:string;componentsSnapshot:unknown[];materials:PlanMaterialLine[]}
@@ -67,8 +68,8 @@ async function writer(appUser:User){
   return{db,username:planText(p.username)||appUser.username}
 }
 
-export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],selectedDate,onDateChange,onSaved,composerRequest,onComposerRequestHandled}:Props){
-  const draftKey='plan_actual_web_draft_'+user.username
+export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],selectedDate,onDateChange,onSaved,composerRequest,onComposerRequestHandled,draftScope}:Props){
+  const draftKey='plan_actual_web_draft_'+user.username+(draftScope?'_'+draftScope:'')
   const storedInitial=normalizeDraft(readPlanDraft<unknown>(draftKey,null))
   const initial={...storedInitial,date:selectedDate||storedInitial.date}
   const[daily,setDaily]=useState<Daily[]>([]),[actuals,setActuals]=useState<ActualRef[]>([])
@@ -128,7 +129,13 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
     const selected=daily.filter(row=>!row.cancellation&&prefillDailyPlanIds.includes(row.dailyPlanId))
     if(!selected.length)return
     prefillHandledRef.current=key
-    setState(current=>({...current,date:selected[0]?.date||current.date,foreman:selected[0]?.foreman||current.foreman,works:selected.map(row=>blankWork({dailyId:row.id,dailySearch:dailyLabel(row),area:String(Math.max(row.areaHa-(actualByDaily.get(row.dailyPlanId)||0),0)),shift:row.shift,woSearch:row.woNumber,manpower:String(row.manpower||0),unitName:row.unitName||'',unitReady:String(row.unitReady||0),unitStandby:String(row.unitStandby||0),unitBreakdown:String(row.unitBreakdown||0),notes:row.notes||''}))}))
+    const prefill=selected.map(row=>blankWork({
+      dailyId:row.id,dailySearch:dailyLabel(row),woSearch:row.woNumber,area:String(Math.max(row.areaHa-(actualByDaily.get(row.dailyPlanId)||0),0)),
+      shift:row.shift,manpower:String(row.manpower||0),unitName:row.unitName||'',unitReady:String(row.unitReady||0),
+      unitStandby:String(row.unitStandby||0),unitBreakdown:String(row.unitBreakdown||0),notes:row.notes||'',
+    }))
+    setState(current=>({...current,date:selected[0].date,foreman:current.foreman||selected[0].foreman,
+      works:[...current.works,...prefill.filter(work=>!current.works.some(old=>old.dailyId===work.dailyId))]}))
     setMessage(selected.length+' Daily Plan masuk ke Draft Actual. Periksa luas hasil lalu Simpan Semua Actual.')
   },[prefillDailyPlanIds.join('|'),daily.length])
 

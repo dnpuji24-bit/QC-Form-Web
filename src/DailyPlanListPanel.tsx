@@ -22,6 +22,7 @@ type Props={
   onDuplicateGroup?:(group:SavedDailyGroup)=>void
   onChanged?:()=>void
   focusMonthlyPlanLineId?:string
+  focusDailyPlanId?:string
   focusPid?:string
   onClearMonthlyFocus?:()=>void
   readOnly?:boolean
@@ -39,7 +40,7 @@ function groupKeySet(groups:SavedDailyGroup[]){return new Set(groups.map(group=>
 async function writerContext(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');const current=auth.currentUser;if(!current)throw new Error('Login Firebase tidak tersedia.');const snap=await getDoc(doc(db,'users',current.uid));if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_daily'))throw new Error('Hak akses Edit Daily Plan belum diberikan.');return{db,username:text(p.username)||appUser.username}}
 function asTransfer(row:DailyRow,dispatchUnits:DispatchUnitForWA[]=[]):DailyPlanTransfer{return{dailyPlanId:row.dailyPlanId,workGroupId:row.workGroupId,planningOrder:row.planningOrder,date:row.date,shift:row.shift,sourceType:row.sourceType,monthlyPlanLineId:row.monthlyPlanLineId,woNumber:row.woNumber,plannedShift:row.plannedShift,coaCode:row.coaCode,operationCode:row.operationCode,department:row.department,companyCode:row.companyCode,farm:row.farm,pid:row.pid,activity:row.activity,description:row.description,areaHa:row.areaHa,manpower:row.manpower,unitName:row.unitName,unitRequired:row.unitRequired,unitPreferredCodes:row.unitPreferredCodes,supportUnits:row.supportUnits,dispatchUnits,unitReady:row.unitReady,unitStandby:row.unitStandby,unitBreakdown:row.unitBreakdown,foreman:row.foreman,notes:row.notes,pidNotes:row.pidNotes,materials:row.materials}}
 
-export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,compact=true,refreshKey=0,onEditGroup,onDuplicateGroup,onChanged,focusMonthlyPlanLineId='',focusPid='',onClearMonthlyFocus,readOnly=false}:Props){
+export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,compact=true,refreshKey=0,onEditGroup,onDuplicateGroup,onChanged,focusMonthlyPlanLineId='',focusDailyPlanId='',focusPid='',onClearMonthlyFocus,readOnly=false}:Props){
   const[rows,setRows]=useState<DailyRow[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const[selectedGroupKeys,setSelectedGroupKeys]=useState<string[]>([])
   const[copyDate,setCopyDate]=useState(selectedDate||new Date().toISOString().slice(0,10))
@@ -67,7 +68,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
   useEffect(()=>{if(!selectedDate)return;setCopyDate(selectedDate);setMoveDate(selectedDate)},[selectedDate])
 
   const groups=useMemo(()=>groupSavedDailyRows(rows),[rows])
-  const visibleGroups=useMemo(()=>focusMonthlyPlanLineId?groups.filter(group=>group.rows.some(row=>row.monthlyPlanLineId===focusMonthlyPlanLineId)):groups,[groups,focusMonthlyPlanLineId])
+  const visibleGroups=useMemo(()=>groups.filter(group=>group.rows.some(row=>(!focusMonthlyPlanLineId||row.monthlyPlanLineId===focusMonthlyPlanLineId)&&(!focusDailyPlanId||row.dailyPlanId===focusDailyPlanId))),[groups,focusMonthlyPlanLineId,focusDailyPlanId])
   const activeGroups=useMemo(()=>visibleGroups.filter(group=>!group.rows.some(row=>row.cancellation)),[visibleGroups])
   const selectedGroups=useMemo(()=>{const keys=new Set(selectedGroupKeys);return activeGroups.filter(group=>keys.has(group.groupKey))},[activeGroups,selectedGroupKeys])
   const shifts=useMemo(()=>[...new Set(visibleGroups.map(group=>group.shift||'-'))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[visibleGroups])
@@ -292,12 +293,12 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
       onSaved={()=>{void load()}}/>}
     <div className="section-head compact-saved-head"><div><h3>Daily Plan · {selectedDate||'-'}</h3><p className="muted">{visibleGroups.length} activity · {focusMonthlyPlanLineId?visibleGroups.reduce((sum,group)=>sum+group.rows.filter(row=>row.monthlyPlanLineId===focusMonthlyPlanLineId).length,0):rows.length} PID</p></div><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div>
     {message&&<div className="alert">{message}</div>}
-    {focusMonthlyPlanLineId&&<div className="alert daily-monthly-focus"><div><strong>Dibuka dari Monthly Plan</strong><span>{focusPid||'-'} · {focusMonthlyPlanLineId} · tanggal {selectedDate||'-'}</span></div><button type="button" onClick={onClearMonthlyFocus}>Tampilkan Semua Daily</button></div>}
+    {(focusMonthlyPlanLineId||focusDailyPlanId)&&<div className="alert daily-monthly-focus"><div><strong>{focusDailyPlanId?'Dibuka dari Kalender Rekap':'Dibuka dari Monthly Plan'}</strong><span>{focusPid||'-'} · {focusDailyPlanId||focusMonthlyPlanLineId} · tanggal {selectedDate||'-'}</span></div><button type="button" onClick={onClearMonthlyFocus}>Tampilkan Semua Daily</button></div>}
     <div className="plan-summary-grid daily-draft-summary"><div><span>Kegiatan</span><strong>{totals.groups}</strong></div><div><span>PID</span><strong>{totals.pids}</strong></div><div><span>Total Luas</span><strong>{formatHa(totals.area)}</strong></div><div><span>Total HK</span><strong>{totals.hk}</strong></div></div>
     <div className="panel daily-bulk-actions compact-bulk-actions">
       <div><strong>{selectedGroups.length} activity dipilih</strong><span className="muted">{readOnly?'Mode hanya lihat':'Aksi massal berdasarkan group kegiatan'}</span></div>
       <div className="daily-bulk-action-stack">
-        <div className="row-actions daily-bulk-primary-actions"><button type="button" onClick={toggleAll}>{activeGroups.length&&activeGroups.every(group=>selectedGroupKeys.includes(group.groupKey))?'Batal Semua':'Pilih Semua'}</button>{!readOnly&&<button type="button" onClick={copyToActual} disabled={!selectedGroups.length}>Copy Actual</button>}<button type="button" onClick={()=>void copyWaGroups(selectedGroups)} disabled={!selectedGroups.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Salin tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyGroupsToDate(selectedGroups,copyDate)} disabled={!selectedGroups.length||busy}>Salin</button></>}</div>
+        <div className="row-actions daily-bulk-primary-actions"><button type="button" onClick={toggleAll}>{activeGroups.length&&activeGroups.every(group=>selectedGroupKeys.includes(group.groupKey))?'Batal Semua':'Pilih Semua'}</button>{onCopyToActual&&<button type="button" onClick={copyToActual} disabled={!selectedGroups.length}>Input Aktual</button>}<button type="button" onClick={()=>void copyWaGroups(selectedGroups)} disabled={!selectedGroups.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Salin tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyGroupsToDate(selectedGroups,copyDate)} disabled={!selectedGroups.length||busy}>Salin</button></>}</div>
         {!readOnly&&<div className="daily-bulk-selected-actions"><label><span>Pindah tanggal</span><input type="date" value={moveDate} onChange={e=>setMoveDate(e.target.value)}/></label><label><span>Shift tujuan</span><select value={moveShift} onChange={e=>setMoveShift(e.target.value)}><option value="KEEP">Tetap seperti asal</option>{moveShiftOptions.map(shift=><option key={shift} value={shift}>Shift {shift}</option>)}</select></label><button type="button" className="daily-bulk-move-button" onClick={()=>void moveSelectedGroups()} disabled={!selectedGroups.length||busy}>Pindahkan Dipilih</button><button type="button" className="daily-bulk-delete-button" onClick={()=>void deleteSelectedGroups()} disabled={!selectedGroups.length||busy}>Hapus Dipilih</button></div>}
       </div>
     </div>
@@ -309,6 +310,8 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
           {!readOnly&&<button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" disabled={activeIndex<=0||busy} onClick={()=>void moveGroup(group,-1)}><DailyActionIcon name="up"/></button>}
           {!readOnly&&<button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" disabled={activeIndex>=activeShift.length-1||busy} onClick={()=>void moveGroup(group,1)}><DailyActionIcon name="down"/></button>}
           <button type="button" className="daily-icon-action wa" title="Copy WA" aria-label="Copy WA" onClick={()=>void copyWaGroups([group])}><DailyActionIcon name="wa"/></button>
+          {onCopyToActual&&<button type="button" className="daily-icon-action" title="Isi aktual" aria-label="Isi aktual"
+            disabled={busy} onClick={()=>onCopyToActual(group.rows.map(row=>row.dailyPlanId))}><DailyActionIcon name="actual"/></button>}
           {!readOnly&&<>
           <button type="button" className="daily-icon-action" title="Salin ke tanggal" aria-label="Salin ke tanggal" onClick={()=>{setCopyGroupKey(current=>current===group.groupKey?'':group.groupKey);setGroupCopyDate(selectedDate||new Date().toISOString().slice(0,10))}}><DailyActionIcon name="calendar"/></button>
           <button type="button" className="daily-icon-action" title="Duplikat ke form" aria-label="Duplikat" onClick={()=>onDuplicateGroup?.(group)}><DailyActionIcon name="copy"/></button>

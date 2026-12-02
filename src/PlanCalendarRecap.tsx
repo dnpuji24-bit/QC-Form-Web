@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { collection, getDocs, query as fsQuery, where } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
 import { YinYangIcon } from './YinYangRefreshButton'
+import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 
 type ViewMode='day'|'week'|'month'
 type DailyRow={dailyPlanId:string;date:string;shift:string;activity:string;pid:string;areaHa:number;foreman:string;monthlyPlanLineId:string}
 type ActualRow={actualReportId:string;dailyPlanId:string;date:string;shift:string;activity:string;pid:string;actualAreaHa:number;foreman:string;monthlyPlanLineId:string}
-type RecapItem={key:string;date:string;activity:string;pid:string;plan:number;actual:number;shifts:string[];foremen:string[]}
+type RecapItem={key:string;date:string;activity:string;pid:string;plan:number;actual:number;shifts:string[];foremen:string[];dailyLinks:DailyPlanJump[]}
 
 const DAY_NAMES=['Min','Sen','Sel','Rab','Kam','Jum','Sab']
 const MONTH_NAMES=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember']
@@ -33,9 +34,9 @@ function actualFromData(data:Record<string,unknown>,id:string):ActualRow{return{
 function CalendarIcon(){return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h3M12 14h3M17 14h1M7 18h3M12 18h3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>}
 function MonthChevronIcon(){return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 8 3.5 3.5L13.5 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
 
-export default function PlanCalendarRecap(){
+export default function PlanCalendarRecap({initialDate,initialMode='month',onOpenDaily}:{initialDate?:string;initialMode?:ViewMode;onOpenDaily?:(jump:DailyPlanJump)=>void}={}){
   const today=dateKey(new Date())
-  const[mode,setMode]=useState<ViewMode>('month'),[cursor,setCursor]=useState(today),[yearDraft,setYearDraft]=useState(String(parseDate(today).getFullYear()))
+  const[mode,setMode]=useState<ViewMode>(initialMode),[cursor,setCursor]=useState(initialDate||today),[yearDraft,setYearDraft]=useState(String(parseDate(initialDate||today).getFullYear()))
   const[daily,setDaily]=useState<DailyRow[]>([]),[actual,setActual]=useState<ActualRow[]>([])
   const[busy,setBusy]=useState(false),[message,setMessage]=useState('')
 
@@ -63,12 +64,12 @@ export default function PlanCalendarRecap(){
   useEffect(()=>{setYearDraft(String(parseDate(cursor).getFullYear()))},[cursor])
 
   const items=useMemo<RecapItem[]>(()=>{
-    const dailyById=new Map(daily.map(row=>[row.dailyPlanId,row])),map=new Map<string,{date:string;activity:string;pid:string;plan:number;actual:number;shifts:Set<string>;foremen:Set<string>}>()
+    const dailyById=new Map(daily.map(row=>[row.dailyPlanId,row])),map=new Map<string,{date:string;activity:string;pid:string;plan:number;actual:number;shifts:Set<string>;foremen:Set<string>;dailyLinks:DailyPlanJump[]}>()
     const ensure=(date:string,activity:string,pid:string)=>{
       const cleanActivity=activityLabel(activity),cleanPid=text(pid).toUpperCase()||'-',key=date+'|'+normalize(cleanActivity)+'|'+cleanPid
-      let row=map.get(key);if(!row){row={date,activity:cleanActivity,pid:cleanPid,plan:0,actual:0,shifts:new Set(),foremen:new Set()};map.set(key,row)}return row
+      let row=map.get(key);if(!row){row={date,activity:cleanActivity,pid:cleanPid,plan:0,actual:0,shifts:new Set(),foremen:new Set(),dailyLinks:[]};map.set(key,row)}return row
     }
-    daily.forEach(row=>{const item=ensure(row.date,row.activity,row.pid);item.plan+=row.areaHa;if(row.shift)item.shifts.add(row.shift);if(row.foreman)item.foremen.add(row.foreman)})
+    daily.forEach(row=>{const item=ensure(row.date,row.activity,row.pid);item.plan+=row.areaHa;item.dailyLinks.push({date:row.date,dailyPlanId:row.dailyPlanId,pid:row.pid,monthlyPlanLineId:''});if(row.shift)item.shifts.add(row.shift);if(row.foreman)item.foremen.add(row.foreman)})
     actual.forEach(row=>{const linked=dailyById.get(row.dailyPlanId),activity=row.activity==='Tanpa Kegiatan'&&linked?linked.activity:row.activity,pid=row.pid&&row.pid!=='-'?row.pid:(linked?.pid||'-'),item=ensure(row.date,activity,pid);item.actual+=row.actualAreaHa;if(row.shift)item.shifts.add(row.shift);if(row.foreman)item.foremen.add(row.foreman)})
     return[...map.entries()].map(([key,row])=>({key,...row,shifts:[...row.shifts].sort(),foremen:[...row.foremen].sort()})).sort((a,b)=>a.date.localeCompare(b.date)||a.activity.localeCompare(b.activity,'id-ID',{sensitivity:'base'})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
   },[daily,actual])
@@ -133,7 +134,7 @@ export default function PlanCalendarRecap(){
       <main className="calendar-recap-main">
         {mode==='day'&&<section className="calendar-day-view">
           <div className="calendar-day-summary"><div><span>Tanggal</span><strong>{fmtDayTitle(cursor)}</strong></div><div><span>Kegiatan</span><strong>{new Set(selectedItems.map(x=>normalize(x.activity))).size}</strong></div><div><span>Plan</span><strong>{fmtHa(selectedTotals.plan)}</strong></div><div><span>Actual</span><strong>{fmtHa(selectedTotals.actual)}</strong></div><div><span>Selisih</span><strong className={selectedTotals.actual<selectedTotals.plan?'negative':'positive'}>{fmtHa(selectedTotals.actual-selectedTotals.plan)}</strong></div></div>
-          <div className="calendar-day-table-wrap"><table className="calendar-day-table"><thead><tr><th>Kegiatan</th><th>Paddock</th><th>Shift</th><th>Mandor</th><th>Plan</th><th>Actual</th><th>Selisih</th></tr></thead><tbody>{selectedItems.map(item=><tr key={item.key}><td><strong>{item.activity}</strong></td><td>{item.pid}</td><td>{item.shifts.length?item.shifts.join(', '):'-'}</td><td>{item.foremen.length?item.foremen.join(', '):'-'}</td><td>{fmtHa(item.plan)}</td><td>{fmtHa(item.actual)}</td><td className={item.actual<item.plan?'calendar-value-low':'calendar-value-good'}>{fmtHa(item.actual-item.plan)}</td></tr>)}</tbody></table></div>
+          <div className="calendar-day-table-wrap"><table className="calendar-day-table"><thead><tr><th>Kegiatan</th><th>Paddock</th><th>Shift</th><th>Mandor</th><th>Plan</th><th>Actual</th><th>Selisih</th></tr></thead><tbody>{selectedItems.map(item=><tr key={item.key}><td><strong>{item.activity}</strong>{onOpenDaily&&item.dailyLinks.map(link=><div key={link.dailyPlanId}><button type="button" className="qc-calendar-daily-link" onClick={()=>onOpenDaily(link)}>{link.dailyPlanId}</button></div>)}</td><td>{item.pid}</td><td>{item.shifts.length?item.shifts.join(', '):'-'}</td><td>{item.foremen.length?item.foremen.join(', '):'-'}</td><td>{fmtHa(item.plan)}</td><td>{fmtHa(item.actual)}</td><td className={item.actual<item.plan?'calendar-value-low':'calendar-value-good'}>{fmtHa(item.actual-item.plan)}</td></tr>)}</tbody></table></div>
           {!selectedItems.length&&<div className="calendar-empty">Belum ada Daily Plan maupun Actual Plan pada tanggal ini.</div>}
         </section>}
 

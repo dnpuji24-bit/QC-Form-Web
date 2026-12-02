@@ -5,6 +5,7 @@ import YinYangRefreshButton from './YinYangRefreshButton'
 import MonthlyPlanPdfReport from './MonthlyPlanPdfReport'
 import { exportAllPlanSummary } from './planSummaryExcelExport'
 import { aggregateActivityShares, calculateMonthlyActivityAchievement, type MonthlyAchievementActualRow, type MonthlyActivityAchievement } from './activityAchievement'
+import { monthDays, weekFromDate } from './planWeek'
 
 type JobType='ALL'|'SPRAY'|'FERTILIZER'
 type ActivityBasis='ACTUAL'|'PLAN'
@@ -37,8 +38,6 @@ function fmtNumber(value:number,digits=2){return new Intl.NumberFormat('id-ID',{
 function fmtPct(value:number){return new Intl.NumberFormat('id-ID',{minimumFractionDigits:0,maximumFractionDigits:1}).format(value)+'%'}
 function cancelled(row:MonthlyRow){return row.cancelled||row.sourceStatus.toUpperCase().includes('CANCEL')}
 function shortDate(value:string){if(!value)return'-';const d=new Date(value+'T00:00:00');return Number.isNaN(d.getTime())?value:d.toLocaleDateString('id-ID',{day:'2-digit',month:'short'})}
-function monthDays(monthKey:string){if(!/^\d{4}-\d{2}$/.test(monthKey))return[];const[y,m]=monthKey.split('-').map(Number),last=new Date(y,m,0).getDate();return Array.from({length:last},(_,i)=>monthKey+'-'+String(i+1).padStart(2,'0'))}
-function weekFromDate(value:string){const day=Number(value.slice(-2));if(day<=7)return'W1';if(day<=15)return'W2';if(day<=22)return'W3';return'W4'}
 function dayLabel(value:string){return String(Number(value.slice(-2)))}
 
 function DailyProductivityChart({rows}:{rows:DayProductivity[]}){

@@ -1,4 +1,4 @@
-import {lazy,Suspense,useContext,useEffect,useState} from 'react'
+import {lazy,Suspense,useContext,useEffect,useRef,useState} from 'react'
 import {Button,Layout,Tag,Typography,Alert} from 'antd'
 import {signOut} from 'firebase/auth'
 import {firebaseAuth} from './firebase'
@@ -19,6 +19,8 @@ import MasterEmployeeWorkspace from './MasterEmployeeWorkspace'
 import NozzleCalculatorWorkspace from './NozzleCalculatorWorkspace'
 import MasterPaddockWorkspace from './MasterPaddockWorkspace'
 import BkmWorkspace from './BkmWorkspace'
+import PortalHome from './PortalHome'
+import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 import './native-sidebar.css'
 
 const CultivatorForm=lazy(()=>import('./CultivatorForm'))
@@ -69,6 +71,9 @@ export default function NativeSidebarPortal(){
  const [planView,setPlanView]=useState<PlanTab>('monthly')
  const [logoutBusy,setLogoutBusy]=useState(false)
  const [error,setError]=useState('')
+ const [calendarAnchor,setCalendarAnchor]=useState<{date:string;monthView:boolean}>()
+ const [calendarJump,setCalendarJump]=useState<DailyPlanJump|null>(null)
+ const content=useRef<HTMLElement>(null)
  const offline=useContext(NativeOfflineContext)
  const allowed=(item:Destination)=>!!user&&item.keys.some(key=>canViewAccess(user,key))
  const destinations=[...qc,...plan,...master,...operations,...reporting].filter(allowed)
@@ -78,6 +83,10 @@ export default function NativeSidebarPortal(){
  const qcActive=current.startsWith('qc/')&&!cultivatorActive
  const planActive=current.startsWith('plan/')&&current!=='plan/bkm'
  useEffect(()=>{if(current!==selected)setSelected(current)},[current,selected])
+ useEffect(()=>{
+  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+   content.current?.animate([{transform:'translateY(9px)',opacity:.82},{transform:'translateY(0)',opacity:1}],{duration:220,easing:'ease-out'})
+ },[current])
  if(!user)return null
  const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id])
  function navigate(id:string){
@@ -85,8 +94,19 @@ export default function NativeSidebarPortal(){
   if(id==='qc/cultivator')setCultivatorOpened(true)
   else if(id.startsWith('qc/')){setQcView(id.slice(3) as QcWorkspaceView);setQcOpened(true)}
   if(id.startsWith('plan/')&&id!=='plan/bkm'){setPlanView(id.slice(5) as PlanTab);setPlanOpened(true)}
+  setCalendarAnchor(undefined)
+  if(id==='plan/daily')setCalendarJump(null)
   setSelected(id)
   if(window.innerWidth<800)setCollapsed(true)
+ }
+ function openCalendar(date:string,monthView=false){
+  navigate('calendar')
+  setCalendarAnchor({date,monthView})
+ }
+ function openDailyFromCalendar(request:DailyPlanJump){
+  if(!user||!canViewAccess(user,'data_plan_daily'))return
+  navigate('plan/daily')
+  setCalendarJump(request)
  }
  async function logout(){
   if(logoutBusy||!firebaseAuth||!window.confirm('Keluar? Antrean lokal yang sudah tersimpan tetap dipertahankan.'))return
@@ -116,17 +136,18 @@ export default function NativeSidebarPortal(){
   </aside>
   <div className="qc-sidebar-main">
    <header className="qc-sidebar-header"><Button onClick={()=>setCollapsed(v=>!v)} aria-expanded={!collapsed} aria-label={collapsed?'Tampilkan sidebar':'Sembunyikan sidebar'}>☰</Button><Typography.Title level={2} style={{margin:0,flex:1}}>{title}</Typography.Title>{offline&&<Tag color="orange">Offline</Tag>}<span className="qc-sidebar-account"><strong>{user.fullName}</strong> · {user.role}</span><Button loading={logoutBusy} onClick={()=>void logout()}>Keluar</Button></header>
-   <main className="qc-sidebar-content">
+   <main className="qc-sidebar-content" ref={content}>
     {error&&<Alert type="error" title={error}/>}
-    {current==='home'&&<div className="qc-sidebar-home"><Typography.Title level={3}>Pilih area kerja</Typography.Title><Typography.Paragraph>Gunakan menu di sebelah kiri untuk membuka modul. Klik nama grup untuk menampilkan atau menyembunyikan submenu.</Typography.Paragraph><div className="qc-sidebar-shortcuts">
-     {qc.some(allowed)&&<Button onClick={()=>{setOpened(v=>[...new Set([...v,'qc'])]);navigate(qc.find(allowed)!.id)}}>Buka Form QC</Button>}
-     {hasData&&<Button onClick={()=>{setOpened(v=>[...new Set([...v,'data','plan'])]);navigate([...plan,...operations,...master].find(allowed)!.id)}}>Buka Data UnM</Button>}
-     {reporting.filter(allowed).map(d=><Button key={d.id} onClick={()=>navigate(d.id)}>Buka {d.label}</Button>)}
-     {canUsers&&<Button onClick={()=>navigate('users')}>Buka Users &amp; Access</Button>}
-    </div></div>}
+    {current==='home'&&<PortalHome user={user} groups={[
+      {label:'Form QC',items:qc.filter(allowed)},
+      {label:'Plan',items:plan.filter(allowed)},
+      {label:'Master Data & Unit',items:[...master,...operations].filter(allowed)},
+      {label:'Laporan & Akses',items:[...reporting.filter(allowed),...(canUsers?[{id:'users',label:'Users & Access'}]:[])]}
+    ]} showPlan={allowed(reporting[1])} showHabits={canViewAccess(user,'data_plan_summary')||canViewAccess(user,'data_plan_actual')}
+      showHold={canViewAccess(user,'qc_records')} open={navigate} openCalendar={openCalendar}/>}
     {qcOpened&&<div hidden={!qcActive}><App embedded requestedView={qcView} onViewChange={v=>{setQcView(v);if(qcActive&&destinations.some(d=>d.id==='qc/'+v))setSelected('qc/'+v)}}/></div>}
     {cultivatorOpened&&canViewAccess(user,'qc_cultivator')&&<div hidden={!cultivatorActive}><Suspense fallback={<p role="status">Memuat QC Cultivator…</p>}><CultivatorForm user={user}/></Suspense></div>}
-    {planOpened&&<div hidden={!planActive}><PlanWorkspace embedded requestedTab={planView} user={user} onTabChange={v=>{setPlanView(v);if(planActive&&destinations.some(d=>d.id==='plan/'+v))setSelected('plan/'+v)}}/></div>}
+    {planOpened&&<div hidden={!planActive}><PlanWorkspace embedded requestedTab={planView} user={user} calendarJump={calendarJump} onTabChange={v=>{setPlanView(v);if(planActive&&destinations.some(d=>d.id==='plan/'+v))setSelected('plan/'+v)}}/></div>}
     {current==='plan/bkm'&&<BkmWorkspace user={user}/>}
     {current==='paddock'&&<MasterPaddockWorkspace user={user}/>}
     {current==='activity'&&<MasterActivityWorkspace user={user}/>}
@@ -135,7 +156,8 @@ export default function NativeSidebarPortal(){
     {current==='units'&&<UnitDispatchWorkspace user={user}/>}
     {current==='nozzle'&&<NozzleCalculatorWorkspace/>}
     {current==='summary'&&<><PlanOfflineBanner/><PlanSummaryDashboard/></>}
-    {current==='calendar'&&<><PlanOfflineBanner/><PlanCalendarRecap/></>}
+    {current==='calendar'&&<><PlanOfflineBanner/><PlanCalendarRecap key={calendarAnchor?.date||'calendar'} initialDate={calendarAnchor?.date}
+      initialMode={calendarAnchor?.monthView?'month':calendarAnchor?'day':'month'} onOpenDaily={canViewAccess(user,'data_plan_daily')?openDailyFromCalendar:undefined}/></>}
     {current==='users'&&canUsers&&<NativeUsersAccess/>}
    </main>
   </div>

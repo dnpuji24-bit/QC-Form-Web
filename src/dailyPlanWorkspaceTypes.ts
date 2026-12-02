@@ -1,6 +1,8 @@
 import {type SupportUnitRequirement} from './dailyUnitSupport'
 import type { DailyPlanCancellation } from './dailyPlanCancellation'
 
+export type DailyPlanJump = {date:string;monthlyPlanLineId:string;pid:string;dailyPlanId?:string}
+
 export type SavedDailyMaterial={
   material:string
   dosePerHa:number
