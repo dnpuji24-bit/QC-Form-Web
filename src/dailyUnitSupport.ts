@@ -9,6 +9,17 @@ export type SupportUnitRequirement={
   unitPreferredCodes:string[]
   notes:string
 }
+
+export function unitCodes(raw:unknown):string[]{
+  if(!Array.isArray(raw))return[]
+  const found=new Set<string>()
+  return raw.flatMap(value=>{
+    const code=String(value??'').trim(),id=code.toUpperCase()
+    if(!code||found.has(id))return[]
+    found.add(id)
+    return[code]
+  })
+}
 export function supportUnitRows(raw:unknown):SupportUnitRequirement[]{
   if(!Array.isArray(raw))return[]
   return raw.map((item,index)=>{
@@ -19,8 +30,7 @@ export function supportUnitRows(raw:unknown):SupportUnitRequirement[]{
       id:String(x.id||'support-'+index),
       unitName,
       unitRequired:Number.isFinite(n)&&n>=0?Math.floor(n):0,
-      unitPreferredCodes:Array.isArray(x.unitPreferredCodes)?
-        [...new Set(x.unitPreferredCodes.map(v=>String(v||'').trim()).filter(Boolean))]:[],
+      unitPreferredCodes:unitCodes(x.unitPreferredCodes),
       notes:String(x.notes??'').trim()
     }
   }).filter(x=>x.unitName||x.unitRequired>0||x.unitPreferredCodes.length>0)
@@ -36,4 +46,22 @@ export function duplicateUnitCode(primary:string[],support:SupportUnitRequiremen
     seen.add(id)
   }
   return''
+}
+
+export function updateSupportUnit(
+  rows:SupportUnitRequirement[],
+  code:string,
+  unitName:string,
+  selected:boolean,
+  newId:string,
+):SupportUnitRequirement[]{
+  const codeKey=code.toUpperCase()
+  const existing=rows.find(row=>row.unitPreferredCodes.some(item=>item.toUpperCase()===codeKey))
+  if(selected&&existing)return rows
+  const group=existing||rows.find(row=>row.unitName.toLowerCase()===unitName.toLowerCase())
+  if(!group)return selected?[...rows,{id:newId,unitName,unitRequired:1,unitPreferredCodes:[code],notes:''}]:rows
+  if(!selected&&!existing)return rows
+  const codes=selected?[...group.unitPreferredCodes,code]:group.unitPreferredCodes.filter(item=>item.toUpperCase()!==codeKey)
+  if(!codes.length)return rows.filter(row=>row!==group)
+  return rows.map(row=>row===group?{...row,unitRequired:codes.length,unitPreferredCodes:codes}:row)
 }

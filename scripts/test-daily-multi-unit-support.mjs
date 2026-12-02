@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {readFileSync} from 'node:fs'
-import {supportUnitRows,duplicateUnitCode} from '../src/dailyUnitSupport.ts'
+import {supportUnitRows,duplicateUnitCode,unitCodes,updateSupportUnit} from '../src/dailyUnitSupport.ts'
 import {slotCoverage,dateMinute,unitMatchesType,normalizeUnitNumber} from '../src/unitDispatchModel.ts'
 const source=(path)=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 test('Stool Splitter can plan one DT support under a single work group',()=>{
@@ -38,11 +38,26 @@ test('Existing Daily Plans with one unit remain compatible with new support rows
  assert.match(code,/requirementId:'primary'/)
  assert.match(code,/requirementId:'support:'\+item\.id/)
  const form=source('src/DailyPlanWebEntryPanel.tsx')
- assert.match(form,/Tambah Unit Support/)
+ assert.match(form,/onSupport=.*updateSupportUnit|supportUnits:updateSupportUnit/)
  assert.match(form,/supportUnits:supportUnitRows\(group\.work\.supportUnits\)/)
  const list=source('src/DailyPlanListPanel.tsx')
  assert.match(list,/dispatchByGroup/)
  assert.match(list,/dispatchUnits/)
+})
+
+test('Support units are grouped by equipment and counted once as selections change',()=>{
+ const other={id:'legacy',unitName:'Trailer',unitRequired:3,unitPreferredCodes:[],notes:'Data lama'}
+ let rows=updateSupportUnit([other],'DT001','Dump Truck',true,'dump')
+ rows=updateSupportUnit(rows,'DT002','DUMP TRUCK',true,'unused')
+ rows=updateSupportUnit(rows,'dt002','DUMP TRUCK',true,'unused')
+ assert.equal(rows[0],other)
+ assert.deepEqual(rows[1],{id:'dump',unitName:'Dump Truck',unitRequired:2,unitPreferredCodes:['DT001','DT002'],notes:''})
+ rows[1].notes='Angkut material'
+ rows=updateSupportUnit(rows,'dt001','',false,'unused')
+ assert.equal(rows[1].unitRequired,1)
+ assert.equal(rows[1].notes,'Angkut material')
+ assert.deepEqual(updateSupportUnit(rows,'DT002','',false,'unused'),[other])
+ assert.deepEqual(unitCodes([' DT001 ','dt001',null,'DT002']),['DT001','DT002'])
 })
 
 test('DT alias matches DUMP TRUCK and implementation matches tractor with Stool Splitter attachment',()=>{
