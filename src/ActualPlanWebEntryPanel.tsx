@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { collection, doc, getDoc, query as fsQuery, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocFromServer, query as fsQuery, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import DailyActionIcon from './DailyPlanActionIcon'
 import { actualPlansToWhatsApp } from './actualPlanActions'
@@ -13,6 +13,8 @@ import { getPlanDocsWithCache } from './planOfflineReads'
 import ActualWoSmartSearch from './ActualWoSmartSearch'
 import {actualShiftSnapshot,isActualCrossShift,type ActualWoChoice} from './actualWoSelection'
 import {supportUnitRows,unitCodes,type SupportUnitRequirement} from './dailyUnitSupport'
+import DailyPlanCancellationDialog, { DailyCancellationNote } from './DailyPlanCancellationDialog'
+import {dailyPlanCancellation,type DailyPlanCancellation,type DailyCancellationTarget} from './dailyPlanCancellation'
 import './daily-wo-layout.css'
 
 type Props={
@@ -24,7 +26,7 @@ type Props={
   composerRequest?:ActualComposerRequest
   onComposerRequestHandled?:()=>void
 }
-type Daily={id:string;dailyPlanId:string;date:string;shift:string;woNumber:string;plannedShift:string;operationCode:string;coaCode:string;department:string;monthlyPlanLineId:string;sourceType:string;companyCode:string;farm:string;pid:string;activity:string;description:string;areaHa:number;manpower:number;unitName:string;unitPreferredCodes:string[];supportUnits:SupportUnitRequirement[];unitReady:number;unitStandby:number;unitBreakdown:number;foreman:string;notes:string;componentsSnapshot:unknown[];materials:PlanMaterialLine[]}
+type Daily={id:string;workGroupId:string;cancellation:DailyPlanCancellation|null;dailyPlanId:string;date:string;shift:string;woNumber:string;plannedShift:string;operationCode:string;coaCode:string;department:string;monthlyPlanLineId:string;sourceType:string;companyCode:string;farm:string;pid:string;activity:string;description:string;areaHa:number;manpower:number;unitName:string;unitPreferredCodes:string[];supportUnits:SupportUnitRequirement[];unitReady:number;unitStandby:number;unitBreakdown:number;foreman:string;notes:string;componentsSnapshot:unknown[];materials:PlanMaterialLine[]}
 type ActualRef={id:string;actualReportId:string;dailyPlanId:string;date:string;actualAreaHa:number;planningOrder:number;workGroupId:string}
 type WorkDraft={id:string;dailyId:string;dailySearch:string;woSearch:string;shift:string;area:string;manpower:string;unitName:string;unitReady:string;unitStandby:string;unitBreakdown:string;notes:string;persistedDocId?:string;persistedActualReportId?:string}
 type DraftState={date:string;foreman:string;active:WorkDraft;works:WorkDraft[];editingId:string}
@@ -73,6 +75,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   const[resourceUnits,setResourceUnits]=useState<string[]>([]),[resourceForemen,setResourceForemen]=useState<string[]>([])
   const[state,setState]=useState<DraftState>(initial),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[draggingId,setDraggingId]=useState(''),[persistedEdit,setPersistedEdit]=useState<PersistedEditContext|null>(()=>readPlanDraft<PersistedEditContext|null>(draftKey+'_saved_edit',null))
   const saveFeedbackRef=useRef<HTMLDivElement|null>(null),prefillHandledRef=useRef('')
+  const [cancelTarget, setCancelTarget] = useState<DailyCancellationTarget | null>(null)
 
   async function load(date=state.date){
     if(!firestoreDb||!date)return
@@ -82,7 +85,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
         getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_plans'),where('date','==',date))),
         getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_reports'),where('date','==',date))),
       ])
-      setDaily(d.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,dailyPlanId:planText(r.dailyPlanId||x.id),date:planText(r.date),shift:planText(r.shift),monthlyPlanLineId:planText(r.monthlyPlanLineId),woNumber:planText(r.woNumber),plannedShift:planText(r.plannedShift),operationCode:planText(r.operationCode),coaCode:planText(r.coaCode),department:planText(r.department),sourceType:planText(r.sourceType),companyCode:planText(r.companyCode),farm:planText(r.farm),pid:planText(r.pid),activity:planText(r.activity),description:planText(r.description),areaHa:planNum(r.areaHa),manpower:planNum(r.manpower),unitName:planText(r.unitName),unitPreferredCodes:unitCodes(r.unitPreferredCodes),supportUnits:supportUnitRows(r.supportUnits),unitReady:planNum(r.unitReady),unitStandby:planNum(r.unitStandby),unitBreakdown:planNum(r.unitBreakdown),foreman:planText(r.foreman),notes:planText(r.notes),componentsSnapshot:Array.isArray(r.componentsSnapshot)?r.componentsSnapshot:[],materials:materialsFromData(r.materials)}}).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.dailyPlanId.localeCompare(b.dailyPlanId,undefined,{numeric:true})))
+      setDaily(d.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,workGroupId:planText(r.workGroupId),cancellation:dailyPlanCancellation(r),dailyPlanId:planText(r.dailyPlanId||x.id),date:planText(r.date),shift:planText(r.shift),monthlyPlanLineId:planText(r.monthlyPlanLineId),woNumber:planText(r.woNumber),plannedShift:planText(r.plannedShift),operationCode:planText(r.operationCode),coaCode:planText(r.coaCode),department:planText(r.department),sourceType:planText(r.sourceType),companyCode:planText(r.companyCode),farm:planText(r.farm),pid:planText(r.pid),activity:planText(r.activity),description:planText(r.description),areaHa:planNum(r.areaHa),manpower:planNum(r.manpower),unitName:planText(r.unitName),unitPreferredCodes:unitCodes(r.unitPreferredCodes),supportUnits:supportUnitRows(r.supportUnits),unitReady:planNum(r.unitReady),unitStandby:planNum(r.unitStandby),unitBreakdown:planNum(r.unitBreakdown),foreman:planText(r.foreman),notes:planText(r.notes),componentsSnapshot:Array.isArray(r.componentsSnapshot)?r.componentsSnapshot:[],materials:materialsFromData(r.materials)}}).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.dailyPlanId.localeCompare(b.dailyPlanId,undefined,{numeric:true})))
       setActuals(a.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,actualReportId:planText(r.actualReportId||x.id),dailyPlanId:planText(r.dailyPlanId),date:planText(r.date),actualAreaHa:planNum(r.actualAreaHa),planningOrder:planNum(r.planningOrder),workGroupId:planText(r.workGroupId)}}))
     }catch(e){setMessage(e instanceof Error?e.message:'Data Actual periode gagal dimuat.')}finally{setBusy(false)}
   }
@@ -98,7 +101,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   useEffect(()=>{if(persistedEdit)writePlanDraft(draftKey+'_saved_edit',persistedEdit);else clearPlanDraft(draftKey+'_saved_edit')},[persistedEdit,draftKey])
 
   const actualByDaily=useMemo(()=>{const map=new Map<string,number>();actuals.forEach(row=>{if(row.dailyPlanId)map.set(row.dailyPlanId,(map.get(row.dailyPlanId)||0)+row.actualAreaHa)});return map},[actuals])
-  const openDaily=useMemo(()=>daily.filter(row=>(actualByDaily.get(row.dailyPlanId)||0)<row.areaHa-0.0001),[daily,actualByDaily])
+  const openDaily=useMemo(()=>daily.filter(row=>!row.cancellation&&(actualByDaily.get(row.dailyPlanId)||0)<row.areaHa-0.0001),[daily,actualByDaily])
 
   function buildInfo(work:WorkDraft):WorkInfo{
     const selected=daily.find(x=>x.id===work.dailyId||x.dailyPlanId===work.dailyId)||null,area=planNum(work.area)
@@ -115,14 +118,14 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   const totals=useMemo(()=>draftInfos.reduce((acc,x)=>({records:acc.records+1,area:acc.area+x.area,planned:acc.planned+(x.selected?.areaHa||0),manpower:acc.manpower+planNum(x.work.manpower),ready:acc.ready+planNum(x.work.unitReady),standby:acc.standby+planNum(x.work.unitStandby),breakdown:acc.breakdown+planNum(x.work.unitBreakdown)}),{records:0,area:0,planned:0,manpower:0,ready:0,standby:0,breakdown:0}),[draftInfos])
   const shifts=useMemo(()=>[...new Set(draftInfos.map(info=>info.work.shift||info.selected?.shift||'-'))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[draftInfos])
   const activeDailyChoices=useMemo(()=>{
-    const q=state.active.dailySearch.trim().toLowerCase(),pool=persistedEdit?daily:openDaily
+    const q=state.active.dailySearch.trim().toLowerCase(),pool=persistedEdit?daily.filter(row=>!row.cancellation):openDaily
     return pool.filter(row=>!q||[row.dailyPlanId,row.monthlyPlanLineId,row.woNumber,row.operationCode,row.coaCode,row.pid,row.activity,row.description,row.companyCode,row.farm].join(' ').toLowerCase().includes(q))
   },[state.active.dailySearch,daily,openDaily,persistedEdit])
 
   useEffect(()=>{
     const key=prefillDailyPlanIds.join('|')
     if(!key||prefillHandledRef.current===key||!daily.length)return
-    const selected=daily.filter(row=>prefillDailyPlanIds.includes(row.dailyPlanId))
+    const selected=daily.filter(row=>!row.cancellation&&prefillDailyPlanIds.includes(row.dailyPlanId))
     if(!selected.length)return
     prefillHandledRef.current=key
     setState(current=>({...current,date:selected[0]?.date||current.date,foreman:selected[0]?.foreman||current.foreman,works:selected.map(row=>blankWork({dailyId:row.id,dailySearch:dailyLabel(row),area:String(Math.max(row.areaHa-(actualByDaily.get(row.dailyPlanId)||0),0)),shift:row.shift,woSearch:row.woNumber,manpower:String(row.manpower||0),unitName:row.unitName||'',unitReady:String(row.unitReady||0),unitStandby:String(row.unitStandby||0),unitBreakdown:String(row.unitBreakdown||0),notes:row.notes||''}))}))
@@ -146,7 +149,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   function showSaveFeedback(text:string){setMessage(text);requestAnimationFrame(()=>saveFeedbackRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'}))}
   function patchActive(patch:Partial<WorkDraft>){setState(current=>({...current,active:{...current.active,...patch}}))}
   function chooseDailyValue(value:string){
-    const found=daily.find(row=>dailyLabel(row)===value||row.dailyPlanId===value||row.id===value)
+    const found=daily.find(row=>!row.cancellation&&(dailyLabel(row)===value||row.dailyPlanId===value||row.id===value))
     const changed=found?.id!==state.active.dailyId
     patchActive({dailySearch:value,dailyId:found?.id||'',woSearch:found?.woNumber||'',
       ...(found?{shift:persistedEdit?(state.active.shift||found.shift):(changed?found.shift:state.active.shift||found.shift),
@@ -162,7 +165,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   }
   function chooseWoDaily(row:Daily){chooseDailyValue(row.id)}
   function typeWoSearch(query:string){patchActive({woSearch:query,dailyId:'',dailySearch:'',area:''})}
-  const woChoices=useMemo<ActualWoChoice[]>(()=>daily.filter(row=>row.woNumber).map(row=>({
+  const woChoices=useMemo<ActualWoChoice[]>(()=>daily.filter(row=>row.woNumber&&!row.cancellation).map(row=>({
     id:row.id,dailyPlanId:row.dailyPlanId,woNumber:row.woNumber,plannedShift:row.plannedShift,
     dailyShift:row.shift,pid:row.pid,activity:row.activity,description:row.description,
     operationCode:row.operationCode,coaCode:row.coaCode,department:row.department,
@@ -171,7 +174,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   function resetInput(){setPersistedEdit(null);setState(current=>({...current,active:blankWork(),editingId:''}))}
   function clearAll(){if(!window.confirm('Hapus semua input dan Draft Actual pada perangkat ini?'))return;clearPlanDraft(draftKey);setPersistedEdit(null);setState({date:new Date().toISOString().slice(0,10),foreman:'',active:blankWork(),works:[],editingId:''});setMessage('Input dan Draft Actual dikosongkan.')}
 
-  function validateInfo(info:WorkInfo){if(!info.selected)return'Pilih WO atau Daily Plan terlebih dahulu.';if(!['1','2'].includes(info.work.shift||info.selected.shift))return'Shift Aktual harus 1 atau 2.';if(info.area<0)return'Luas Actual tidak boleh negatif.';return''}
+  function validateInfo(info:WorkInfo){if(!info.selected)return'Pilih WO atau Daily Plan terlebih dahulu.';if(info.selected.cancellation)return'Kegiatan sudah dibatalkan: '+info.selected.cancellation.reason;if(!['1','2'].includes(info.work.shift||info.selected.shift))return'Shift Aktual harus 1 atau 2.';if(info.area<0)return'Luas Actual tidak boleh negatif.';return''}
   function saveToDraft(e:FormEvent){
     e.preventDefault();const error=validateInfo(activeInfo);if(error){setMessage(error);return}
     if(activeInfo.area>activeInfo.remaining+0.0001&&!window.confirm('Actual melebihi sisa Daily Plan. Tetap tambahkan ke draft?'))return
@@ -187,6 +190,16 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   function draftTransfers(infos:WorkInfo[]):SavedActualRow[]{return infos.flatMap((info,index)=>{const selected=info.selected;if(!selected)return[];return[{id:'draft-'+info.work.id,actualReportId:'draft-'+info.work.id,workGroupId:info.work.id,planningOrder:state.works.findIndex(work=>work.id===info.work.id)+1,date:state.date,monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,info.work.shift||selected.shift),sourceType:selected.sourceType,dailyLinkStatus:'LINKED',monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',dailyPlanId:selected.dailyPlanId,monthlyPlanLineId:selected.monthlyPlanLineId,companyCode:selected.companyCode,farm:selected.farm,pid:selected.pid,activity:selected.activity,actualAreaHa:info.area,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-info.area,manpower:planNum(info.work.manpower),unitName:info.work.unitName,unitReady:planNum(info.work.unitReady),unitStandby:planNum(info.work.unitStandby),unitBreakdown:planNum(info.work.unitBreakdown),foreman:state.foreman,notes:info.work.notes,materials:info.materials}]})}
   async function copyWa(infos=draftInfos){if(!infos.length){setMessage('Belum ada Draft Actual untuk disalin ke WhatsApp.');return}const wa=actualPlansToWhatsApp(draftTransfers(infos));try{await navigator.clipboard.writeText(wa);setMessage('Draft Actual disalin ke clipboard. Tinggal paste ke WhatsApp.')}catch{window.prompt('Salin Actual berikut:',wa)}}
 
+  async function checkDailyStillActive(db: NonNullable<typeof firestoreDb>, infos: WorkInfo[]) {
+    const ids = new Set(infos.map(info => info.selected!.id))
+    await Promise.all([...ids].map(async id => {
+      const snap = await getDocFromServer(doc(db, 'daily_plans', id))
+      if (!snap.exists()) throw new Error('Daily Plan '+id+' sudah tidak tersedia.')
+      const cancellation = dailyPlanCancellation(snap.data())
+      if (cancellation) throw new Error('Daily Plan '+id+' dibatalkan: '+cancellation.reason)
+    }))
+  }
+
   async function savePersistedEdit(e:FormEvent){
     if(!navigator.onLine){e.preventDefault();showSaveFeedback('Offline: perubahan tetap tersimpan di draft perangkat. Simpan Perubahan setelah internet kembali; belum terkirim ke Firestore.');return}
     e.preventDefault();if(!persistedEdit)return
@@ -195,6 +208,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
     setBusy(true);showSaveFeedback('Menyimpan perubahan '+persistedEdit.actualReportId+'…')
     try{
       const{db,username}=await writer(user),selected=activeInfo.selected!,actualAreaHa=activeInfo.area
+      await checkDailyStillActive(db,[activeInfo])
       await setDoc(doc(db,'daily_reports',persistedEdit.id),{actualReportId:persistedEdit.actualReportId,workGroupId:persistedEdit.workGroupId||persistedEdit.actualReportId,planningOrder:persistedEdit.planningOrder||1,dailySourcePlanIdRaw:selected.dailyPlanId,sourceType:selected.sourceType||'MONTHLY',dailyPlanId:selected.dailyPlanId,dailyLinkStatus:'LINKED',monthlyPlanLineId:selected.monthlyPlanLineId,monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,activeInfo.work.shift||selected.shift),activity:selected.activity,description:selected.description,paddockRaw:selected.pid,pid:selected.pid,actualAreaHa,areaUnit:'Ha',manpower:planNum(activeInfo.work.manpower),unitName:activeInfo.work.unitName,unitReady:planNum(activeInfo.work.unitReady),unitStandby:planNum(activeInfo.work.unitStandby),unitBreakdown:planNum(activeInfo.work.unitBreakdown),foreman:state.foreman,notes:activeInfo.work.notes,materials:activeInfo.materials,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-actualAreaHa,companyCode:selected.companyCode,farm:selected.farm,masterPending:false,sourceOrigin:'WEB',lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true})
       const savedId=persistedEdit.actualReportId;setPersistedEdit(null);setState(current=>({...current,active:blankWork(),editingId:''}));showSaveFeedback('Actual '+savedId+' berhasil diperbarui. Actual ID tetap; PID mengikuti Daily Plan yang baru dipilih.')
       await load(state.date);onSaved?.()
@@ -212,6 +226,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
     setBusy(true);showSaveFeedback('Menyimpan '+draftInfos.length+' Actual dari Draft…')
     try{
       const{db,username}=await writer(user),existingSnap=await getPlanDocsWithCache(fsQuery(collection(db,'daily_reports'),where('date','==',state.date))),prefix='AR-'+state.date.replaceAll('-','')+'-'
+      await checkDailyStillActive(db,draftInfos)
       let seq=existingSnap.docs.map(item=>{const r=item.data() as Record<string,unknown>,id=planText(r.actualReportId||item.id);return id.startsWith(prefix)?Number(id.slice(prefix.length)):0}).filter(Number.isFinite).reduce((m,x)=>Math.max(m,x),0)
       const batch=writeBatch(db),created:ActualRef[]=[]
       for(const info of draftInfos){
@@ -224,6 +239,8 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   }
 
   return <section className="plan-entry-screen daily-mobile-workspace actual-plan-entry">
+    {cancelTarget&&<DailyPlanCancellationDialog user={user} target={cancelTarget} onClose={()=>setCancelTarget(null)}
+      onSaved={()=>{void load();onSaved?.()}}/>}
     <div className="section-head daily-entry-head"><div><div className="eyebrow">ACTUAL PLAN · BATCH INPUT</div><h2>Input Actual Plan</h2><p className="muted">Cari WO dari Daily Plan pada tanggal terpilih. PID, Activity, CoA, dan Operation otomatis; pilih Shift Aktual sendiri, lalu Simpan ke Draft → Simpan Semua Actual.</p></div><div className="row-actions"><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/><button type="button" className="danger" onClick={clearAll} disabled={busy}>Reset Draft</button></div></div>
     {message&&<div className="alert">{message}</div>}
 
@@ -245,6 +262,10 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
           <label className="daily-activity-field"><span>Daily Plan / PID</span><input list="actual-active-daily-options" value={state.active.dailySearch} onFocus={e=>e.currentTarget.select()} onChange={e=>chooseDailyValue(e.target.value)} placeholder="Ketik PID / Daily ID / kegiatan"/><datalist id="actual-active-daily-options">{activeDailyChoices.map(row=><option key={row.id} value={dailyLabel(row)}/>)}</datalist><small className="plan-search-hint">{activeInfo.selected?'Terpilih: '+dailyLabel(activeInfo.selected):state.active.dailySearch?(activeDailyChoices.length?activeDailyChoices.length+' pilihan aktif':'0 pilihan aktif — Daily yang sudah selesai disembunyikan'):'Ketik PID / Daily ID'}</small></label>
         </details></div>
         <label className="plan-schedule-wide"><span>Kegiatan</span><input value={activeInfo.selected?.activity||''} readOnly placeholder="Mengikuti Daily Plan"/></label>
+        {activeInfo.selected?.cancellation&&<div className="plan-span-2"><DailyCancellationNote cancellation={activeInfo.selected.cancellation}/></div>}
+        {activeInfo.selected&&!activeInfo.selected.cancellation&&!persistedEdit&&canEditAccess(user,'data_plan_daily')&&
+          <div className="plan-span-2"><button type="button" className="daily-icon-action danger" title="Batalkan kegiatan" aria-label="Batalkan kegiatan"
+            disabled={busy} onClick={()=>setCancelTarget(activeInfo.selected)}><DailyActionIcon name="cancel"/></button></div>}
         <label><span>Operation Code (otomatis)</span><input readOnly value={activeInfo.selected?.operationCode||'-'}/></label>
         <label><span>CoA (otomatis)</span><input readOnly value={activeInfo.selected?.coaCode||'-'}/></label>
         <label><span>Shift WO (rencana)</span><input readOnly value={activeInfo.selected?.plannedShift||'-'}/></label>

@@ -44,7 +44,7 @@ test('WO shift, Daily shift and Actual shift remain independent',()=>{
 })
 test('Actual is always linked to the selected Daily, never guessed from Monthly alone',()=>{
  assert.match(entry,/getPlanDocsWithCache\(fsQuery\(collection\(firestoreDb,'daily_plans'\),where\('date','==',date\)\)\)/)
- assert.match(entry,/const woChoices=useMemo<ActualWoChoice\[\]>\(\(\)=>daily\.filter\(row=>row\.woNumber\)/)
+ assert.match(entry,/const woChoices=useMemo<ActualWoChoice\[\]>\(\(\)=>daily\.filter\(row=>row\.woNumber&&!row\.cancellation\)/)
  assert.match(entry,/dailyId:found\?\.id\|\|''/)
  assert.match(entry,/chooseWoDaily/)
  assert.match(entry,/typeWoSearch/)

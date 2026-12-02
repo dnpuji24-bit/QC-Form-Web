@@ -9,6 +9,8 @@ import type { User } from './types'
 import { canEditAccess } from './accessControl'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { getPlanDocsWithCache, planOfflineMessage } from './planOfflineReads'
+import DailyPlanCancellationDialog, { DailyCancellationNote } from './DailyPlanCancellationDialog'
+import { dailyPlanCancellation, type DailyCancellationTarget } from './dailyPlanCancellation'
 
 type Props={
   user:User
@@ -43,6 +45,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
   const[copyDate,setCopyDate]=useState(selectedDate||new Date().toISOString().slice(0,10))
   const[moveDate,setMoveDate]=useState(selectedDate||new Date().toISOString().slice(0,10)),[moveShift,setMoveShift]=useState('KEEP')
   const[copyGroupKey,setCopyGroupKey]=useState(''),[groupCopyDate,setGroupCopyDate]=useState(new Date().toISOString().slice(0,10))
+  const [cancelTarget, setCancelTarget] = useState<DailyCancellationTarget | null>(null)
 
   async function load(){
     if(!firestoreDb){setMessage('Firestore belum tersedia.');return}
@@ -50,7 +53,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
     setBusy(true);setMessage('Memuat Daily Plan '+dateFilter+'…')
     try{
       const planSnap=await getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_plans'),where('date','==',dateFilter)))
-      const next=planSnap.docs.map(x=>rowFromData(x.id,x.data() as Record<string,unknown>)).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||(a.planningOrder||999999)-(b.planningOrder||999999)||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+      const next=planSnap.docs.map(x=>({...rowFromData(x.id,x.data()),cancellation:dailyPlanCancellation(x.data())})).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||(a.planningOrder||999999)-(b.planningOrder||999999)||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
       setRows(next);setSelectedGroupKeys([]);setMessage(planSnap.metadata.fromCache?planOfflineMessage(dateFilter,next.length,'Daily'):'Daily Plan '+dateFilter+': '+next.length+' PID · '+groupSavedDailyRows(next).length+' kegiatan.')
     }catch(error){setMessage(error instanceof Error?error.message:'Daily Plan gagal dimuat.')}finally{setBusy(false)}
   }
@@ -65,12 +68,13 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
 
   const groups=useMemo(()=>groupSavedDailyRows(rows),[rows])
   const visibleGroups=useMemo(()=>focusMonthlyPlanLineId?groups.filter(group=>group.rows.some(row=>row.monthlyPlanLineId===focusMonthlyPlanLineId)):groups,[groups,focusMonthlyPlanLineId])
-  const selectedGroups=useMemo(()=>{const keys=new Set(selectedGroupKeys);return visibleGroups.filter(group=>keys.has(group.groupKey))},[visibleGroups,selectedGroupKeys])
+  const activeGroups=useMemo(()=>visibleGroups.filter(group=>!group.rows.some(row=>row.cancellation)),[visibleGroups])
+  const selectedGroups=useMemo(()=>{const keys=new Set(selectedGroupKeys);return activeGroups.filter(group=>keys.has(group.groupKey))},[activeGroups,selectedGroupKeys])
   const shifts=useMemo(()=>[...new Set(visibleGroups.map(group=>group.shift||'-'))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[visibleGroups])
   const moveShiftOptions=useMemo(()=>[...new Set([...shifts,'1','2'].filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[shifts])
 
   function toggleGroup(groupKey:string){setSelectedGroupKeys(current=>current.includes(groupKey)?current.filter(x=>x!==groupKey):[...current,groupKey])}
-  function toggleAll(){const keys=visibleGroups.map(group=>group.groupKey),all=keys.length>0&&keys.every(key=>selectedGroupKeys.includes(key));setSelectedGroupKeys(all?[]:keys)}
+  function toggleAll(){const keys=activeGroups.map(group=>group.groupKey),all=keys.length>0&&keys.every(key=>selectedGroupKeys.includes(key));setSelectedGroupKeys(all?[]:keys)}
 
   async function copyWaGroups(targets:SavedDailyGroup[]){
     if(!targets.length){setMessage('Pilih minimal satu kegiatan untuk Copy WA.');return}
@@ -103,7 +107,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
   }
 
   async function moveGroup(group:SavedDailyGroup,direction:-1|1){
-    const sameShift=groups.filter(x=>x.shift===group.shift),index=sameShift.findIndex(x=>x.groupKey===group.groupKey),target=sameShift[index+direction]
+    const sameShift=activeGroups.filter(x=>x.shift===group.shift),index=sameShift.findIndex(x=>x.groupKey===group.groupKey),target=sameShift[index+direction]
     if(!target)return
     setBusy(true)
     try{
@@ -273,6 +277,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
         for(const sourceRow of group.rows){
           seq++;const dailyPlanId=prefix+String(seq).padStart(4,'0'),payload:Record<string,unknown>={...sourceRow,dailyPlanId,workGroupId,workGroupPidCount:group.rows.length,planningOrder,date:targetDate,monthKey:targetDate.slice(0,7),copiedFromDailyPlanId:sourceRow.dailyPlanId,copiedFromWorkGroupId:group.workGroupId,sourceOrigin:'WEB',lastModifiedSource:'WEB',createdAt:serverTimestamp(),createdBy:username,updatedAt:serverTimestamp(),updatedBy:username}
           delete payload.id
+          delete payload.cancellation
           batch.set(doc(db,'daily_plans',dailyPlanId),payload)
         }
       }
@@ -283,6 +288,8 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
   const totals=useMemo(()=>visibleGroups.reduce((acc,group)=>({groups:acc.groups+1,pids:acc.pids+group.rows.filter(row=>!focusMonthlyPlanLineId||row.monthlyPlanLineId===focusMonthlyPlanLineId).length,area:acc.area+group.rows.filter(row=>!focusMonthlyPlanLineId||row.monthlyPlanLineId===focusMonthlyPlanLineId).reduce((sum,row)=>sum+row.areaHa,0),hk:acc.hk+group.manpower}),{groups:0,pids:0,area:0,hk:0}),[visibleGroups,focusMonthlyPlanLineId])
 
   return <section className="daily-period-saved">
+    {cancelTarget&&<DailyPlanCancellationDialog user={user} target={cancelTarget} onClose={()=>setCancelTarget(null)}
+      onSaved={()=>{void load()}}/>}
     <div className="section-head compact-saved-head"><div><h3>Daily Plan · {selectedDate||'-'}</h3><p className="muted">{visibleGroups.length} activity · {focusMonthlyPlanLineId?visibleGroups.reduce((sum,group)=>sum+group.rows.filter(row=>row.monthlyPlanLineId===focusMonthlyPlanLineId).length,0):rows.length} PID</p></div><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div>
     {message&&<div className="alert">{message}</div>}
     {focusMonthlyPlanLineId&&<div className="alert daily-monthly-focus"><div><strong>Dibuka dari Monthly Plan</strong><span>{focusPid||'-'} · {focusMonthlyPlanLineId} · tanggal {selectedDate||'-'}</span></div><button type="button" onClick={onClearMonthlyFocus}>Tampilkan Semua Daily</button></div>}
@@ -290,29 +297,34 @@ export default function DailyPlanListPanel({user,onCopyToActual,selectedDate,com
     <div className="panel daily-bulk-actions compact-bulk-actions">
       <div><strong>{selectedGroups.length} activity dipilih</strong><span className="muted">{readOnly?'Mode hanya lihat':'Aksi massal berdasarkan group kegiatan'}</span></div>
       <div className="daily-bulk-action-stack">
-        <div className="row-actions daily-bulk-primary-actions"><button type="button" onClick={toggleAll}>{visibleGroups.length&&visibleGroups.every(group=>selectedGroupKeys.includes(group.groupKey))?'Batal Semua':'Pilih Semua'}</button>{!readOnly&&<button type="button" onClick={copyToActual} disabled={!selectedGroups.length}>Copy Actual</button>}<button type="button" onClick={()=>void copyWaGroups(selectedGroups)} disabled={!selectedGroups.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Salin tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyGroupsToDate(selectedGroups,copyDate)} disabled={!selectedGroups.length||busy}>Salin</button></>}</div>
+        <div className="row-actions daily-bulk-primary-actions"><button type="button" onClick={toggleAll}>{activeGroups.length&&activeGroups.every(group=>selectedGroupKeys.includes(group.groupKey))?'Batal Semua':'Pilih Semua'}</button>{!readOnly&&<button type="button" onClick={copyToActual} disabled={!selectedGroups.length}>Copy Actual</button>}<button type="button" onClick={()=>void copyWaGroups(selectedGroups)} disabled={!selectedGroups.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Salin tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyGroupsToDate(selectedGroups,copyDate)} disabled={!selectedGroups.length||busy}>Salin</button></>}</div>
         {!readOnly&&<div className="daily-bulk-selected-actions"><label><span>Pindah tanggal</span><input type="date" value={moveDate} onChange={e=>setMoveDate(e.target.value)}/></label><label><span>Shift tujuan</span><select value={moveShift} onChange={e=>setMoveShift(e.target.value)}><option value="KEEP">Tetap seperti asal</option>{moveShiftOptions.map(shift=><option key={shift} value={shift}>Shift {shift}</option>)}</select></label><button type="button" className="daily-bulk-move-button" onClick={()=>void moveSelectedGroups()} disabled={!selectedGroups.length||busy}>Pindahkan Dipilih</button><button type="button" className="daily-bulk-delete-button" onClick={()=>void deleteSelectedGroups()} disabled={!selectedGroups.length||busy}>Hapus Dipilih</button></div>}
       </div>
     </div>
 
-    <div className="daily-saved-shifts">{shifts.map(shift=>{const shiftGroups=visibleGroups.filter(group=>(group.shift||'-')===shift);return <section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{shiftGroups.length} kegiatan</span></div><div className="daily-draft-card-list">{shiftGroups.map((group,index)=><article className={'daily-draft-card '+(selectedGroupKeys.includes(group.groupKey)?'daily-saved-selected':'')} key={group.groupKey}>
+    <div className="daily-saved-shifts">{shifts.map(shift=>{const shiftGroups=visibleGroups.filter(group=>(group.shift||'-')===shift);return <section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{shiftGroups.length} kegiatan</span></div><div className="daily-draft-card-list">{shiftGroups.map((group,index)=>{const cancellation=group.rows.find(row=>row.cancellation)?.cancellation;const activeShift=activeGroups.filter(item=>item.shift===group.shift);const activeIndex=activeShift.indexOf(group);return <article className={'daily-draft-card '+(selectedGroupKeys.includes(group.groupKey)?'daily-saved-selected':'')} key={group.groupKey}>
       <div className="daily-draft-card-head">
-        <div className="daily-draft-title-row"><label className="daily-saved-select" title="Pilih kegiatan"><input type="checkbox" checked={selectedGroupKeys.includes(group.groupKey)} onChange={()=>toggleGroup(group.groupKey)}/></label><div><span className="eyebrow"># {index+1} · {group.sourceType}</span><h4>{group.activity||group.description||'-'} <small>({formatHa(groupArea(group))})</small></h4></div></div>
-        <div className="daily-saved-group-actions" aria-label="Aksi Daily Plan tersimpan">
-          <button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" disabled={index===0||busy} onClick={()=>void moveGroup(group,-1)}><DailyActionIcon name="up"/></button>
-          <button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" disabled={index===shiftGroups.length-1||busy} onClick={()=>void moveGroup(group,1)}><DailyActionIcon name="down"/></button>
+        <div className="daily-draft-title-row"><label className="daily-saved-select" title="Pilih kegiatan"><input type="checkbox" disabled={Boolean(cancellation)} checked={selectedGroupKeys.includes(group.groupKey)} onChange={()=>toggleGroup(group.groupKey)}/></label><div><span className="eyebrow"># {index+1} · {group.sourceType}</span><h4>{group.activity||group.description||'-'} <small>({formatHa(groupArea(group))})</small></h4></div></div>
+        {!cancellation&&<div className="daily-saved-group-actions" aria-label="Aksi Daily Plan tersimpan">
+          {!readOnly&&<button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" disabled={activeIndex<=0||busy} onClick={()=>void moveGroup(group,-1)}><DailyActionIcon name="up"/></button>}
+          {!readOnly&&<button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" disabled={activeIndex>=activeShift.length-1||busy} onClick={()=>void moveGroup(group,1)}><DailyActionIcon name="down"/></button>}
           <button type="button" className="daily-icon-action wa" title="Copy WA" aria-label="Copy WA" onClick={()=>void copyWaGroups([group])}><DailyActionIcon name="wa"/></button>
+          {!readOnly&&<>
           <button type="button" className="daily-icon-action" title="Salin ke tanggal" aria-label="Salin ke tanggal" onClick={()=>{setCopyGroupKey(current=>current===group.groupKey?'':group.groupKey);setGroupCopyDate(selectedDate||new Date().toISOString().slice(0,10))}}><DailyActionIcon name="calendar"/></button>
           <button type="button" className="daily-icon-action" title="Duplikat ke form" aria-label="Duplikat" onClick={()=>onDuplicateGroup?.(group)}><DailyActionIcon name="copy"/></button>
           <button type="button" className="daily-icon-action" title="Edit di form utama" aria-label="Edit" onClick={()=>onEditGroup?.(group)}><DailyActionIcon name="edit"/></button>
+          <button type="button" className="daily-icon-action danger" title="Batalkan kegiatan" aria-label="Batalkan kegiatan"
+            disabled={busy} onClick={()=>setCancelTarget({id:group.rows[0].id,workGroupId:group.rows[0].workGroupId,date:group.date,activity:group.activity||group.description})}><DailyActionIcon name="cancel"/></button>
           <button type="button" className="daily-icon-action danger" title="Hapus kegiatan" aria-label="Hapus" disabled={busy} onClick={()=>void deleteGroup(group)}><DailyActionIcon name="trash"/></button>
-        </div>
+          </>}
+        </div>}
       </div>
+      {cancellation&&<DailyCancellationNote cancellation={cancellation}/>}
       {!readOnly&&copyGroupKey===group.groupKey&&<div className="daily-card-copy-date"><label><span>Salin ke tanggal</span><input type="date" value={groupCopyDate} onChange={e=>setGroupCopyDate(e.target.value)}/></label><button type="button" onClick={()=>setCopyGroupKey('')}>Batal</button><button type="button" className="primary" onClick={()=>void copyGroupsToDate([group],groupCopyDate)}>Salin</button></div>}
       <div className="daily-draft-pids daily-saved-pid-details">{group.rows.map(row=><div key={row.id} className={'daily-saved-pid-card '+(focusMonthlyPlanLineId&&row.monthlyPlanLineId===focusMonthlyPlanLineId?'daily-linked-pid-match':'')}><div className="daily-saved-pid-title">📍 <b>{row.pid||'-'}</b><strong>{formatHa(row.areaHa)}</strong></div>{row.woNumber&&<small>WO <b>{row.woNumber}</b> · Operation {row.operationCode||'-'} · CoA {row.coaCode||'-'} · Shift Rencana {row.plannedShift||'-'} / Aktual {row.shift}</small>}<div className="daily-saved-pid-task"><span>Kegiatan</span><b>{row.description||row.activity||'-'}</b></div>{row.materials.length>0?<div className="daily-saved-pid-materials">{row.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b><small>Dosis {m.dosePerHa} {m.doseUnit||m.unit}/Ha · Total {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit||m.doseUnit}</small></span>)}</div>:<small className="daily-saved-pid-no-material">Bahan/dosis belum tersedia</small>}{row.pidNotes&&<small className="daily-saved-pid-note">ℹ️ {row.pidNotes}</small>}{focusMonthlyPlanLineId&&row.monthlyPlanLineId===focusMonthlyPlanLineId&&<small>Monthly match</small>}</div>)}</div><div className="daily-draft-details"><span>👷 Mandor <b>{group.foreman||'-'}</b></span><span>HK <b>{group.manpower}</b></span><span>🚜 Alat <b>{group.unitName||'-'}</b></span><span>📋 Required <b>{group.unitRequired}</b> unit</span><span>⚙️ 🟢{group.unitReady} · 🔴{group.unitBreakdown} · 🟡{group.unitStandby}</span></div>
       
       {group.notes&&<div className="daily-draft-note">ℹ️ {group.notes}</div>}
-    </article>)}</div></section>})}</div>
+    </article>})}</div></section>})}</div>
     {!visibleGroups.length&&<div className="daily-draft-empty">{focusMonthlyPlanLineId?'Daily Plan terkait Monthly ini tidak ditemukan pada tanggal '+(selectedDate||'-')+'.':'Belum ada Daily Plan pada tanggal ini.'}</div>}
   </section>
 }

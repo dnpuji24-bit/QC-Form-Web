@@ -85,6 +85,10 @@
 .daily-icon-action svg{display:block}.daily-icon-action:hover{background:#eef2ff!important;color:#1d4ed8!important;border-color:#c7d2fe!important}.daily-icon-action:active{transform:scale(.96)}
 .daily-icon-action.wa{background:#ecfdf5!important;color:#15803d!important;border-color:#bbf7d0!important}.daily-icon-action.wa:hover{background:#dcfce7!important;color:#166534!important}
 .daily-icon-action.danger{background:#fff1f2!important;color:#dc2626!important;border-color:#fecdd3!important}.daily-icon-action.danger:hover{background:#ffe4e6!important;color:#b91c1c!important}
+.daily-cancellation-note{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:10px 12px;border:1px solid #fecdd3;border-radius:10px;background:#fff1f2;color:#9f1239;font-size:.85rem}
+.daily-cancellation-note svg{flex:none;margin-top:2px}
+.daily-cancellation-note p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.daily-cancelled-plans{margin-top:18px}
 .daily-icon-action:disabled{opacity:.28!important;cursor:not-allowed!important;transform:none!important}
 @media(max-width:800px){
   .daily-draft-card-head{align-items:flex-start!important;flex-direction:row!important;gap:8px!important}

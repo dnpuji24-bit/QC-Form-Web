@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { collection, doc, getDoc, query as fsQuery, limit, serverTimestamp, where, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocFromServer, query as fsQuery, limit, serverTimestamp, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import DailyActionIcon from './DailyPlanActionIcon'
 import DailyUnitAvailability from './DailyUnitAvailability'
@@ -15,6 +15,7 @@ import { getPlanDocsWithCache } from './planOfflineReads'
 import DailyWoSmartSearch from './DailyWoSmartSearch'
 import './daily-wo-layout.css'
 import {dailyWoSnapshot,shiftIsCrossOver,normalizeWo,type DailyWoChoice} from './dailyWoPlanning'
+import { dailyPlanCancellation } from './dailyPlanCancellation'
 
 type Props={user:User;selectedDate?:string;onDateChange?:(date:string)=>void;onSaved?:()=>void;composerRequest?:DailyComposerRequest;onComposerRequestHandled?:()=>void}
 type Monthly=DailyWoChoice&{companyCode:string;farm:string;manualActualAreaHa:number;sourceStatus:string;status:string;type:string;activityCategory:string;stage:string;masterVariety:string;componentsSnapshot:unknown[];catalogActivityId:string;activityCode:string}
@@ -408,6 +409,12 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,onDateChange,o
     setBusy(true);setMessage('Menyimpan perubahan Daily Plan tersimpan…')
     try{
       const{db,username}=await writer(user)
+      const currentRows=await Promise.all(persistedEdit.originalRows.map(row=>getDocFromServer(doc(db,'daily_plans',row.id))))
+      for(const row of currentRows){
+        if(!row.exists())throw new Error('Kegiatan berubah. Muat ulang Daily Plan.')
+        const cancellation=dailyPlanCancellation(row.data())
+        if(cancellation)throw new Error('Kegiatan sudah dibatalkan: '+cancellation.reason)
+      }
       if(removed.length){
         const removedDailyIds=removed.map(row=>row.dailyPlanId).filter(Boolean)
         for(let i=0;i<removedDailyIds.length;i+=30){

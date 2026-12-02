@@ -9,6 +9,8 @@ import type { User } from './types'
 import { canEditAccess } from './accessControl'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { getPlanDocsWithCache, planOfflineMessage } from './planOfflineReads'
+import { DailyCancellationNote } from './DailyPlanCancellationDialog'
+import { dailyPlanCancellation, type DailyPlanCancellation } from './dailyPlanCancellation'
 
 type Props={
   user:User
@@ -23,6 +25,7 @@ type Props={
 }
 type Row=SavedActualRow&{dailySourcePlanIdRaw:string;monthlyLegacyPlanId:string;paddockRaw:string;masterPending:boolean}
 type Log={id:string;sourceFileName:string;total:number;created:number;updated:number;unchanged:number;protected:number;dailyLinked:number;dailyPending:number;monthlyLinked:number;masterPending:number;warnings:number;errors:number;importedBy:string;importedAt:string}
+type CancelledPlan={id:string;activity:string;shift:string;paddocks:string[];cancellation:DailyPlanCancellation}
 
 function text(v:unknown){return v===null||v===undefined?'':String(v).trim()}
 function num(v:unknown){const n=Number(v||0);return Number.isFinite(n)?n:0}
@@ -37,6 +40,9 @@ async function writerContext(appUser:User){const db=firestoreDb,auth=firebaseAut
 
 export default function ActualPlanListPanel({user,selectedDate,compact=false,refreshKey=0,onEditActual,onDuplicateActual,onChanged,readOnly=false,jumpRequest=null}:Props){
   const[rows,setRows]=useState<Row[]>([]),[logs,setLogs]=useState<Log[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+  const[cancelledPlans,setCancelledPlans]=useState<CancelledPlan[]>([])
+  const[cancellationReadError,setCancellationReadError]=useState(false)
+  const[cancellationRefresh,setCancellationRefresh]=useState(0)
   const[selectedIds,setSelectedIds]=useState<string[]>([]),[copyDate,setCopyDate]=useState(new Date().toISOString().slice(0,10)),[copyRowId,setCopyRowId]=useState(''),[rowCopyDate,setRowCopyDate]=useState(new Date().toISOString().slice(0,10))
   const[month,setMonth]=useState('ALL'),[source,setSource]=useState('ALL'),[link,setLink]=useState('ALL'),[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[activity,setActivity]=useState('ALL'),[query,setQuery]=useState('')
 
@@ -54,9 +60,30 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
       setRows(rr);setLogs(ll);setSelectedIds([]);setMessage(a.metadata.fromCache?planOfflineMessage(dateFilter,rr.length,'Actual'):(jumpRequest?'Sumber '+jumpRequest.label+' · '+jumpRequest.monthlyPlanLineId+': '+rr.length+' record Actual.':'Actual '+dateFilter+': '+rr.length+' record.'))
     }catch(e){setMessage(e instanceof Error?e.message:'Actual Plan gagal dimuat.')}finally{setBusy(false)}
   }
+  useEffect(()=>{
+    const db=firestoreDb
+    setCancelledPlans([])
+    setCancellationReadError(false)
+    if(!compact||jumpRequest||!selectedDate||!db)return
+    let active=true
+    void getPlanDocsWithCache(fsQuery(collection(db,'daily_plans'),where('date','==',selectedDate)))
+      .then(snap=>{
+        if(!active)return
+        const grouped=new Map<string,CancelledPlan>()
+        for(const item of snap.docs){
+          const data=item.data(),cancellation=dailyPlanCancellation(data)
+          if(!cancellation)continue
+          const id=text(data.workGroupId)||item.id, pid=text(data.pid), found=grouped.get(id)
+          if(found){if(pid&&!found.paddocks.includes(pid))found.paddocks.push(pid);continue}
+          grouped.set(id,{id,activity:text(data.activity||data.description),shift:text(data.shift),paddocks:pid?[pid]:[],cancellation})
+        }
+        setCancelledPlans([...grouped.values()])
+      }).catch(()=>{if(active)setCancellationReadError(true)})
+    return()=>{active=false}
+  },[compact,Boolean(jumpRequest),selectedDate,refreshKey,cancellationRefresh])
   useEffect(()=>{void load()},[selectedDate,refreshKey,jumpRequest?.monthlyPlanLineId,jumpRequest?.actualReportIds.join('|'),jumpRequest?.label])
   useEffect(()=>{
-    const onReconnect=()=>{void load()}
+    const onReconnect=()=>{void load();setCancellationRefresh(value=>value+1)}
     window.addEventListener('online',onReconnect)
     return()=>window.removeEventListener('online',onReconnect)
   },[selectedDate,refreshKey])
@@ -104,7 +131,7 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
       const{db,username}=await writerContext(user),[snap,dailySnap]=await Promise.all([
         getDocs(fsQuery(collection(db,'daily_reports'),where('date','==',targetDate))),
         getDocs(fsQuery(collection(db,'daily_plans'),where('date','==',targetDate))),
-      ]),existing=snap.docs.map(x=>row(x.id,x.data() as Record<string,unknown>)),targetDaily=dailySnap.docs.map(item=>{const data=item.data() as Record<string,unknown>;return{id:item.id,dailyPlanId:text(data.dailyPlanId||item.id),shift:text(data.shift),pid:text(data.pid),activity:text(data.activity),areaHa:num(data.areaHa),monthlyPlanLineId:text(data.monthlyPlanLineId),sourceType:text(data.sourceType),woNumber:text(data.woNumber),plannedShift:text(data.plannedShift),operationCode:text(data.operationCode),coaCode:text(data.coaCode),department:text(data.department)}}),prefix='AR-'+targetDate.replaceAll('-','')+'-'
+      ]),existing=snap.docs.map(x=>row(x.id,x.data() as Record<string,unknown>)),targetDaily=dailySnap.docs.filter(item=>!dailyPlanCancellation(item.data())).map(item=>{const data=item.data() as Record<string,unknown>;return{id:item.id,dailyPlanId:text(data.dailyPlanId||item.id),shift:text(data.shift),pid:text(data.pid),activity:text(data.activity),areaHa:num(data.areaHa),monthlyPlanLineId:text(data.monthlyPlanLineId),sourceType:text(data.sourceType),woNumber:text(data.woNumber),plannedShift:text(data.plannedShift),operationCode:text(data.operationCode),coaCode:text(data.coaCode),department:text(data.department)}}),prefix='AR-'+targetDate.replaceAll('-','')+'-'
       let seq=existing.map(x=>x.actualReportId.startsWith(prefix)?Number(x.actualReportId.slice(prefix.length)):0).filter(Number.isFinite).reduce((m,x)=>Math.max(m,x),0)
       const orderByShift=new Map<string,number>();existing.forEach(r=>orderByShift.set(r.shift,Math.max(orderByShift.get(r.shift)||0,r.planningOrder<999999?r.planningOrder:0)))
       const batch=writeBatch(db);let relinked=0,unlinked=0
@@ -121,7 +148,7 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
 
   if(compact)return <section className="actual-period-saved">
     {jumpRequest&&<div className="actual-jump-banner"><span>Sumber Actual</span><strong>{jumpRequest.label}</strong><small>{jumpRequest.monthlyPlanLineId} · {rows.length} record ditampilkan</small></div>}
-    <div className="section-head compact-saved-head"><div><h3>{jumpRequest?'Actual Sumber · '+jumpRequest.label:'Actual Plan · '+(selectedDate||'-')}</h3><p className="muted">{filtered.length} record</p></div><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div>
+    <div className="section-head compact-saved-head"><div><h3>{jumpRequest?'Actual Sumber · '+jumpRequest.label:'Actual Plan · '+(selectedDate||'-')}</h3><p className="muted">{filtered.length} record</p></div><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>{void load();setCancellationRefresh(value=>value+1)}}/></div>
     {message&&<div className="alert">{message}</div>}
     <div className="plan-summary-grid daily-draft-summary"><div><span>Record</span><strong>{filtered.length}</strong></div><div><span>Total Actual</span><strong>{ha(totals.area)}</strong></div><div><span>Total HK</span><strong>{totals.man}</strong></div><div><span>Daily Linked</span><strong>{totals.linked}</strong></div></div>
     <div className="panel daily-bulk-actions compact-bulk-actions"><div><strong>{selectedRows.length} Actual dipilih</strong><span className="muted">{readOnly?'Mode hanya lihat':'Aksi massal untuk Actual tersimpan'}</span></div><div className="row-actions"><button type="button" onClick={toggleAll}>{filtered.length&&filtered.every(row=>selectedIds.includes(row.id))?'Batal Semua':'Pilih Semua'}</button><button type="button" onClick={()=>void copyWa(selectedRows)} disabled={!selectedRows.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Copy tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyRowsToDate(selectedRows,copyDate)} disabled={!selectedRows.length||busy}>Salin</button></>}</div></div>
@@ -144,6 +171,14 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
       {r.notes&&<div className="daily-draft-note">ℹ️ {r.notes}</div>}
     </article>)}</div></section>})}</div>
     {!filtered.length&&<div className="daily-draft-empty">Belum ada Actual Plan pada tanggal ini.</div>}
+    {cancellationReadError&&<div className="alert" role="status">Daftar kegiatan dibatalkan gagal dimuat. Gunakan Refresh untuk mencoba lagi.</div>}
+    {cancelledPlans.length>0&&<section className="daily-cancelled-plans">
+      <h4>Kegiatan dibatalkan</h4>
+      <div className="daily-draft-card-list">{cancelledPlans.map(plan=><article key={plan.id} className="daily-draft-card">
+        <strong>{plan.activity}</strong> <small>· Shift {plan.shift||'-'} · {plan.paddocks.join(', ')}</small>
+        <DailyCancellationNote cancellation={plan.cancellation}/>
+      </article>)}</div>
+    </section>}
   </section>
 
   return <section><div className="section-head"><div><div className="eyebrow">ACTUAL PLAN</div><h2>Daftar Actual / Daily Report</h2><p className="muted">Edit memakai form utama Actual agar perubahan Daily/PID mengganti record yang sama dan Actual ID tetap.</p></div><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div>{message&&<div className="alert">{message}</div>}

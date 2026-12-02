@@ -1,4 +1,5 @@
 import {type SupportUnitRequirement} from './dailyUnitSupport'
+import type { DailyPlanCancellation } from './dailyPlanCancellation'
 
 export type SavedDailyMaterial={
   material:string
@@ -52,6 +53,7 @@ export type SavedDailyRow={
   masterPending:boolean
   materials:SavedDailyMaterial[]
   lastModifiedSource:string
+  cancellation?:DailyPlanCancellation|null
 }
 
 export type SavedDailyGroup={
