@@ -1,4 +1,4 @@
-import { Button, Input, Segmented } from 'antd'
+import { Segmented } from 'antd'
 import { useEffect, useState } from 'react'
 import ActualPlanImportPanel from './ActualPlanImportPanel'
 import ActualPlanListPanel from './ActualPlanListPanel'
@@ -7,6 +7,8 @@ import type { ActualComposerRequest, SavedActualRow } from './actualPlanWorkspac
 import type { User } from './types'
 import { canEditAccess, canViewAccess } from './accessControl'
 import PlanPeriodExcelExport from './PlanPeriodExcelExportPanel'
+import PlanInputScene, { type PlanShiftFilter, type PlanStatusFilter } from './PlanInputScene'
+import DailyActionIcon from './DailyPlanActionIcon'
 
 type Props={user:User;prefillDailyPlanIds?:string[];jumpRequest?:{monthlyPlanLineId:string;actualReportIds:string[];label:string}|null}
 type View='plan'|'import'
@@ -15,6 +17,7 @@ export default function ActualPlanWorkspace({user,prefillDailyPlanIds=[],jumpReq
   const[requestedView,setView]=useState<View>('plan')
   // Mount on first use, then retain the draft when the form is collapsed.
   const[editorOpen,setEditorOpen]=useState<boolean|null>(null)
+  const[shift,setShift]=useState<PlanShiftFilter>('all'),[status,setStatus]=useState<PlanStatusFilter>('all')
   const[selectedDate,setSelectedDate]=useState(new Date().toISOString().slice(0,10))
   const[refreshKey,setRefreshKey]=useState(0)
   const[composerRequest,setComposerRequest]=useState<ActualComposerRequest>(null)
@@ -31,16 +34,16 @@ export default function ActualPlanWorkspace({user,prefillDailyPlanIds=[],jumpReq
         ...(canPlan ? [{value: 'plan' as const, label: 'Actual per Tanggal'}] : []),
         ...(canImport ? [{value: 'import' as const, label: 'Update / Import Excel'}] : []),
       ]} onChange={setView} />
-    {(canPlan||canImport)&&<div className="plan-period-export-row"><PlanPeriodExcelExport kind="actual" /></div>}
-    {view==='plan'?<div className="period-workspace">
-      <div className="plan-browse-controls">
-        <label>Tanggal <Input type="date" value={selectedDate} onChange={event=>{if(event.target.value)setSelectedDate(event.target.value)}}/></label>
-        {editPlan&&<Button type={editorOpen?'default':'primary'} aria-expanded={editorOpen===true}
-          aria-controls="actual-plan-editor" onClick={()=>setEditorOpen(open=>!open)}>{editorOpen?'Tutup Form':'Buka Form Actual'}</Button>}
-      </div>
-      {editPlan&&<div id="actual-plan-editor" hidden={!editorOpen}>{editorOpen!==null&&<ActualPlanWebEntryPanel user={user} prefillDailyPlanIds={prefillDailyPlanIds} selectedDate={selectedDate} onDateChange={setSelectedDate} onSaved={()=>setRefreshKey(x=>x+1)} composerRequest={composerRequest} onComposerRequestHandled={()=>setComposerRequest(null)}/>}</div>}
+    {view==='plan'?<PlanInputScene kind="actual" date={selectedDate} shift={shift} status={status}
+      onDate={date=>{setSelectedDate(date)}} onShift={setShift} onStatus={setStatus}
+
+      action={editPlan&&<button type="button" className={'plan-glyph '+(!editorOpen?'plan-primary':'')} aria-expanded={editorOpen===true}
+        aria-controls="actual-plan-editor" title={editorOpen?'Tutup form':'Tambah aktual'} aria-label={editorOpen?'Tutup form':'Tambah aktual'}
+        onClick={()=>setEditorOpen(open=>!open)}><DailyActionIcon name={editorOpen?'close':'plus'}/></button>}>
+      <div className="plan-period-export-row"><PlanPeriodExcelExport kind="actual" /></div>
+      {editPlan&&<div id="actual-plan-editor" className="plan-scene-editor" hidden={!editorOpen}>{editorOpen!==null&&<ActualPlanWebEntryPanel user={user} prefillDailyPlanIds={prefillDailyPlanIds} selectedDate={selectedDate} onDateChange={date=>{if(date)setSelectedDate(date)}} onSaved={()=>setRefreshKey(x=>x+1)} composerRequest={composerRequest} onComposerRequestHandled={()=>setComposerRequest(null)}/>}</div>}
       {!editPlan&&<div className="alert">Mode Hanya Lihat: input dan perubahan Actual Plan dinonaktifkan.</div>}
-      <ActualPlanListPanel user={user} selectedDate={selectedDate} compact refreshKey={refreshKey} onEditActual={editActual} onDuplicateActual={duplicateActual} onChanged={()=>setRefreshKey(x=>x+1)} readOnly={!editPlan} jumpRequest={jumpRequest}/>
-    </div>:(editImport?<ActualPlanImportPanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Excel dinonaktifkan.</div></div>)}
+      <ActualPlanListPanel user={user} shiftFilter={shift} statusFilter={status} selectedDate={selectedDate} compact refreshKey={refreshKey} onEditActual={editActual} onDuplicateActual={duplicateActual} onChanged={()=>setRefreshKey(x=>x+1)} readOnly={!editPlan} jumpRequest={jumpRequest}/>
+    </PlanInputScene>:<><div className="plan-period-export-row"><PlanPeriodExcelExport kind="actual" /></div>{editImport?<ActualPlanImportPanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Excel dinonaktifkan.</div></div>}</>}
   </section>
 }

@@ -1,7 +1,15 @@
-export type DailyActionIconName='up'|'down'|'wa'|'copy'|'edit'|'trash'|'calendar'|'cancel'|'actual'
+export type DailyActionIconName='up'|'down'|'wa'|'copy'|'edit'|'trash'|'calendar'|'cancel'|'actual'|'plus'|'close'|'check'|'moon'|'sun'|'layers'|'left'|'right'|'sliders'
 
 export default function DailyActionIcon({name}:{name:DailyActionIconName}){
   const props={width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round' as const,strokeLinejoin:'round' as const,'aria-hidden':true}
+  if(name==='plus')return <svg {...props}><path d="M12 5v14M5 12h14"/></svg>
+  if(name==='close')return <svg {...props}><path d="m6 6 12 12M18 6 6 18"/></svg>
+  if(name==='check')return <svg {...props}><path d="m5 12 5 5L20 7"/></svg>
+  if(name==='left'||name==='right')return <svg {...props}><path d={name==='left'?'m15 6-6 6 6 6':'m9 6 6 6-6 6'}/></svg>
+  if(name==='moon')return <svg {...props}><path d="M20 15A9 9 0 0 1 9 4a8.5 8.5 0 1 0 11 11Z"/></svg>
+  if(name==='sun')return <svg {...props}><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+  if(name==='layers')return <svg {...props}><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></svg>
+  if(name==='sliders')return <svg {...props}><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-7 2v4"/></svg>
   if(name==='up')return <svg {...props}><path d="m6 15 6-6 6 6"/><path d="M12 9v10"/></svg>
   if(name==='down')return <svg {...props}><path d="m6 9 6 6 6-6"/><path d="M12 5v10"/></svg>
   if(name==='copy')return <svg {...props}><rect x="9" y="9" width="10" height="10" rx="2"/><path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg>

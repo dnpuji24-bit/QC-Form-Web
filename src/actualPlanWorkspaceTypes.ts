@@ -32,6 +32,7 @@ export type SavedActualRow={
   unitStandby:number
   unitBreakdown:number
   foreman:string
+  assistant?:string
   notes:string
   materials:PlanMaterialLine[]
 }

@@ -46,6 +46,7 @@ export type SavedDailyRow={
   unitStandby:number
   unitBreakdown:number
   foreman:string
+  assistant?:string
   notes:string
   pidNotes:string
   companyCode:string
@@ -76,6 +77,7 @@ export type SavedDailyGroup={
   unitStandby:number
   unitBreakdown:number
   foreman:string
+  assistant?:string
   notes:string
   rows:SavedDailyRow[]
 }
@@ -117,6 +119,7 @@ export function groupSavedDailyRows(rows:SavedDailyRow[]):SavedDailyGroup[]{
       unitStandby:first.unitStandby,
       unitBreakdown:first.unitBreakdown,
       foreman:first.foreman,
+      assistant:first.assistant,
       notes:first.notes,
       rows:ordered,
     }
