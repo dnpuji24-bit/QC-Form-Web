@@ -7,7 +7,7 @@ workspace=(root/'src'/'NozzleCalculatorWorkspace.tsx').read_text(encoding='utf-8
 resource=(root/'src'/'MasterOperationalResourcePanel.tsx').read_text(encoding='utf-8')
 importer=(root/'src'/'NozzleSpecificationImportPanel.tsx').read_text(encoding='utf-8')
 parser=(root/'src'/'nozzleSpecificationImport.ts').read_text(encoding='utf-8')
-portal=(root/'src'/'PortalRouter.tsx').read_text(encoding='utf-8')
+portal=(root/'src'/'NativeSidebarPortal.tsx').read_text(encoding='utf-8')
 rules=(root/'firestore.rules').read_text(encoding='utf-8')
 
 for token in [
@@ -72,7 +72,7 @@ assert 'writeBatch(context.db)' in resource
 assert 'Nozzle tanpa spesifikasi tidak diubah' in resource
 assert "kind==='nozzle'&&<NozzleSpecificationImportPanel user={user}" in resource
 assert '<NozzleCalculatorPanel' not in resource
-assert "dataView==='nozzle-calculator'" in portal
+assert "current==='nozzle'" in portal
 assert 'Kalkulator Nozzle' in portal
 assert 'match /master_nozzle_specs/{specId}' in rules
 print('Nozzle calculator separate menu and Firestore Excel upload regression: OK')

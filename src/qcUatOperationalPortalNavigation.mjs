@@ -1,4 +1,4 @@
-// 11D.5c.4.1 — isolated UAT operational portal menu, aligned to PortalRouter.
+// 11D.5c.4.1 — isolated UAT operational portal menu, aligned to portal destinations.
 // No Firebase SDK, localStorage, production import, navigation URL or trusted writes.
 // This is a UI projection of fresh *server-confirmed* permissions; backend APIs
 // must ALWAYS re-authorize operations, including after role revocation.

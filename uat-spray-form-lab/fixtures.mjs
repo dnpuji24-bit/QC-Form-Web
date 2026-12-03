@@ -6,11 +6,7 @@ export const fixtureDate='2026-11-12'
 export const firebaseAuth={currentUser:{uid:fixtureUid}}
 export const firestoreDb={fixture:true}
 export const operationalSaveEnabled=true
-export const qcFormPhotoStagingEnabled=false
-export const testFormPhotos=async()=>{throw Error('STAGING_DISABLED')}
 export const flushQueue=async()=>({sent:0,left:0,failures:[]})
-export const saveDraftFirestoreFirst=async()=>{throw Error('LEGACY_WRITE_DISABLED')}
-export const sendOrQueue=async()=>{throw Error('LEGACY_WRITE_DISABLED')}
 const factory={open(name,version){
  if(name!=='qc_operational_queue_v1'||version!==1)throw Error('QUEUE_SCOPE')
  return indexedDB.open('qc_uat_spray_form_capture_v1',version)

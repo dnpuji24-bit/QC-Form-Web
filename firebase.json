@@ -6,6 +6,13 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "redirects": [
+      {
+        "regex": "^/(index[.]html|react)?$",
+        "destination": "/react/",
+        "type": 302
+      }
+    ],
     "rewrites": [
       {
         "source": "/react/**",
@@ -13,6 +20,15 @@
       }
     ],
     "headers": [
+      {
+        "source": "/sw.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
       {
         "source": "/react/release.json",
         "headers": [
@@ -41,7 +57,7 @@
         ]
       },
       {
-        "source": "**/*.@(js|css)",
+        "source": "/react/assets/*.@(js|css)",
         "headers": [
           {
             "key": "Cache-Control",

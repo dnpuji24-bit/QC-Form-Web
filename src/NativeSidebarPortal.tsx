@@ -56,11 +56,7 @@ const reporting:Destination[]=[
  {id:'summary',label:'Summary',keys:['data_plan_summary']},
  {id:'calendar',label:'Calendar Rekap',keys:['data_plan_summary','data_plan_daily','data_plan_actual']},
 ]
-function readUser():User|null{
- try{return JSON.parse(sessionStorage.getItem('qc_user')||localStorage.getItem('qc_user')||'null')}catch{return null}
-}
-export default function NativeSidebarPortal(){
- const [user]=useState(readUser)
+export default function NativeSidebarPortal({user}:{user:User}){
  const [selected,setSelected]=useState('home')
  const [opened,setOpened]=useState<string[]>(['data','plan'])
  const [collapsed,setCollapsed]=useState(()=>window.innerWidth<800)
@@ -75,9 +71,9 @@ export default function NativeSidebarPortal(){
  const [calendarJump,setCalendarJump]=useState<DailyPlanJump|null>(null)
  const content=useRef<HTMLElement>(null)
  const offline=useContext(NativeOfflineContext)
- const allowed=(item:Destination)=>!!user&&item.keys.some(key=>canViewAccess(user,key))
+ const allowed=(item:Destination)=>item.keys.some(key=>canViewAccess(user,key))
  const destinations=[...qc,...plan,...master,...operations,...reporting].filter(allowed)
- const canUsers=user?.role==='owner'&&!offline
+ const canUsers=user.role==='owner'&&!offline
  const current=selected==='home'||selected==='users'&&canUsers||destinations.some(x=>x.id===selected)?selected:'home'
  const cultivatorActive=current==='qc/cultivator'
  const qcActive=current.startsWith('qc/')&&!cultivatorActive
@@ -87,7 +83,6 @@ export default function NativeSidebarPortal(){
   if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
    content.current?.animate([{transform:'translateY(9px)',opacity:.82},{transform:'translateY(0)',opacity:1}],{duration:220,easing:'ease-out'})
  },[current])
- if(!user)return null
  const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id])
  function navigate(id:string){
   if(id!=='home'&&!(id==='users'&&canUsers)&&!destinations.some(x=>x.id===id))return
@@ -104,7 +99,7 @@ export default function NativeSidebarPortal(){
   setCalendarAnchor({date,monthView})
  }
  function openDailyFromCalendar(request:DailyPlanJump){
-  if(!user||!canViewAccess(user,'data_plan_daily'))return
+  if(!canViewAccess(user,'data_plan_daily'))return
   navigate('plan/daily')
   setCalendarJump(request)
  }
@@ -145,7 +140,7 @@ export default function NativeSidebarPortal(){
       {label:'Laporan & Akses',items:[...reporting.filter(allowed),...(canUsers?[{id:'users',label:'Users & Access'}]:[])]}
     ]} showPlan={allowed(reporting[1])} showHabits={canViewAccess(user,'data_plan_summary')||canViewAccess(user,'data_plan_actual')}
       showHold={canViewAccess(user,'qc_records')} open={navigate} openCalendar={openCalendar}/>}
-    {qcOpened&&<div hidden={!qcActive}><App embedded requestedView={qcView} onViewChange={v=>{setQcView(v);if(qcActive&&destinations.some(d=>d.id==='qc/'+v))setSelected('qc/'+v)}}/></div>}
+    {qcOpened&&<div hidden={!qcActive}><App user={user} requestedView={qcView} onViewChange={v=>{setQcView(v);if(qcActive&&destinations.some(d=>d.id==='qc/'+v))setSelected('qc/'+v)}}/></div>}
     {cultivatorOpened&&canViewAccess(user,'qc_cultivator')&&<div hidden={!cultivatorActive}><Suspense fallback={<p role="status">Memuat QC Cultivator…</p>}><CultivatorForm user={user}/></Suspense></div>}
     {planOpened&&<div hidden={!planActive}><PlanWorkspace embedded requestedTab={planView} user={user} calendarJump={calendarJump} onTabChange={v=>{setPlanView(v);if(planActive&&destinations.some(d=>d.id==='plan/'+v))setSelected('plan/'+v)}}/></div>}
     {current==='plan/bkm'&&<BkmWorkspace user={user}/>}

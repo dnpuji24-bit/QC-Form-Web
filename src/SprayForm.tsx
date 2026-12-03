@@ -1,9 +1,8 @@
 import { Alert, Button, Card, Input, Statistic, Typography } from 'antd'
 import { operationalSaveEnabled } from './qcOperationalAdapters'
 import { newOperationalQcId, isOperationalQcId, queueFormSession, type OperationalFormItem } from './qcOperationalFormBridge'
-import { qcFormPhotoStagingEnabled, testFormPhotos } from './qcFormPhotoStaging'
 import { useEffect, useMemo, useState } from 'react'
-import { flushQueue, saveDraftFirestoreFirst, sendOrQueue } from './offline'
+import { flushQueue } from './offline'
 import { clearDraft, loadDraft, saveDraft } from './draftStore'
 import { firebaseAuth } from './firebase'
 import QcSavedPhotoPicker from './QcSavedPhotoPicker'
@@ -15,7 +14,7 @@ import {validateQcMultiPaddock,qcWorkMap} from './qcMultiPaddock.mjs'
 import type {QcMultiPaddockWork,QcMultiMaterialSource} from './types'
 import { dailyPlansForQcSession, qcShiftOneCarryoverCandidates, loadQcDailyPlans, qcShiftValue, qcSessionPlanMatches, resolveQcSessionPlan, qcWorkOrderPlans, qcExplicitWorkOrderPlan, qcMergeEligiblePlans, type QcDailyPlan } from './qcDailyPlanSource'
 
-type Props={token:string;user:User;master:MasterData;initialRecords?:QcRecord[];onSaved:(records:QcRecord[])=>void;onCancelEdit?:()=>void}
+type Props={user:User;master:MasterData;initialRecords?:QcRecord[];onSaved:(records:QcRecord[])=>void;onCancelEdit?:()=>void}
 type HoldDraft=HoldInterval&{id:string;file?:File;removePhoto?:boolean}
 type SprayCard={
   id:string;recordId?:string;createdAt?:string;saveType?:string;photoDriveUrl?:string;removePhoto?:boolean;photo?:File
@@ -73,7 +72,7 @@ function timingFor(card:SprayCard){
 async function loadImageElement(file:Blob):Promise<HTMLImageElement>{const url=URL.createObjectURL(file);try{return await new Promise<HTMLImageElement>((resolve,reject)=>{const x=new Image();x.onload=()=>resolve(x);x.onerror=()=>reject(new Error('decode'));x.src=url})}finally{window.setTimeout(()=>URL.revokeObjectURL(url),0)}}
 async function photoData(file?:File):Promise<string>{if(!file)return'';if(file.size>6_000_000)throw new Error('Foto asli maksimal 6 MB.');if(!file.type.startsWith('image/'))throw new Error('File foto tidak valid. Pilih ulang dari Kamera atau Galeri.');let image:CanvasImageSource|undefined,width=0,height=0,bitmap:ImageBitmap|undefined;try{if('createImageBitmap'in window){try{bitmap=await createImageBitmap(file);image=bitmap;width=bitmap.width;height=bitmap.height}catch{}}if(!image){const img=await loadImageElement(file);image=img;width=img.naturalWidth;height=img.naturalHeight}if(!width||!height)throw new Error('decode');const scale=Math.min(1,1400/width),canvas=document.createElement('canvas');canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);const context=canvas.getContext('2d');if(!context)throw new Error('canvas');context.drawImage(image,0,0,canvas.width,canvas.height);let quality=.72,result=canvas.toDataURL('image/jpeg',quality);while(result.length>2_400_000&&quality>.42){quality-=.08;result=canvas.toDataURL('image/jpeg',quality)}if(result.length>2_700_000)throw new Error('Foto masih terlalu besar setelah kompresi. Pilih foto lain.');return result}catch(error){if(error instanceof Error&&/terlalu besar/.test(error.message))throw error;throw new Error('Foto tidak dapat dibaca. Hapus foto tersebut lalu ambil/pilih ulang dari Kamera atau Galeri.')}finally{bitmap?.close?.()}}
 
-export default function SprayForm({token,user,master,initialRecords=[],onSaved,onCancelEdit}:Props){
+export default function SprayForm({user,master,initialRecords=[],onSaved,onCancelEdit}:Props){
   const firstInitial=initialRecords[0],editing=initialRecords.length>0,editingUploaded=initialRecords.some(r=>r.saveType==='uploaded'),draftKey=`spray:${user.firebaseUid||user.username}`
   const[sessionId,setSessionId]=useState(()=>text(firstInitial?.sessionId)||`spraysession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`)
   const[date,setDate]=useState(firstInitial?.date||today()),[shift,setShift]=useState(qcShiftValue(firstInitial?.shift)||'1'),[mandor,setMandor]=useState(text(firstInitial?.name)),[assistant,setAssistant]=useState(text(firstInitial?.nameOfAssistan))
@@ -86,7 +85,7 @@ export default function SprayForm({token,user,master,initialRecords=[],onSaved,o
   useEffect(()=>{void loadAllOperationalResources().then(resources=>{setResourceUnits(resources.units.map(x=>x.name));setResourceUnitRows(resources.units);setResourceUnitNumbers(resources.unitNumbers);setResourceShifts(resources.shifts.map(x=>x.name));setResourceForemen(resources.foremen.map(x=>x.name));setResourceAssistants(resources.assistants.map(x=>x.name));setResourceNozzles(resources.nozzles.map(x=>x.name));setResourceDroppers(resources.droppers.map(x=>x.name));setResourceWaterQualities(resources.waterQualities.map(x=>x.name));setResourceWeatherConditions(resources.weatherConditions.map(x=>x.name))}).catch(()=>{})},[])
   useEffect(()=>{let alive=true;setDailyPlanLoading(true);setLoadedPlanDate('');setDailyPlanRows([]);setDailyPlanMessage('');void loadQcDailyPlans(date).then(rows=>{if(!alive)return;setDailyPlanRows(rows);setLoadedPlanDate(date)}).catch(error=>{if(alive){setDailyPlanRows([]);setDailyPlanMessage(error instanceof Error?error.message:'Daily Plan gagal dimuat.')}}).finally(()=>{if(alive)setDailyPlanLoading(false)});return()=>{alive=false}},[date])
   useEffect(()=>{if(!editing&&draftReady)void saveDraft<SprayDraft>(draftKey,{sessionId,date,shift,mandor,assistant,cards,activeCardId}).catch(error=>setMessage(error instanceof Error?`Draft lokal gagal disimpan: ${error.message}`:'Draft lokal gagal disimpan.'))},[draftKey,editing,draftReady,sessionId,date,shift,mandor,assistant,cards,activeCardId])
-  useEffect(()=>{const sync=async()=>{try{const result=await flushQueue(token);if(result.sent)setMessage(`${result.sent} data antrean berhasil disinkronkan.`)}catch(error){setMessage(error instanceof Error?error.message:'Sinkronisasi antrean gagal')}};window.addEventListener('online',sync);if(navigator.onLine)void sync();return()=>window.removeEventListener('online',sync)},[token])
+  useEffect(()=>{const sync=async()=>{try{const result=await flushQueue();if(result.sent)setMessage(`${result.sent} data antrean berhasil disinkronkan.`)}catch(error){setMessage(error instanceof Error?error.message:'Sinkronisasi antrean gagal')}};window.addEventListener('online',sync);if(navigator.onLine)void sync();return()=>window.removeEventListener('online',sync)},[])
 
   const sprayDailyPlans=useMemo(()=>loadedPlanDate===date?dailyPlansForQcSession(dailyPlanRows,'spray',date,shift,mandor):[],[dailyPlanRows,loadedPlanDate,date,shift,mandor]),unitTypes=useMemo(()=>mergeResourceNames(resourceUnits.length?resourceUnits:Object.keys(master.unitMap||{})),[resourceUnits,master.unitMap]),shiftOptions=useMemo(()=>mergeResourceNames(['1','2'],dailyPlanRows.map(p=>qcShiftValue(p.shift)).filter(Boolean),resourceShifts,master.shifts||[]),[dailyPlanRows,resourceShifts,master.shifts]),foremanOptions=useMemo(()=>mergeResourceNames(resourceForemen.length?resourceForemen:(master.names||[])),[resourceForemen,master.names]),assistantOptions=useMemo(()=>mergeResourceNames(resourceAssistants.length?resourceAssistants:(master.assistants||[])),[resourceAssistants,master.assistants]),nozzleOptions=useMemo(()=>mergeResourceNames(resourceNozzles.length?resourceNozzles:(master.nozzles||[])),[resourceNozzles,master.nozzles]),dropperOptions=useMemo(()=>mergeResourceNames(resourceDroppers.length?resourceDroppers:(master.dropper?.length?master.dropper:['Yes','No'])),[resourceDroppers,master.dropper]),waterQualityOptions=useMemo(()=>mergeResourceNames(resourceWaterQualities.length?resourceWaterQualities:(master.waterQualities||[])),[resourceWaterQualities,master.waterQualities]),weatherConditionOptions=useMemo(()=>mergeResourceNames(resourceWeatherConditions.length?resourceWeatherConditions:(master.weatherConditions||[])),[resourceWeatherConditions,master.weatherConditions]),adjuvants=useMemo(()=>unique(((master.materials||[])as MaterialMaster[]).filter(x=>/adjuvant/i.test(`${x.slot||''} ${x.unit||''} ${x.description||''}`)).map(x=>x.material)),[master.materials])
   const carryoverPlans=useMemo(()=>loadedPlanDate===date?qcShiftOneCarryoverCandidates(dailyPlanRows,'spray',date,shift,mandor):[],[dailyPlanRows,loadedPlanDate,date,shift,mandor])
@@ -193,20 +192,6 @@ export default function SprayForm({token,user,master,initialRecords=[],onSaved,o
   }
   function validateReady(activeCards:SprayCard[]){if(!date||!mandor)return{message:'Tanggal dan Mandor wajib diisi.',cardId:activeCards[0]?.id||''};if(!activeCards.length)return{message:'Isi minimal satu Unit Card sebelum disimpan.',cardId:''};const seen=new Set<string>();for(let i=0;i<activeCards.length;i++){const c=activeCards[i];if(!c.unit||!c.noUnit||!c.paddock)return{message:`Unit ${i+1}: lengkapi Jenis Unit, No. Unit, dan Paddock.`,cardId:c.id};const key=`${c.unit}|${c.noUnit}`.toLowerCase();if(seen.has(key))return{message:`Unit ${i+1}: ${c.noUnit} sudah digunakan pada unit lain.`,cardId:c.id};seen.add(key);const problem=planProblem(c);if(problem)return{message:`Unit ${c.noUnit}: ${problem}`,cardId:c.id};if(c.multiPaddockMode){const multi=validateQcMultiPaddock(c.paddockWorks,sprayMultiSources(c),{ready:true,totalArea:n(c.area)});if(multi)return{message:`Unit ${c.noUnit}: ${multi}`,cardId:c.id}}if(!c.activity||!c.deskripsi||!c.variety||!c.type)return{message:`Unit ${c.noUnit}: lengkapi Activity, Deskripsi, Variety, dan Type.`,cardId:c.id};if(n(c.area)<=0)return{message:`Unit ${c.noUnit}: Luas aktual wajib lebih dari 0.`,cardId:c.id};const timing=timingFor(c);if(!timing.ready)return{message:`Unit ${c.noUnit}: ${timing.error}`,cardId:c.id}}return null}
   function showProblem(problem:{message:string;cardId:string}){if(problem.cardId)setActiveCardId(problem.cardId);setMessage(problem.message);window.setTimeout(()=>document.querySelector('.active-unit-card')?.scrollIntoView({behavior:'smooth',block:'start'}),60)}
-  async function testSelectedPhotos(){
-    if(editing||busy)return
-    setBusy(true);setMessage('')
-    try{
-      const selected=activeCard
-      if(!selected)throw new Error('Pilih Unit Card terlebih dahulu.')
-      const inputs:Array<{kind:'main'|'hold'|'scan';dataUrl:string;holdId?:string}>=[]
-      if(selected.photo&&!selected.removePhoto)inputs.push({kind:'main',dataUrl:await photoData(selected.photo)})
-      for(const h of selected.holds)if(h.file&&!h.removePhoto)inputs.push({kind:'hold',holdId:h.id,dataUrl:await photoData(h.file)})
-      const result=await testFormPhotos('spray',inputs)
-      setMessage('UJI FOTO SAJA: '+result.count+' foto private terverifikasi. ID uji: '+result.recordId+'. QC operasional tidak disimpan.')
-    }catch(error){setMessage(error instanceof Error?error.message:'Uji foto gagal.')}
-    finally{setBusy(false)}
-  }
   async function saveAll(saveType:'draft'|'ready'){
     const activeCards=cards.filter(hasCardInput),localDraft:SprayDraft={sessionId,date,shift,mandor,assistant,cards,activeCardId}
     if(saveType==='draft'&&!editing)await saveDraft(draftKey,localDraft)
@@ -214,15 +199,13 @@ export default function SprayForm({token,user,master,initialRecords=[],onSaved,o
     const serverCards=saveType==='draft'?activeCards.filter(c=>Boolean(date&&mandor&&c.paddock)):activeCards
     if(saveType==='draft'&&!serverCards.length){setMessage('Draft Spraying tersimpan di perangkat. Isi Tanggal, Mandor, dan Paddock agar Draft juga muncul di Data QC.');return}
     if(saveType==='draft'){const invalid=serverCards.find(c=>planProblem(c));if(invalid){showProblem({message:(editing?'Draft belum diperbarui. ':'Draft lokal tersimpan. ')+planProblem(invalid),cardId:invalid.id});return}}
-    if(serverCards.some(c=>c.multiPaddockMode)&&!operationalSaveEnabled){
-      setMessage('Multi-Paddock memerlukan simpan QC atomik. Pilih mode normal jika layanan belum aktif.');return
+    if(!operationalSaveEnabled){setMessage('Penyimpanan QC belum tersedia.');return}
+    if(serverCards.some(c=>c.recordId&&!isOperationalQcId(c.recordId))){
+      setMessage('QC lama hanya dapat dikoreksi melalui Data QC.');return
     }
-    const operational=operationalSaveEnabled&&serverCards.every(c=>!c.recordId||isOperationalQcId(c.recordId))
-    if(serverCards.some(c=>c.recordId&&isOperationalQcId(c.recordId))&&!operational){setMessage('Sesi QC baru tidak boleh dicampur dengan QC lama.');return}
     const operationalItems:OperationalFormItem[]=[]
     setBusy(true);setMessage('')
     try{
-      const records:QcRecord[]=[],savedIds=new Map<string,{recordId:string;saveType:string}>();let queued=0,firestoreFirstCount=0
       for(const card of serverCards){
         const cardDailyPlan=planForCard(card)
         if(!cardDailyPlan||planProblem(card))throw Error('Daily Plan tidak cocok; pilih ulang pekerjaan sebelum menyimpan.')
@@ -232,35 +215,22 @@ export default function SprayForm({token,user,master,initialRecords=[],onSaved,o
         if(multiProblem)throw Error(multiProblem)
         const materials=(cardDailyPlan?.materials||[]).slice(0,4).map((m,i)=>({slot:'Pesticide '+(i+1),material:m.material,unit:m.doseUnit||m.unit,dosage:m.dosePerHa}))
         const timing=timingFor(card),productivityHaPerHour=timing.ready&&timing.effective>0?Math.round((n(card.area)/(timing.effective/60))*100)/100:0,holdIntervals:HoldInterval[]=await Promise.all(card.holds.map(async({id,file,removePhoto,...hold})=>({...hold,holdId:id,photoBase64:removePhoto?'':file?await photoData(file):text(hold.photoBase64),photoDriveUrl:removePhoto?'':text(hold.photoDriveUrl)})))
-        const uploaded=card.saveType==='uploaded',recordId=card.recordId||(operational?newOperationalQcId(sessionId,card.id):`qc_${Date.now()}_${Math.random().toString(36).slice(2,8)}`),estimatedAdjuvant=((n(card.adjuvantDosage)*n(card.waterRate)*n(card.area))/1000).toFixed(2)
+        const uploaded=card.saveType==='uploaded',recordId=card.recordId||newOperationalQcId(sessionId,card.id),estimatedAdjuvant=((n(card.adjuvantDosage)*n(card.waterRate)*n(card.area))/1000).toFixed(2)
         const record:QcRecord={id:recordId,sessionId,formType:'spray',date,shift,status:'Working',name:mandor,nameOfAssistan:assistant,dailyPlanId:card.dailyPlanId,monthlyPlanLineId:card.monthlyPlanLineId,dailyPlanLinkStatus:card.dailyPlanId?'LINKED':'NOT_FOUND',plannedDailyAreaHa:cardDailyPlan?.areaHa||0,dailyPlanSourceType:cardDailyPlan?.sourceType||'',woNumber:cardDailyPlan?.woNumber||'',plannedShift:cardDailyPlan?.plannedShift||'',dailyShift:cardDailyPlan?.shift||'',dailyForeman:cardDailyPlan?.foreman||'',operationCode:cardDailyPlan?.operationCode||'',coaCode:cardDailyPlan?.coaCode||'',department:cardDailyPlan?.department||'',catalogActivityId:cardDailyPlan?.catalogActivityId||'',activityCode:cardDailyPlan?.activityCode||'',actualAreaHa:n(card.area),multiPaddockMode:card.multiPaddockMode,
           paddockWorks:card.multiPaddockMode?card.paddockWorks:[],
           paddockWorkById:card.multiPaddockMode?qcWorkMap(card.paddockWorks):{},
           multiMaterialSources:multiSources,companyCode:cardDailyPlan?.companyCode||'',farm:cardDailyPlan?.farm||'',dailyPlanningOrder:cardDailyPlan?.planningOrder||0,actualPlanMaterials:(cardDailyPlan?.materials||[]).map(m=>({...m,totalMaterial:Number((m.dosePerHa*n(card.area)).toFixed(4))})),startTime:card.startTime,endTime:card.endTime,unit:card.unit,noUnit:card.noUnit,area:card.area,activity:card.activity,deskripsi:card.deskripsi,paddock:card.paddock,variety:card.variety,type:card.type,dropper:card.dropper,nozzle:card.nozzle,dropletSize:card.dropletSize,height:card.height,rowSpacing:card.rowSpacing,speed:card.speed,adjuvant:card.adjuvant,adjuvantDosage:card.adjuvantDosage,actUsageAdjuvant:card.actUsageAdjuvant,waterRate:card.waterRate,waterQuality:card.waterQuality,actualUsage:card.actualUsage,windSpeed:card.windSpeed,temperature:card.temperature,humidity:card.humidity,deltaT:card.deltaT,weatherCondition:card.weatherCondition,noted:card.noted,saveType:uploaded?'uploaded':saveType,inputtedBy:user.username,...(!card.recordId&&firebaseAuth?.currentUser?.uid?{ownerUid:firebaseAuth.currentUser.uid}:{}),createdAt:card.createdAt||new Date().toISOString(),clientRevision:crypto.randomUUID(),photoBase64:card.removePhoto?'':card.photo?await photoData(card.photo):'',photoDriveUrl:card.removePhoto?'':card.photoDriveUrl||'',estUsageAdjuvant:estimatedAdjuvant,holdIntervals,workingDurationMinutes:timing.ready?timing.working:0,holdTotalMinutes:timing.ready?timing.total:0,effectiveWorkingMinutes:timing.ready?timing.effective:0,productivityHaPerHour}
         for(let i=0;i<4;i++){const item=materials[i];record[`pesticide${i+1}`]=item?.material||'';record[`dosage${i+1}`]=item?.dosage||'';record[`estUsagePesticide${i+1}`]=item?(n(item.dosage)*n(card.area)).toFixed(2):'';record[`actUsagePesticide${i+1}`]=card.actualMaterials[i]||''}
-        if(operational){
-          const previous=card.recordId?initialRecords.find(r=>r.id===card.recordId):undefined
-          if(card.recordId&&!previous)throw Error('Buka kembali Draft dari Data QC setelah sinkronisasi.')
-          operationalItems.push({record,previous,removeMain:card.removePhoto,removedHoldIds:card.holds.filter(h=>h.removePhoto).map(h=>h.id),replaceHoldIds:card.holds.filter(h=>h.file&&!h.removePhoto).map(h=>h.id)})
-          continue
-        }
-        const result=saveType==='draft'&&!uploaded?await saveDraftFirestoreFirst(token,record):await sendOrQueue(token,uploaded?'finalizeRecord':'syncRecord',record);if(result.queued)queued++;if(result.firestoreFirst)firestoreFirstCount++
-        const nextSaveType=result.queued?(uploaded?'upload_queued':saveType==='draft'?'draft_queued':record.saveType):record.saveType
-        records.push({...record,saveType:nextSaveType,firestoreSaveState:result.queued?'queued':'confirmed'});savedIds.set(card.id,{recordId,saveType:String(nextSaveType)})
+        const previous=card.recordId?initialRecords.find(r=>r.id===card.recordId):undefined
+        if(card.recordId&&!previous)throw Error('Buka kembali Draft dari Data QC setelah sinkronisasi.')
+        operationalItems.push({record,previous,removeMain:card.removePhoto,removedHoldIds:card.holds.filter(h=>h.removePhoto).map(h=>h.id),replaceHoldIds:card.holds.filter(h=>h.file&&!h.removePhoto).map(h=>h.id)})
       }
-      if(operational){
-        const queuedRecords=await queueFormSession(operationalItems)
-        onSaved(queuedRecords)
-        await clearDraft(draftKey)
-        if(!editing){const fresh=emptyCard();setCards([fresh]);setActiveCardId(fresh.id);setSessionId(`spraysession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`)}
-        setMessage(`${queuedRecords.length} unit tersimpan dalam antrean. Buka Data QC setelah konfirmasi untuk melanjutkan edit.`)
-        if(navigator.onLine)void flushQueue(token).catch(()=>{})
-        return
-      }
-      onSaved(records)
-      if(saveType==='draft'&&!editingUploaded){if(!editing){const nextCards=cards.map(c=>{const saved=savedIds.get(c.id);return saved?{...c,recordId:saved.recordId,saveType:saved.saveType}:c});setCards(nextCards);await saveDraft(draftKey,{sessionId,date,shift,mandor,assistant,cards:nextCards,activeCardId})}setMessage(queued?`${records.length} unit tersimpan aman; ${queued} menunggu sinkronisasi.`:firestoreFirstCount===records.length?`Draft ${records.length} unit Spraying tersimpan di Firestore; Data QC diperbarui realtime.`:`Draft ${records.length} unit tersimpan; form tetap dipertahankan.`);return}
-      await clearDraft(draftKey);setMessage(queued?`${records.length} unit tersimpan aman; ${queued} menunggu sinkronisasi.`:editingUploaded?'Koreksi session Spraying berhasil disimpan.':`${records.length} unit Spraying berhasil disimpan.`)
+      const queuedRecords=await queueFormSession(operationalItems)
+      onSaved(queuedRecords)
+      await clearDraft(draftKey)
       if(!editing){const fresh=emptyCard();setCards([fresh]);setActiveCardId(fresh.id);setSessionId(`spraysession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`)}
+      setMessage(`${queuedRecords.length} unit tersimpan dalam antrean. Buka Data QC setelah konfirmasi untuk melanjutkan edit.`)
+      if(navigator.onLine)void flushQueue().catch(()=>{})
     }catch(error){setMessage(error instanceof Error?error.message:'Gagal menyimpan sesi Spraying.')}finally{setBusy(false)}
   }
 
@@ -333,7 +303,7 @@ export default function SprayForm({token,user,master,initialRecords=[],onSaved,o
       <div className="unit-summary"><span>Luas Aktual<strong>{n(card.area).toLocaleString('id-ID')} Ha</strong></span><span>Actual Air<strong>{n(card.actualUsage).toLocaleString('id-ID')} L</strong></span><span>Working Efektif<strong>{timing.ready?durationLabel(timing.effective):'-'}</strong></span></div>
     </article>}
     <div className="panel session-summary"><div><span>Jumlah unit</span><strong>{total.units}</strong></div><div><span>Total luas aktual</span><strong>{total.area.toLocaleString('id-ID')} Ha</strong></div><div><span>Total actual air</span><strong>{total.water.toLocaleString('id-ID')} L</strong></div></div>
-    <div className="form-actions">{qcFormPhotoStagingEnabled&&!editing&&<Button htmlType="button" disabled={busy} onClick={()=>void testSelectedPhotos()}>Uji Foto Supabase (Testing)</Button>}{editing&&<Button htmlType="button" disabled={busy} onClick={onCancelEdit}>Batal Edit</Button>}{!editingUploaded&&<Button htmlType="button" disabled={busy} onClick={()=>void saveAll('draft')}>{editing?'Perbarui Draft Session':'Simpan Draft Semua Unit'}</Button>}<Button type="primary" htmlType="button" disabled={busy} onClick={()=>void saveAll('ready')}>{busy?'Menyimpan…':editingUploaded?'Simpan Koreksi Uploaded':editing?'Perbarui Session Siap Upload':'Simpan Semua Unit'}</Button></div>
+    <div className="form-actions">{editing&&<Button htmlType="button" disabled={busy} onClick={onCancelEdit}>Batal Edit</Button>}{!editingUploaded&&<Button htmlType="button" disabled={busy} onClick={()=>void saveAll('draft')}>{editing?'Perbarui Draft Session':'Simpan Draft Semua Unit'}</Button>}<Button type="primary" htmlType="button" disabled={busy} onClick={()=>void saveAll('ready')}>{busy?'Menyimpan…':editingUploaded?'Simpan Koreksi Uploaded':editing?'Perbarui Session Siap Upload':'Simpan Semua Unit'}</Button></div>
   </section>
 }
 function Stat({label,value}:{label:string;value:string}){return <Statistic className="qc-entry-stat" title={label} value={value} />}

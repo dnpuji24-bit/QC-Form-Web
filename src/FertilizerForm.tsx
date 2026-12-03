@@ -1,11 +1,10 @@
 import { Alert, Button, Card, Input, Statistic, Typography } from 'antd'
 import { operationalQueuedRecords, operationalSaveEnabled } from './qcOperationalAdapters'
 import { newOperationalQcId, isOperationalQcId, queueAvailableFertilizerUnits, type OperationalFormItem } from './qcOperationalFormBridge'
-import { qcFormPhotoStagingEnabled, testFormPhotos } from './qcFormPhotoStaging'
 import { useEffect, useMemo, useState } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
-import { flushQueue, saveDraftFirestoreFirst, sendOrQueue } from './offline'
+import { flushQueue } from './offline'
 import { clearDraft, loadDraft, saveDraft } from './draftStore'
 import QcSavedPhotoPicker from './QcSavedPhotoPicker'
 import type { HoldInterval, MasterData, MaterialMaster, PlanMaster, QcRecord, User } from './types'
@@ -17,7 +16,7 @@ import type {QcMultiPaddockWork,QcMultiMaterialSource} from './types'
 import { dailyPlansForQcSession, qcShiftOneCarryoverCandidates, loadQcDailyPlans, qcShiftValue, qcWorkOrderPlans, qcExplicitWorkOrderPlan, qcMergeEligiblePlans, type QcDailyPlan } from './qcDailyPlanSource'
 import { fertilizerChoices, fertilizerChoiceByName, fertilizerIngredientKey, suggestedFertilizerName, type FertilizerMasterProduct } from './qcFertilizerProducts'
 
-type Props={token:string;user:User;master:MasterData;initialRecords?:QcRecord[];onCancelEdit?:()=>void;onSaved:(records:QcRecord[],options?:{keepEditing:boolean})=>void}
+type Props={user:User;master:MasterData;initialRecords?:QcRecord[];onCancelEdit?:()=>void;onSaved:(records:QcRecord[],options?:{keepEditing:boolean})=>void}
 type Filling={id:string;pengisianKe:number;dosis:string;statusHose:string;jenisPupuk:string;jumlah:string;hasilKerja:string;pemerataanPupuk:string}
 type Downtime={id:string;issue:string;start:string;end:string;note:string;file?:File;photoDriveUrl?:string;removePhoto?:boolean}
 // Scan fields below are retained only for historical records and previously saved local drafts.
@@ -85,7 +84,7 @@ async function photoData(file?:File):Promise<string>{
   finally{bitmap?.close?.()}
 }
 
-export default function FertilizerForm({token,user,master,initialRecords=[],onCancelEdit,onSaved}:Props){
+export default function FertilizerForm({user,master,initialRecords=[],onCancelEdit,onSaved}:Props){
   const firstInitial=initialRecords[0],editing=initialRecords.length>0,editingUploaded=initialRecords.some(r=>r.saveType==='uploaded'),draftKey=`fertilizer:${user.firebaseUid||user.username}`
   const[sessionId,setSessionId]=useState(()=>text(firstInitial?.sessionId)||`fertsession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`)
   const[date,setDate]=useState(firstInitial?.date||today()),[shift,setShift]=useState(qcShiftValue(firstInitial?.shift)||'1'),[mandor,setMandor]=useState(text(firstInitial?.name)),[assistant,setAssistant]=useState(text(firstInitial?.nameOfAssistan))
@@ -256,21 +255,6 @@ export default function FertilizerForm({token,user,master,initialRecords=[],onCa
     return null
   }
   function showReadyProblem(problem:{message:string;cardId:string}){if(problem.cardId)setActiveCardId(problem.cardId);setMessage(problem.message);window.setTimeout(()=>document.querySelector('.active-unit-card')?.scrollIntoView({behavior:'smooth',block:'start'}),60)}
-  async function testSelectedPhotos(){
-    if(editing||busy)return
-    setBusy(true);setMessage('')
-    try{
-      const selected=cards.find(c=>c.id===activeCardId)
-      if(!selected)throw new Error('Pilih Unit Card terlebih dahulu.')
-      const inputs:Array<{kind:'main'|'hold'|'scan';dataUrl:string;holdId?:string}>=[]
-      if(selected.photo&&!selected.removePhoto)inputs.push({kind:'main',dataUrl:await photoData(selected.photo)})
-      for(const d of selected.downtime)if(d.file&&!d.removePhoto)inputs.push({kind:'hold',holdId:d.id,dataUrl:await photoData(d.file)})
-      if(selected.scanReportFile)inputs.push({kind:'scan',dataUrl:await photoData(selected.scanReportFile)})
-      const result=await testFormPhotos('fertilizer',inputs)
-      setMessage('UJI FOTO SAJA: '+result.count+' foto private terverifikasi. ID uji: '+result.recordId+'. QC operasional tidak disimpan.')
-    }catch(error){setMessage(error instanceof Error?error.message:'Uji foto gagal.')}
-    finally{setBusy(false)}
-  }
   async function saveAll(saveType:'draft'|'ready'){
     if(busy)return
     const activeCards=cards.filter(card=>!card.waitingForQc&&hasCardInput(card)),localDraft:FertDraft={sessionId,date,shift,mandor,assistant,cards,activeCardId}
@@ -284,9 +268,12 @@ export default function FertilizerForm({token,user,master,initialRecords=[],onCa
     try{
       if(saveType==='draft'&&!editing)await saveDraft(draftKey,localDraft)
       if(saveType==='draft'&&!serverCards.length){setMessage('Draft Fertilizer tersimpan di perangkat. Isi Tanggal, Mandor, dan Paddock agar Draft juga muncul di Data QC.');return}
-      const operational=operationalSaveEnabled&&serverCards.every(c=>!c.recordId||isOperationalQcId(c.recordId))
+      if(!operationalSaveEnabled){setMessage('Penyimpanan QC belum tersedia.');return}
+      if(serverCards.some(c=>c.recordId&&!isOperationalQcId(c.recordId))){
+        setMessage('QC lama hanya dapat dikoreksi melalui Data QC.');return
+      }
       const operationalId=(card:UnitCard)=>card.recordId||newOperationalQcId(sessionId,card.id)
-      const existingJobs=operational&&serverCards.length?await operationalQueuedRecords():[]
+      const existingJobs=serverCards.length?await operationalQueuedRecords():[]
       const existingIds=new Set(existingJobs.map(job=>job.record.id))
       const pendingIds=new Set(serverCards.map(operationalId).filter(id=>existingIds.has(id)))
       const candidates=serverCards.filter(card=>!pendingIds.has(operationalId(card)))
@@ -299,10 +286,7 @@ export default function FertilizerForm({token,user,master,initialRecords=[],onCa
         const invalid=candidates.find(c=>planProblem(c))
         if(invalid){showReadyProblem({message:(editing?'Draft belum diperbarui. ':'Draft lokal tersimpan. ')+planProblem(invalid),cardId:invalid.id});return}
       }
-      if(candidates.some(c=>c.multiPaddockMode)&&!operationalSaveEnabled){setMessage('Multi-Paddock memerlukan simpan QC atomik.');return}
-      if(candidates.some(c=>c.recordId&&isOperationalQcId(c.recordId))&&!operational){setMessage('Sesi QC baru tidak boleh dicampur dengan QC lama.');return}
       const operationalItems:OperationalFormItem[]=[]
-      const records:QcRecord[]=[],savedIds=new Map<string,{recordId:string;saveType:string}>();let queued=0,firestoreFirstCount=0
       for(const card of candidates){
         const cardDailyPlan=planForCard(card)
         if(!cardDailyPlan||planProblem(card))throw Error('Daily Plan tidak cocok; pilih ulang pekerjaan sebelum menyimpan.')
@@ -311,69 +295,50 @@ export default function FertilizerForm({token,user,master,initialRecords=[],onCa
         const multiProblem=card.multiPaddockMode&&saveType==='ready'?
           validateQcMultiPaddock(card.paddockWorks,multiSources,{ready:true,totalArea:multiArea}):''
         if(multiProblem)throw Error(multiProblem)
-        const downtimeText=card.downtime.filter(d=>d.issue||d.start||d.end||d.note).map(d=>`${d.issue||'Issue'} ${d.start||'-'}-${d.end||'-'}${d.note?`: ${d.note}`:''}`).join(' | '),catatan=[card.catatan.trim(),downtimeText?`[UNIT BERHENTI] ${downtimeText}`:''].filter(Boolean).join(' | '),pengisianList=card.fillings.map(f=>({pengisianKe:f.pengisianKe,sourceFillingId:f.id,dosis:num(f.dosis),statusHose:f.statusHose,jenisPupuk:f.jenisPupuk,jumlah:num(f.jumlah),hasilKerja:num(f.hasilKerja),dosisAktual:num(f.hasilKerja)>0?Math.round(num(f.jumlah)/num(f.hasilKerja)*100)/100:0,pemerataanPupuk:f.pemerataanPupuk})),actualDoses=pengisianList.map(f=>Number(f.dosisAktual)||0).filter(v=>v>0),averageActualDosage=actualDoses.length?Math.round(actualDoses.reduce((s,v)=>s+v,0)/actualDoses.length*100)/100:0,totalKgForDose=pengisianList.reduce((s,f)=>s+Number(f.jumlah||0),0),totalHaForDose=pengisianList.reduce((s,f)=>s+Number(f.hasilKerja||0),0),weightedActualDosage=totalHaForDose>0?Math.round(totalKgForDose/totalHaForDose*100)/100:0,timing=timingFor(card),productivityHaPerHour=timing.ready&&timing.effective>0?Math.round(((card.multiPaddockMode?multiArea:totalHaForDose)/(timing.effective/60))*100)/100:0,first=pengisianList[0],uploaded=card.saveType==='uploaded',holdIntervals:HoldInterval[]=await Promise.all(card.downtime.map(async d=>({holdId:d.id,start:d.start,end:d.end,reason:d.issue,windSpeed:'',note:d.note,photoBase64:d.removePhoto?'':d.file?await photoData(d.file):'',photoDriveUrl:d.removePhoto?'':d.photoDriveUrl||''}))),downtimeList=card.downtime.map(({file,removePhoto,...d})=>d),recordId=card.recordId||(operational?newOperationalQcId(sessionId,card.id):`fert_${sessionId}_${card.id}`)
+        const downtimeText=card.downtime.filter(d=>d.issue||d.start||d.end||d.note).map(d=>`${d.issue||'Issue'} ${d.start||'-'}-${d.end||'-'}${d.note?`: ${d.note}`:''}`).join(' | '),catatan=[card.catatan.trim(),downtimeText?`[UNIT BERHENTI] ${downtimeText}`:''].filter(Boolean).join(' | '),pengisianList=card.fillings.map(f=>({pengisianKe:f.pengisianKe,sourceFillingId:f.id,dosis:num(f.dosis),statusHose:f.statusHose,jenisPupuk:f.jenisPupuk,jumlah:num(f.jumlah),hasilKerja:num(f.hasilKerja),dosisAktual:num(f.hasilKerja)>0?Math.round(num(f.jumlah)/num(f.hasilKerja)*100)/100:0,pemerataanPupuk:f.pemerataanPupuk})),actualDoses=pengisianList.map(f=>Number(f.dosisAktual)||0).filter(v=>v>0),averageActualDosage=actualDoses.length?Math.round(actualDoses.reduce((s,v)=>s+v,0)/actualDoses.length*100)/100:0,totalKgForDose=pengisianList.reduce((s,f)=>s+Number(f.jumlah||0),0),totalHaForDose=pengisianList.reduce((s,f)=>s+Number(f.hasilKerja||0),0),weightedActualDosage=totalHaForDose>0?Math.round(totalKgForDose/totalHaForDose*100)/100:0,timing=timingFor(card),productivityHaPerHour=timing.ready&&timing.effective>0?Math.round(((card.multiPaddockMode?multiArea:totalHaForDose)/(timing.effective/60))*100)/100:0,first=pengisianList[0],uploaded=card.saveType==='uploaded',holdIntervals:HoldInterval[]=await Promise.all(card.downtime.map(async d=>({holdId:d.id,start:d.start,end:d.end,reason:d.issue,windSpeed:'',note:d.note,photoBase64:d.removePhoto?'':d.file?await photoData(d.file):'',photoDriveUrl:d.removePhoto?'':d.photoDriveUrl||''}))),downtimeList=card.downtime.map(({file,removePhoto,...d})=>d),recordId=operationalId(card)
         const record:QcRecord={id:recordId,sessionId,formType:'fertilizer',date,shift,name:mandor,nameOfAssistan:assistant,status:'Working',dailyPlanId:card.dailyPlanId,monthlyPlanLineId:card.monthlyPlanLineId,dailyPlanLinkStatus:card.dailyPlanId?'LINKED':'NOT_FOUND',plannedDailyAreaHa:cardDailyPlan?.areaHa||0,dailyPlanSourceType:cardDailyPlan?.sourceType||'',woNumber:cardDailyPlan?.woNumber||'',plannedShift:cardDailyPlan?.plannedShift||'',dailyShift:cardDailyPlan?.shift||'',dailyForeman:cardDailyPlan?.foreman||'',operationCode:cardDailyPlan?.operationCode||'',coaCode:cardDailyPlan?.coaCode||'',department:cardDailyPlan?.department||'',catalogActivityId:cardDailyPlan?.catalogActivityId||'',activityCode:cardDailyPlan?.activityCode||'',actualAreaHa:card.multiPaddockMode?multiArea:totalHaForDose,
           multiPaddockMode:card.multiPaddockMode,
           paddockWorks:card.multiPaddockMode?card.paddockWorks:[],
           paddockWorkById:card.multiPaddockMode?qcWorkMap(card.paddockWorks):{},
-          multiMaterialSources:multiSources,companyCode:cardDailyPlan?.companyCode||'',farm:cardDailyPlan?.farm||'',dailyPlanningOrder:cardDailyPlan?.planningOrder||0,actualPlanMaterials:(cardDailyPlan?.materials||[]).map(m=>({...m,totalMaterial:Number((m.dosePerHa*(card.multiPaddockMode?multiArea:totalHaForDose)).toFixed(4))})),startTime:card.startTime,endTime:card.endTime,workingDurationMinutes:timing.ready?timing.working:0,holdTotalMinutes:timing.ready?timing.total:0,effectiveWorkingMinutes:timing.ready?timing.effective:0,productivityHaPerHour,paddock:card.paddock,unit:card.unit,noUnit:card.noUnit,type:card.type||'Fertilizer',activity:card.activity,jenisPupuk:first?.jenisPupuk||'',dosis:first?.dosis||0,statusHose:first?.statusHose||'',pengisianList,downtimeList,holdIntervals,catatan,noted:catatan,photoBase64:card.removePhoto?'':await photoData(card.photo),photoDriveUrl:card.removePhoto?'':card.photoDriveUrl||'',scanReportPhotoBase64:card.scanReportFile?await photoData(card.scanReportFile):!operational?(card.legacyScanPhotoBase64||''):'',scanReportDriveUrl:card.scanReportDriveUrl||'',scanConfidence:card.scanConfidence||0,scanRawText:card.scanRawText||'',scanSourceFileName:card.scanSourceFileName||'',scanAppliedAt:card.scanAppliedAt||(card.scanReportFile&&card.scanConfidence?new Date().toISOString():''),averageActualDosage,weightedActualDosage,saveType:uploaded?'uploaded':saveType,inputtedBy:user.username,...(!card.recordId&&firebaseAuth?.currentUser?.uid?{ownerUid:firebaseAuth.currentUser.uid}:{}),createdAt:card.createdAt||new Date().toISOString(),clientRevision:crypto.randomUUID()}
-        if(operational){
-          const previous=card.recordId?initialRecords.find(r=>r.id===card.recordId):undefined
-          if(card.recordId&&!previous)throw Error('Buka kembali Draft dari Data QC setelah sinkronisasi.')
-          operationalItems.push({record,previous,removeMain:card.removePhoto,removedHoldIds:card.downtime.filter(h=>h.removePhoto).map(h=>h.id),replaceHoldIds:card.downtime.filter(h=>h.file&&!h.removePhoto).map(h=>h.id)})
-          continue
+          multiMaterialSources:multiSources,companyCode:cardDailyPlan?.companyCode||'',farm:cardDailyPlan?.farm||'',dailyPlanningOrder:cardDailyPlan?.planningOrder||0,actualPlanMaterials:(cardDailyPlan?.materials||[]).map(m=>({...m,totalMaterial:Number((m.dosePerHa*(card.multiPaddockMode?multiArea:totalHaForDose)).toFixed(4))})),startTime:card.startTime,endTime:card.endTime,workingDurationMinutes:timing.ready?timing.working:0,holdTotalMinutes:timing.ready?timing.total:0,effectiveWorkingMinutes:timing.ready?timing.effective:0,productivityHaPerHour,paddock:card.paddock,unit:card.unit,noUnit:card.noUnit,type:card.type||'Fertilizer',activity:card.activity,jenisPupuk:first?.jenisPupuk||'',dosis:first?.dosis||0,statusHose:first?.statusHose||'',pengisianList,downtimeList,holdIntervals,catatan,noted:catatan,photoBase64:card.removePhoto?'':await photoData(card.photo),photoDriveUrl:card.removePhoto?'':card.photoDriveUrl||'',scanReportPhotoBase64:card.scanReportFile?await photoData(card.scanReportFile):'',scanReportDriveUrl:card.scanReportDriveUrl||'',scanConfidence:card.scanConfidence||0,scanRawText:card.scanRawText||'',scanSourceFileName:card.scanSourceFileName||'',scanAppliedAt:card.scanAppliedAt||(card.scanReportFile&&card.scanConfidence?new Date().toISOString():''),averageActualDosage,weightedActualDosage,saveType:uploaded?'uploaded':saveType,inputtedBy:user.username,...(!card.recordId&&firebaseAuth?.currentUser?.uid?{ownerUid:firebaseAuth.currentUser.uid}:{}),createdAt:card.createdAt||new Date().toISOString(),clientRevision:crypto.randomUUID()}
+        const previous=card.recordId?initialRecords.find(r=>r.id===card.recordId):undefined
+        if(card.recordId&&!previous)throw Error('Buka kembali Draft dari Data QC setelah sinkronisasi.')
+        operationalItems.push({record,previous,removeMain:card.removePhoto,removedHoldIds:card.downtime.filter(h=>h.removePhoto).map(h=>h.id),replaceHoldIds:card.downtime.filter(h=>h.file&&!h.removePhoto).map(h=>h.id)})
+      }
+      const {records:queuedRecords,pendingRecordIds}=operationalItems.length
+        ?await queueAvailableFertilizerUnits(operationalItems)
+        :{records:[],pendingRecordIds:[]}
+      for(const id of pendingRecordIds)pendingIds.add(id)
+      const queuedIds=new Set(queuedRecords.map(record=>record.id))
+      const remaining=cards.flatMap(card=>{
+        const id=operationalId(card)
+        if(queuedIds.has(id))return []
+        return [pendingIds.has(id)?{...card,waitingForQc:true}:card]
+      })
+      const waiting=remaining.filter(card=>card.waitingForQc)
+      if(waiting.length){
+        const nextActive=remaining.find(card=>card.id===activeCardId)?.id||remaining[0].id
+        setCards(remaining);setActiveCardId(nextActive)
+        if(queuedRecords.length)onSaved(queuedRecords,{keepEditing:true})
+        const labels=unique(waiting.map(card=>card.noUnit)).join(', ')||`${waiting.length} unit`
+        const outcome=`${queuedRecords.length} unit baru masuk antrean. Isian ${labels} tetap di form karena ada simpanan sebelumnya yang sedang diproses. Buka laporan unit itu dari Data QC setelah terkonfirmasi untuk melanjutkan koreksi.`
+        if(editing){setMessage(outcome)}
+        else{
+          const retainedDraft={...localDraft,cards:remaining,activeCardId:nextActive}
+          await saveDraft<FertDraft>(draftKey,retainedDraft).then(
+            ()=>setMessage(outcome),
+            ()=>setMessage(outcome+' Draft lokal belum berhasil disimpan. Biarkan form terbuka untuk mempertahankan isian.'),
+          )
         }
-        const result=saveType==='draft'&&!uploaded?await saveDraftFirestoreFirst(token,record):await sendOrQueue(token,uploaded?'finalizeRecord':'syncRecord',record);if(result.queued)queued++;if(result.firestoreFirst)firestoreFirstCount++
-        const nextSaveType=result.queued?(uploaded?'upload_queued':saveType==='draft'?'draft_queued':record.saveType):record.saveType
-        records.push({...record,saveType:nextSaveType,firestoreSaveState:result.firestoreFirst?'confirmed':result.queued?'queued':'confirmed'});savedIds.set(card.id,{recordId,saveType:String(nextSaveType)})
-      }
-      if(operational){
-        const {records:queuedRecords,pendingRecordIds}=operationalItems.length
-          ?await queueAvailableFertilizerUnits(operationalItems)
-          :{records:[],pendingRecordIds:[]}
-        for(const id of pendingRecordIds)pendingIds.add(id)
-        const queuedIds=new Set(queuedRecords.map(record=>record.id))
-        const remaining=cards.flatMap(card=>{
-          const id=operationalId(card)
-          if(queuedIds.has(id))return []
-          return [pendingIds.has(id)?{...card,waitingForQc:true}:card]
-        })
-        const waiting=remaining.filter(card=>card.waitingForQc)
-        if(waiting.length){
-          const nextActive=remaining.find(card=>card.id===activeCardId)?.id||remaining[0].id
-          setCards(remaining);setActiveCardId(nextActive)
-          if(queuedRecords.length)onSaved(queuedRecords,{keepEditing:true})
-          const labels=unique(waiting.map(card=>card.noUnit)).join(', ')||`${waiting.length} unit`
-          const outcome=`${queuedRecords.length} unit baru masuk antrean. Isian ${labels} tetap di form karena ada simpanan sebelumnya yang sedang diproses. Buka laporan unit itu dari Data QC setelah terkonfirmasi untuk melanjutkan koreksi.`
-          if(editing){setMessage(outcome)}
-          else{
-            const retainedDraft={...localDraft,cards:remaining,activeCardId:nextActive}
-            await saveDraft<FertDraft>(draftKey,retainedDraft).then(
-              ()=>setMessage(outcome),
-              ()=>setMessage(outcome+' Draft lokal belum berhasil disimpan. Biarkan form terbuka untuk mempertahankan isian.'),
-            )
-          }
-        }else{
-          onSaved(queuedRecords)
-          if(!editing){
-            await clearDraft(draftKey)
-            const fresh=newCard();setCards([fresh]);setActiveCardId(fresh.id);setSessionId(`fertsession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`)
-          }
-          setMessage(`${queuedRecords.length} unit tersimpan dalam antrean. Buka Data QC setelah konfirmasi untuk melanjutkan edit.`)
+      }else{
+        onSaved(queuedRecords)
+        if(!editing){
+          await clearDraft(draftKey)
+          const fresh=newCard();setCards([fresh]);setActiveCardId(fresh.id);setSessionId(`fertsession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`)
         }
-        if(navigator.onLine)void flushQueue(token).catch(()=>{})
-        return
+        setMessage(`${queuedRecords.length} unit tersimpan dalam antrean. Buka Data QC setelah konfirmasi untuk melanjutkan edit.`)
       }
-      onSaved(records)
-      if(saveType==='draft'&&!editingUploaded){
-        await clearDraft(draftKey)
-        if(!editing){const fresh=newCard();setCards([fresh]);setActiveCardId(fresh.id);setSessionId(`fertsession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`);setDate(today());setShift('1');setMandor('');setAssistant('')}
-        setMessage(queued?`Draft ${records.length} unit tersimpan di perangkat; ${queued} menunggu konfirmasi Firestore. Form input sudah dibersihkan.`:firestoreFirstCount===records.length?`Draft ${records.length} unit tersimpan di Firestore; form input sudah dibersihkan. Sinkronisasi Spreadsheet berjalan di belakang.`:`Draft ${records.length} unit tersimpan; form input sudah dibersihkan.`)
-        return
-      }
-      await clearDraft(draftKey)
-      setMessage(queued?`${records.length} unit tersimpan di perangkat; ${queued} menunggu konfirmasi Firestore.`:editingUploaded?'Koreksi berhasil disimpan.':`${records.length} unit berhasil disimpan.`)
-      if(!editing){const fresh=newCard();setCards([fresh]);setActiveCardId(fresh.id);setSessionId(`fertsession_${Date.now()}_${Math.random().toString(36).slice(2,7)}`)}
+      if(navigator.onLine)void flushQueue().catch(()=>{})
     }catch(error){setMessage(error instanceof Error?error.message:'Gagal menyimpan sesi Fertilizer.')}finally{setBusy(false)}
   }
 
@@ -431,7 +396,7 @@ export default function FertilizerForm({token,user,master,initialRecords=[],onCa
       <div className="unit-summary"><span>Total Pupuk<strong>{cardKg.toLocaleString('id-ID')} Kg</strong></span><span>Total Hasil<strong>{cardHa.toLocaleString('id-ID')} Ha</strong></span><span>Rata-rata Dosis Aktual<strong>{cardAverageDose?cardAverageDose.toFixed(2):'0'} Kg/Ha</strong></span><span>Dosis Total/Ha<strong>{cardWeightedDose?cardWeightedDose.toFixed(2):'0'} Kg/Ha</strong></span></div>
     </article>}
     <div className="panel session-summary"><div><span>Jumlah unit</span><strong>{total.units}</strong></div><div><span>Total pupuk</span><strong>{total.totalKg.toLocaleString('id-ID')} Kg</strong></div><div><span>Total hasil</span><strong>{total.totalHa.toLocaleString('id-ID')} Ha</strong></div></div>
-    <div className="form-actions">{qcFormPhotoStagingEnabled&&!editing&&<Button htmlType="button" disabled={busy} onClick={()=>void testSelectedPhotos()}>Uji Foto Supabase (Testing)</Button>}{editing&&<Button htmlType="button" disabled={busy} onClick={onCancelEdit}>Batal Edit</Button>}{!editingUploaded&&<Button htmlType="button" disabled={busy} onClick={()=>void saveAll('draft')}>{editing?'Perbarui Draft Session':'Simpan Draft Semua Unit'}</Button>}<Button type="primary" htmlType="button" disabled={busy} onClick={()=>void saveAll('ready')}>{busy?'Menyimpan…':editingUploaded?'Simpan Koreksi Uploaded':editing?'Perbarui Session Siap Upload':'Simpan Semua Unit'}</Button></div>
+    <div className="form-actions">{editing&&<Button htmlType="button" disabled={busy} onClick={onCancelEdit}>Batal Edit</Button>}{!editingUploaded&&<Button htmlType="button" disabled={busy} onClick={()=>void saveAll('draft')}>{editing?'Perbarui Draft Session':'Simpan Draft Semua Unit'}</Button>}<Button type="primary" htmlType="button" disabled={busy} onClick={()=>void saveAll('ready')}>{busy?'Menyimpan…':editingUploaded?'Simpan Koreksi Uploaded':editing?'Perbarui Session Siap Upload':'Simpan Semua Unit'}</Button></div>
   </section>
 }
 function TimingStat({label,value}:{label:string;value:string}){return <Statistic className="qc-entry-stat" title={label} value={value} />}

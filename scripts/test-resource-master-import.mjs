@@ -52,10 +52,10 @@ test('existing imported unit is available without mandatory inspection',()=>{
  assert.equal(conditionAt([{id:'e1',unitId:unit.id,type:'READY_APPROVED',effectiveMinute:90,date:'2026-11-22',shift:'1',note:'approved',actorUid:'asisten'}],unit.id,100,'PENDING_INSPECTION'),'READY')
 })
 test('separate menu, role permissions and Firestore-only import',()=>{
- const portal=read('src/PortalRouter.tsx'),permissions=read('src/accessControl.ts'),rules=read('firestore.rules')
+ const portal=read('src/NativeSidebarPortal.tsx'),permissions=read('src/accessControl.ts'),rules=read('firestore.rules')
  const importer=read('src/MasterResourceImportPanel.tsx')
  assert.match(portal,/MasterEmployeeWorkspace/)
- assert.match(portal,/master-employees/)
+ assert.match(portal,/id:'employees'/)
  assert.match(portal,/UnitDispatchWorkspace/)
  assert.match(permissions,/data_master_employees/)
  assert.match(rules,/match \/master_employees\//)

@@ -24,11 +24,11 @@ check('malformed keys, empty error and newline injection fail closed',()=>{
 })
 check('UI retry no longer claims success when sync fails',()=>{
   const src=readFileSync(new URL('../src/offline.ts',import.meta.url),'utf8')
-  assert.match(src,/const pending=\(await operationalQueuedRecords\(\)\)\.find\(job=>job\.record\.id===recordId\)/)
+  assert.match(src,/const pending=\(await currentOperationalJobs\(\)\)\.find\(job=>job\.record\.id===recordId\)/)
   assert.match(src,/operationalFailureForRecord\(result\.failures,recordId\)/)
   assert.match(src,/if\(failure\)\{/)
   assert.match(src,/throw Error\('Sinkronisasi QC belum berhasil: '\+failure\)/)
-  assert.match(src,/const remains=\(await operationalQueuedRecords\(\)\)\.some/)
+  assert.match(src,/const remains=\(await currentOperationalJobs\(\)\)\.some/)
   assert.match(src,/firestoreSaveError:String\(job\.lastError\)/)
   const q=readFileSync(new URL('../src/qcOperationalQueue.mjs',import.meta.url),'utf8')
   assert.match(q,/store\.put\(\{\.\.\.item,lastError:message,lastAttemptAt:now,attempts,nextAttemptAt:now\+operationalRetryDelay/)

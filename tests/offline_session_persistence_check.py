@@ -1,27 +1,17 @@
 from pathlib import Path
 
-app=Path('src/App.tsx').read_text()
-fb=Path('src/firebase.ts').read_text()
-bridge=Path('src/firebaseAuthBridge.ts').read_text()
+root=Path(__file__).resolve().parents[1]
+session=(root/'src'/'NativePortalSession.tsx').read_text(encoding='utf-8')
+firebase=(root/'src'/'firebase.ts').read_text(encoding='utf-8')
 
-assert "localStorage.setItem(TOKEN_KEY,token)" in app
-assert "localStorage.setItem(USER_KEY,JSON.stringify(user))" in app
-assert "if(!navigator.onLine){" in app
-assert "Sesi lokal dipertahankan" in app
-assert "if(authSessionFailure(error)){" in app
-assert "setSessionNeedsVerification(true)" in app
-assert "if(authSessionFailure(error)){clearSession()" not in app
-assert "onClick={()=>setReloginOpen(open=>!open)}>Perbarui sesi tanpa keluar" in app
-assert "async function renewScriptSession(" in app
-assert "qcApi.login(user.username,password)" in app
-assert "onClick={()=>void logout()} aria-label=" in app
-assert "setReloginOpen(false)" in app
-assert "catch{clearSession()}" not in app
-assert "browserLocalPersistence" in fb
-assert "persistentLocalCache" in fb
-assert "persistentMultipleTabManager" in fb
-assert "await firebaseAuthPersistenceReady" in bridge
-print('Offline persistent session check: OK')
-assert "if(firebaseAuth.currentUser&&existingEmail!==targetEmail)await signOut(firebaseAuth)" not in bridge
-assert "try{if(firebaseAuth.currentUser)await signOut(firebaseAuth)}" not in bridge
-assert "if(!bridgeOk&&currentEmail&&currentEmail!==" in app
+assert 'browserLocalPersistence' in firebase
+assert 'persistentLocalCache' in firebase
+assert 'persistentMultipleTabManager' in firebase
+assert 'await firebaseAuthPersistenceReady' in session
+assert 'await readApprovedFirebaseSession()' in session
+assert 'createOfflineLease(next,auth.currentUser!' in session
+assert 'setRetainedOffline(true)' in session
+assert '<OfflinePortal key={offlineLease.user.firebaseUid}' in session
+assert "window.addEventListener('online',reconnect)" in session
+assert 'await signInWithEmailAndPassword(firebaseAuth,email,secret)' in session
+print('Firebase session persistence and verified offline access check: OK')

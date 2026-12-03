@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react'
 import { flushQueue, queueCount } from './offline'
 
-const TOKEN_KEY='qc_token'
-function storedToken(){return localStorage.getItem(TOKEN_KEY)||sessionStorage.getItem(TOKEN_KEY)||''}
-
 export default function NetworkStatus(){
   const[online,setOnline]=useState(()=>navigator.onLine)
   const[queued,setQueued]=useState(0)
@@ -16,11 +13,10 @@ export default function NetworkStatus(){
     const goOffline=()=>{setOnline(false);void refreshQueue()}
     const goOnline=async()=>{
       setOnline(true)
-      const token=storedToken()
-      if(!token||syncInFlight){await refreshQueue();return}
+      if(syncInFlight){await refreshQueue();return}
       syncInFlight=true
       if(mounted)setSyncing(true)
-      try{const result=await flushQueue(token);if(!mounted)return;setQueued(result.left);if(result.sent>0)window.dispatchEvent(new CustomEvent('qc:queue-flushed',{detail:result}))}
+      try{const result=await flushQueue();if(!mounted)return;setQueued(result.left);if(result.sent>0)window.dispatchEvent(new CustomEvent('qc:queue-flushed',{detail:result}))}
       catch{await refreshQueue()}
       finally{syncInFlight=false;if(mounted)setSyncing(false)}
     }

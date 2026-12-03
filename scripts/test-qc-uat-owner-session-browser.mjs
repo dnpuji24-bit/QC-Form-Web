@@ -6,7 +6,7 @@ import {marker} from '../src/qcUatRolePermissions.mjs'
 import {projectId,host,authPort,httpPort,origin,paths,guard,createOwnerHttp,createOwnerService} from '../server/qc-photo-access/uat-owner-permission-http.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 const entryPath='uat-owner-session-lab/main.jsx'
-for(const p of ['src/main.tsx','src/App.tsx','src/NativeUsersAccess.tsx','src/userAccess.ts'])assert.doesNotMatch(read(p),/uat-owner-session-lab|qcUatSessionPermissions/)
+for(const p of ['src/main.tsx','src/App.tsx','src/NativeUsersAccess.tsx','src/qcFirebaseSession.ts'])assert.doesNotMatch(read(p),/uat-owner-session-lab|qcUatSessionPermissions/)
 assert.match(read(entryPath),/connectAuthEmulator\(auth,'http:\/\/127\.0\.0\.1:10299'/)
 assert.match(read(entryPath),/inMemoryPersistence/)
 assert.match(read(entryPath),/onAuthStateChanged/)

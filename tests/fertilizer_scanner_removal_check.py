@@ -19,15 +19,13 @@ assert 'tesseract.js' not in pkg['dependencies']
 form=read('src/FertilizerForm.tsx')
 for token in ['scannerOpen','applyScan','Scan Laporan']:
     assert token not in form, token
-for token in ['scanReportFile','scanReportDriveUrl','scanReportPhotoBase64','scanConfidence','scanRawText','scanSourceFileName','scanAppliedAt','legacyScanPhotoBase64','queueFormSession(operationalItems)','qcShiftOneCarryoverCandidates']:
+for token in ['scanReportFile','scanReportDriveUrl','scanReportPhotoBase64','scanConfidence','scanRawText','scanSourceFileName','scanAppliedAt','legacyScanPhotoBase64','queueAvailableFertilizerUnits(operationalItems)','qcShiftOneCarryoverCandidates']:
     assert token in form, token
 assert 'scanAppliedAt:text(record.scanAppliedAt)' in form
 assert 'scanReportFile:undefined,scanReportDriveUrl:undefined' in form
 assert 'scanReportPhotoBase64:card.scanReportFile?' in form
 assert 'scanReportDriveUrl' in read('src/types.ts')
-assert 'scanReportDriveUrl' in read('src/api.ts')
 assert 'privatePhotos.photos.scan' in read('src/App.tsx')
-assert 'FERT_SCAN_REPORT' in read('Code.gs')
 assert "add('scan',record.scanReportPhotoBase64,removeScan)" in read('src/qcFormSaveIntent.mjs')
 assert not (root/'scripts/test-qc-uat-fertilizer-scanner.mjs').exists()
 assert 'VITE_GEMINI_SCAN_MODEL' not in read('.env.example')

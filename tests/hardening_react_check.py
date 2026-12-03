@@ -15,9 +15,9 @@ compact_network = ''.join(network.split())
 compact_app = ''.join(app.split())
 compact_local_db = ''.join(local_db.split())
 
-for token in ["exporttypeQueueAction='syncRecord'|'finalizeRecord'", "if(!navigator.onLine)", "exportasyncfunctionflushQueue(token:string)", "functionisAuthError", "AUTH_REQUIRED", "openLocalDb()", "ownerUsername?:string", "belongsToCurrentUser"]:
+for token in ['exportasyncfunctionflushQueue()', 'canSyncVerifiedNativeUid', 'getDocFromServer', 'openLocalDb()', 'ownerUsername?:string', 'strictLegacyOwner']:
     assert token in compact_offline, f'Missing offline hardening token: {token}'
-for token in ['online','offline','queueCount()','flushQueue(token)','qc:queue-flushed']:
+for token in ['online','offline','queueCount()','flushQueue()','qc:queue-flushed']:
     assert token in compact_network, f'Missing network recovery token: {token}'
 for token in ['saveDraft', 'loadDraft', 'clearDraft', 'pendingWrites', 'IMAGE_STORE', 'canDecodeImage']:
     assert token in drafts, f'Missing resumable form draft token: {token}'

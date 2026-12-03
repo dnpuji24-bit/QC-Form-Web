@@ -1,5 +1,5 @@
 // Stage 21 — delta QC save from the REAL src/main.tsx -> NativePortalSession
-// -> PortalRouter -> App entrypoint. Only demo Auth/Firestore emulators.
+// -> NativeSidebarPortal -> App entrypoint. Only demo Auth/Firestore emulators.
 // All uploads use local Cache Storage; no live Supabase, Hosting or production QC writes.
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
@@ -18,14 +18,14 @@ assert.equal(emulatorConfig.firestore?.rules,'firestore.rules','FIRESTORE_RULES_
 assert.deepEqual(emulatorConfig.emulators?.firestore,{host:'127.0.0.1',port:8085})
 assert.deepEqual(emulatorConfig.emulators?.auth,{host:'127.0.0.1',port:9099})
 assert.ok(read('vite.config.ts').includes("base: '/react/'"),'VITE_BASE_MISMATCH')
-assert.match(read('src/main.tsx'),/nativePortalEnabled \? <NativePortalSession>/)
+assert.match(read('src/main.tsx'),/<NativePortalSession>/)
 assert.match(read('src/firebase.ts'),/connectAuthEmulator\(firebaseAuth, 'http:\/\/127\.0\.0\.1:9099'\)/)
 assert.match(read('src/firebase.ts'),/connectFirestoreEmulator\(firestoreDb, '127\.0\.0\.1', 8085\)/)
 assert.match(read('src/qcLocalUat.ts'),/QC_LOCAL_UAT_REQUIRES_LOOPBACK_NATIVE_DEV/)
 assert.match(read('src/NativePortalSession.tsx'),/readApprovedFirebaseSession\(\)/)
-assert.match(read('src/qcFirebaseSession.ts'),/getDocFromServer\(doc\(db,'users',current\.uid\)\)/)
-assert.match(read('src/qcFirebaseSession.ts'),/getDocFromServer\(doc\(db,'role_access',role\)\)/)
-assert.match(read('src/api.ts'),/assertLegacyApiAllowed\(nativePortalEnabled,token\)/)
+assert.match(read('src/qcFirebaseSession.ts'),/readVerifiedProfileDocument\('users',current\.uid\)/)
+assert.match(read('src/qcFirebaseSession.ts'),/readVerifiedProfileDocument\('role_access',role\)/)
+assert.doesNotMatch(read('src/api.ts'),/getApiUrl|setApiUrl|DEFAULT_API|fetch\(/)
 assert.match(read('src/App.tsx'),/record\.photoBase64\|\|record\.photoDriveUrl/)
 assert.doesNotMatch(read('src/main.tsx'),/uat-unified-portal-lab|uat-owner-session-lab/)
 console.log('PASS: native production entrypoint, local demo guards and legacy URL exclusion (offline)')
@@ -108,7 +108,7 @@ if(mode==='--browser'){
   await page.addInitScript(()=>{
    // Simulate an already configured Apps Script URL without using it.
    localStorage.setItem('qc_v48_config',JSON.stringify({apiUrl:
-    'https://script.google.com/macros/s/legacy-test-only/exec'}))
+    'https://legacy-endpoint.invalid/exec'}))
    localStorage.setItem('qc_token','stale-legacy-token')
    localStorage.setItem('qc_user',JSON.stringify({username:'previous-user',role:'owner'}))
   })

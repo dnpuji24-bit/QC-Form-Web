@@ -3,7 +3,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 css=(root/'src'/'antd-portal.css').read_text(encoding='utf-8')
 workspace=(root/'src'/'PlanWorkspace.tsx').read_text(encoding='utf-8')
-portal=(root/'src'/'PortalRouter.tsx').read_text(encoding='utf-8')
+portal=(root/'src'/'NativeSidebarPortal.tsx').read_text(encoding='utf-8')
 
 for token in [
     "Monthly Plan",

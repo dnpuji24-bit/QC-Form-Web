@@ -1,4 +1,4 @@
-name: React migration checks
+name: QC React checks
 
 on:
   pull_request:
@@ -10,7 +10,6 @@ permissions:
   contents: read
 
 # Feature-branch commits are verified once through the PR, avoiding duplicate push + pull_request runs.
-# Runtime smoke stays on main pushes because it writes to the production Apps Script/Spreadsheet.
 concurrency:
   group: react-ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: false
@@ -19,6 +18,15 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      VITE_QC_NATIVE_PORTAL: 'true'
+      VITE_FIRESTORE_ENABLED: 'true'
+      VITE_QC_FIRESTORE_ONLY: 'true'
+      VITE_QC_MASTER_FIRESTORE: 'true'
+      VITE_QC_OPERATIONAL_SAVE: 'true'
+      VITE_QC_NATIVE_REGISTRATION: 'true'
+      VITE_QC_PHOTO_SIGN_PREVIEW: 'true'
+      VITE_QC_HOSTED_UAT: 'false'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,43 +66,6 @@ jobs:
       - name: Vite production build
         env:
           VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: ${{ vars.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY }}
-        run: npm run build
-
-      - name: Apps Script runtime smoke
-        if: github.event_name == 'push'
-        env:
-          SMOKE_OWNER_USERNAME: ${{ secrets.SMOKE_OWNER_USERNAME }}
-          SMOKE_OWNER_PASSWORD: ${{ secrets.SMOKE_OWNER_PASSWORD }}
-        run: node tests/runtime_smoke.mjs
-
-      - name: Photo runtime smoke
-        if: github.event_name == 'push'
-        continue-on-error: true
-        env:
-          SMOKE_OWNER_USERNAME: ${{ secrets.SMOKE_OWNER_USERNAME }}
-          SMOKE_OWNER_PASSWORD: ${{ secrets.SMOKE_OWNER_PASSWORD }}
-        run: node tests/photo_role_smoke.mjs
-
-      - name: Install browser smoke dependency
-        if: github.event_name == 'push'
-        run: npm install --no-save --no-audit --no-fund playwright-core
-
-      - name: Patch browser smoke for Vite base and SW timeout
-        if: github.event_name == 'push'
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          p = Path('tests/browser_offline_smoke.mjs')
-          s = p.read_text()
-          s = s.replace('http://127.0.0.1:5173/offline-harness.html', 'http://127.0.0.1:5173/react/offline-harness.html')
-          s = s.replace("await navigator.serviceWorker.ready", "await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => setTimeout(() => reject(new Error('service worker ready timeout')), 8000))])")
-          p.write_text(s)
-          PY
-
-      - name: Browser offline and PWA smoke
-        if: github.event_name == 'push'
-        timeout-minutes: 3
-        env:
-          SMOKE_OWNER_USERNAME: ${{ secrets.SMOKE_OWNER_USERNAME }}
-          SMOKE_OWNER_PASSWORD: ${{ secrets.SMOKE_OWNER_PASSWORD }}
-        run: node tests/browser_offline_smoke.mjs
+          npm run build
+          node scripts/test-qc-offline-shell-build.mjs

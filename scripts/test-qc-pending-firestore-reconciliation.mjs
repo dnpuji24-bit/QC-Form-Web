@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {sameQcRevision,serverConfirmsPendingQc,reconcileServerSnapshot,preserveConfirmedRecord} from '../src/qcPendingReconciliation.ts'
-import {assertLegacyQcWriteAllowed} from '../src/qcCutoverPolicy.mjs'
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 const base={
   id:'qc-v2-fertilizer-test',formType:'fertilizer',date:'2026-11-20',
@@ -43,7 +42,6 @@ test('a persisted confirmation is not overwritten by stale IndexedDB queue rehyd
  assert.equal(preserveConfirmedRecord(confirmed,edited),edited)
 })
 test('historical QC remains blocked from automatic writes during Firestore cutover',()=>{
- assert.throws(()=>assertLegacyQcWriteAllowed('qc_legacy_20',true),/QC_LEGACY_WRITE_BLOCKED/)
  const source=read('src/offline.ts')
  assert.match(source,/export async function verifyQueuedQcOnServer\(record:QcRecord\)/)
  const verifier=source.slice(source.indexOf('export async function verifyQueuedQcOnServer'),source.indexOf('export async function retryQueuedRecord'))

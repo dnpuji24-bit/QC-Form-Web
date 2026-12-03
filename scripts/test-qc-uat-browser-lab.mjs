@@ -1,4 +1,4 @@
-// Browser lab only. Never invoke tests/browser_offline_smoke.mjs here (legacy transport).
+// Browser lab for isolated QC flows.
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {spawn} from 'node:child_process'
@@ -21,7 +21,7 @@ async function offline(){
  assert.match(dev.server.headers['Content-Security-Policy'],/connect-src 'self' http:\/\/127\.0\.0\.1:8185 http:\/\/127\.0\.0\.1:9199;/)
  for(const path of ['uat-domain-lab/main.jsx','uat-domain-lab/client.mjs']){
   const s=source(path)
-  assert.doesNotMatch(s,/from ['"].*(?:\/api|\/firebase\.ts|\/App|\/offline|\/PortalRouter|\/main\.tsx)|https:\/\/|mockUserToken/)
+  assert.doesNotMatch(s,/from ['"].*(?:\/api|\/firebase\.ts|\/App|\/offline|\/NativeSidebarPortal|\/main\.tsx)|https:\/\/|mockUserToken/)
  }
  assert.match(source('uat-domain-lab/client.mjs'),/connectAuthEmulator\(auth,'http:\/\/127\.0\.0\.1:9199'/)
  assert.match(source('uat-domain-lab/client.mjs'),/connectFirestoreEmulator\(db,'127\.0\.0\.1',8185\)/)

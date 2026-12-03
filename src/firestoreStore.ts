@@ -1,57 +1,7 @@
-import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore'
-import { firebaseAuth, firebaseConfigured, firestoreDb, firestoreFeatureEnabled } from './firebase'
-import { hydrateReportPhotoPreviews, makeReportPhotoPreview } from './reportPhoto'
-import type { QcRecord, User } from './types'
+import {serverTimestamp} from 'firebase/firestore'
+import {firebaseAuth} from './firebase'
+import type {QcRecord, User} from './types'
 import {validateQcMultiPaddock,qcActualWorkId,qcMultiMaterialRows} from './qcMultiPaddock.mjs'
-
-export type FirestoreMode = 'disabled'|'configured'|'active'
-
-export function getFirestoreMode(): FirestoreMode {
-  if (!firebaseConfigured) return 'disabled'
-  return firebaseAuth?.currentUser || firestoreFeatureEnabled ? 'active' : 'configured'
-}
-
-function requireDb(){
-  if(!firestoreDb) throw new Error('Firebase belum dikonfigurasi.')
-  return firestoreDb
-}
-
-async function attachReportPhotoPreviews(record:QcRecord):Promise<void>{
-  const fullMain=String(record.photoBase64||'')
-  const mainDrive=String(record.photoDriveUrl||'')
-  if(fullMain.startsWith('data:image/')){
-    const preview=await makeReportPhotoPreview(fullMain)
-    if(preview)record.photoPreviewBase64=preview
-  }else if(!mainDrive){
-    record.photoPreviewBase64=''
-  }
-
-  if(Array.isArray(record.holdIntervals)){
-    await Promise.all(record.holdIntervals.map(async hold=>{
-      const full=String(hold.photoBase64||'')
-      const drive=String(hold.photoDriveUrl||'')
-      if(full.startsWith('data:image/')){
-        const preview=await makeReportPhotoPreview(full)
-        if(preview)hold.photoPreviewBase64=preview
-      }else if(!drive){
-        hold.photoPreviewBase64=''
-      }
-    }))
-  }
-}
-
-async function stripLargePayload(record:QcRecord):Promise<QcRecord>{
-  // Mutate the transport record intentionally: Apps Script mirrors the same record
-  // back to Firestore after saving to Spreadsheet/Drive. Keeping the lightweight
-  // preview fields on that record prevents the server mirror from replacing them.
-  await attachReportPhotoPreviews(record)
-  const clean = JSON.parse(JSON.stringify(record)) as QcRecord
-  clean.photoBase64=''
-  if(Array.isArray(clean.holdIntervals)){
-    clean.holdIntervals=clean.holdIntervals.map(hold=>({...hold,photoBase64:''}))
-  }
-  return clean
-}
 
 function qcActualArea(record:QcRecord){const value=Number(record.actualAreaHa??record.area??record.resultArea??0);return Number.isFinite(value)?value:0}
 function qcActualEligible(record:QcRecord){
@@ -146,47 +96,4 @@ export function buildQcMultiActualPayloads(record:QcRecord,user?:User){
       notes:'AUTO QC · MULTI-PADDOCK · '+(index+1)+'/'+works.length+
         (record.noted?' · '+record.noted:'')}
   })
-}
-
-export async function mirrorQcActualToFirestore(record:QcRecord,user?:User):Promise<boolean>{
-  if(!firestoreDb||!firebaseAuth?.currentUser)return false
-  const payload=buildQcActualPayload(record,user)
-  if(!payload)return false
-  await setDoc(doc(requireDb(),'daily_reports',payload.actualReportId),payload,{merge:true})
-  return true
-}
-
-export async function mirrorRecordToFirestore(record:QcRecord,user?:User):Promise<boolean>{
-  // Multi-Paddock writes must be an atomic QC + all Actuals transaction.
-  if(record.multiPaddockMode)throw Error('QC_MULTI_ATOMIC_REQUIRED')
-  if(!firestoreDb||!firebaseAuth?.currentUser) return false
-  const db=requireDb(),payload=await stripLargePayload(record)
-  await setDoc(doc(db,'qc_records',record.id),{
-    ...payload,
-    updatedBy:user?.username||String(record.inputtedBy||firebaseAuth.currentUser.email||'firebase-user'),
-    updatedAt:serverTimestamp(),
-  },{merge:true})
-  try{await mirrorQcActualToFirestore(record,user)}catch(error){console.info('QC tersimpan, tetapi bridge ke Actual akan dicoba lagi pada sinkronisasi berikutnya.',error)}
-  return true
-}
-
-export async function removeQcActualFromFirestore(recordId:string):Promise<boolean>{
-  if(!firestoreDb||!firebaseAuth?.currentUser)return false
-  await deleteDoc(doc(requireDb(),'daily_reports',qcActualReportId(recordId)))
-  return true
-}
-
-export async function removeRecordFromFirestore(recordId:string):Promise<boolean>{
-  if(!firestoreDb||!firebaseAuth?.currentUser) return false
-  await removeQcActualFromFirestore(recordId).catch(()=>false)
-  await deleteDoc(doc(requireDb(),'qc_records',recordId))
-  return true
-}
-
-export function subscribeQcRecords(onRecords:(records:QcRecord[])=>void,onError?:(error:Error)=>void){
-  if(!firestoreDb||!firebaseAuth?.currentUser) return ()=>{}
-  const q=query(collection(firestoreDb,'qc_records'),orderBy('updatedAt','desc'),limit(1000))
-  return onSnapshot(q,snapshot=>{
-    onRecords(snapshot.docs.map(item=>hydrateReportPhotoPreviews({id:item.id,...item.data()} as QcRecord)))
-  },error=>onError?.(error))
 }

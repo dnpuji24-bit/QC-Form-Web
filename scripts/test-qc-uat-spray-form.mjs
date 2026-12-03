@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL('../',import.meta.url)),host='127.0.0.1',port=4
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 const allowed=['SprayForm.tsx','PhotoPicker.tsx','qcDailyPlanSource.ts','masterOperationalResources.ts','draftStore.ts','localDb.ts','qcOperationalFormBridge.ts','qcFormSaveIntent.mjs','qcOperationalQueue.mjs','qcOperationalSaveTransport.mjs','qcOperationalPhotoManifest.mjs']
 const redirects={
- 'SprayForm.tsx':['./firebase','./offline','./qcOperationalAdapters','./qcFormPhotoStaging'],
+ 'SprayForm.tsx':['./firebase','./offline','./qcOperationalAdapters'],
  'qcOperationalFormBridge.ts':['./qcOperationalAdapters'],
  'qcDailyPlanSource.ts':['./firebase','firebase/firestore'],
  'masterOperationalResources.ts':['./firebase','firebase/firestore']
@@ -33,7 +33,7 @@ if(process.argv[2]==='--browser'){
   if(importer?.startsWith(root+'src/')){
    const file=importer.slice((root+'src/').length)
    if(redirects[file]?.includes(id)){seen.add(file+':'+id);return stub}
-   if(id==='firebase'||id.startsWith('firebase/')||['./firebase','./offline','./qcOperationalAdapters','./qcFormPhotoStaging'].includes(id))throw Error('UNEXPECTED_LIVE_IMPORT '+file+':'+id)
+   if(id==='firebase'||id.startsWith('firebase/')||['./firebase','./offline','./qcOperationalAdapters'].includes(id))throw Error('UNEXPECTED_LIVE_IMPORT '+file+':'+id)
   }
  },generateBundle(_options,bundle){
   const ids=Object.values(bundle).filter(o=>o.type==='chunk').flatMap(o=>Object.keys(o.modules))

@@ -6,7 +6,6 @@ import {isProfileQuotaError,safeFirebaseLoginMessage,safeFirebaseProfileMessage}
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {checkNativePortalConfig} from './qcNativePortalConfig'
 import {qcLocalUat} from './qcLocalUat'
-import {NATIVE_SESSION_MARKER} from './qcNativePortalPolicy.mjs'
 import {nativeRegistrationRoles,submitNativeRegistration,type NativeRegistrationRole} from './qcNativeRegistration'
 import type {User} from './types'
 import OfflinePortal from './OfflinePortal'
@@ -22,10 +21,10 @@ function clearCompatibilitySession(){
  }
  return available
 }
-function publishCompatibilitySession(user:User){
- // This marker is not a credential. API boundary rejects it unconditionally.
+function storeVerifiedQueueUser(user:User){
+ // Only the account label is needed to match entries in the old local queue.
  try{
-  for(const store of [sessionStorage,localStorage]){store.setItem('qc_user',JSON.stringify(user));store.setItem('qc_token',NATIVE_SESSION_MARKER)}
+  for(const store of [sessionStorage,localStorage]){store.setItem('qc_user',JSON.stringify(user))}
  }catch{throw Error('AUTH_BROWSER_STORAGE')}
 }
 async function waitForLoginNetwork(){
@@ -42,7 +41,7 @@ async function waitForLoginNetwork(){
   window.addEventListener('online',finish)
  })
 }
-export default function NativePortalSession({children}:{children:ReactNode}){
+export default function NativePortalSession({children}:{children:(user:User)=>ReactNode}){
  const [user,setUser]=useState<User|null>(null),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[register,setRegister]=useState(false)
  const [retryUid,setRetryUid]=useState('')
  const [offlineLease,setOfflineLease]=useState<OfflineLease|null>(null)
@@ -96,7 +95,7 @@ export default function NativePortalSession({children}:{children:ReactNode}){
    try{
     const next=await readApprovedFirebaseSession()
     if(stopped||attempt!==generation||auth.currentUser?.uid!==uid)return
-    publishCompatibilitySession(next);setVerifiedOnlineUid(uid);verifiedUid=uid;lastVerifiedAt=Date.now();cooldownUid='';degraded=false
+    storeVerifiedQueueUser(next);setVerifiedOnlineUid(uid);verifiedUid=uid;lastVerifiedAt=Date.now();cooldownUid='';degraded=false
     const lease=createOfflineLease(next,auth.currentUser!,projectId,lastVerifiedAt)
     try{if(lease)localStorage.setItem(OFFLINE_PROFILE_KEY,JSON.stringify(lease));else forgetOfflineProfile()}catch{}
     setOfflineLease(null);setRetainedOffline(false);setRetryUid('');setMessage('');setUser(next);setReady(true)
@@ -176,7 +175,7 @@ export default function NativePortalSession({children}:{children:ReactNode}){
  if(storageBlocked)return <main className="auth-page"><section className="auth-card"><h1>QC Form Web</h1><p role="alert">Browser memblokir penyimpanan situs. Izinkan penyimpanan atau buka portal di browser utama perangkat.</p><button type="button" onClick={()=>window.location.reload()}>Coba lagi</button></section></main>
  if(!ready)return <main className="auth-page"><p>Memverifikasi sesi Firebase…</p></main>
  if(offlineLease)return <OfflinePortal key={offlineLease.user.firebaseUid} lease={offlineLease} onRetry={async()=>{await retryProfile.current?.()}} onLogout={switchAccount}/>
- if(user)return <div key={user.firebaseUid+'|'+user.role+'|'+JSON.stringify(user.permissions)}>{retainedOffline&&<div role="status" style={{position:'relative',zIndex:100,padding:'10px 16px',background:'#fff7e6',color:'#874d00'}}>Mode offline · Sesi terakhir terverifikasi. Data mungkin tidak terbaru; simpan draft lokal dan verifikasi ulang saat online. <button type="button" onClick={()=>void retryProfile.current?.()}>Periksa koneksi</button></div>}<LegacyQueueNotice/><NativeOfflineContext.Provider value={retainedOffline}>{children}</NativeOfflineContext.Provider></div>
+ if(user)return <div key={user.firebaseUid+'|'+user.role+'|'+JSON.stringify(user.permissions)}>{retainedOffline&&<div role="status" style={{position:'relative',zIndex:100,padding:'10px 16px',background:'#fff7e6',color:'#874d00'}}>Mode offline · Sesi terakhir terverifikasi. Data mungkin tidak terbaru; simpan draft lokal dan verifikasi ulang saat online. <button type="button" onClick={()=>void retryProfile.current?.()}>Periksa koneksi</button></div>}<LegacyQueueNotice/><NativeOfflineContext.Provider value={retainedOffline}>{children(user)}</NativeOfflineContext.Provider></div>
  return <main className="auth-page"><section className="auth-card"><h1>QC Form Web</h1><p>{qcLocalUat?'Preview lokal · gunakan akun demo':'Firebase Authentication'}</p>{!recoveryUser&&<div className="segmented"><button disabled={busy} onClick={()=>setRegister(false)}>Masuk</button><button disabled={busy} onClick={()=>setRegister(true)}>Daftar</button></div>}{message&&<p role="alert">{message}</p>}
   {recoveryUser?<div className="form-stack"><p>Akun yang diperiksa <strong>{recoveryUser.email}</strong></p><button type="button" disabled={busy} onClick={async()=>{
     setBusy(true)
@@ -194,7 +193,7 @@ function LegacyQueueNotice(){
    <summary>Antrean QC lama · {summary.total}</summary>
    <div>
      <p>Akun ini: {summary.own} · Akun lain: {summary.other} · Tanpa identitas: {summary.unattributed} · Konflik: {summary.conflicting}</p>
-     <p>Antrean tetap tersimpan di perangkat. Selesaikan lewat versi lama dan verifikasi hasilnya sebelum migrasi.</p>
+     <p>Antrean lama dapat diperiksa dari perangkat ini. Cocokkan record dengan Data QC sebelum mencatat kembali.</p>
    </div>
  </details>
 }

@@ -5,7 +5,7 @@
 - **Canonical source:** `feature/firebase-auth-claims-supabase` (React, Firebase Auth/Firestore, private Supabase QC photos).
 - **LIVE:** `https://form-qc-unm.web.app/react/`.
 - **Preview mirror:** `react-test` Firebase Hosting channel of the same project.
-- **Legacy root:** `/` serves `public/index.html` and `public/app.js`. It is not the current React QC UI.
+- **Root path:** `/` redirects to `/react/`. The React portal is the operational entry point.
 - **Older React migration branch:** `migrate/react-typescript-vite`. Do not use it for operational QC fixes.
 - **Default branch `main`:** keeps repository scaffolding and the preview refresh workflow. PR #5 is a historic migration PR, not the release source.
 
@@ -33,10 +33,8 @@ These channels use the **same production backend**; preview is not isolated UAT.
 | Fertilizer edit/input | `src/FertilizerForm.tsx` |
 | Spray edit/input | `src/SprayForm.tsx` |
 | Private photo signed reading | `src/useOperationalReportPhotos.ts` |
-| Master/plan portal routes | `src/PortalRouter.tsx` |
+| Master/plan portal routes | `src/NativeSidebarPortal.tsx` |
 | Appearance and QC reports | `src/field-ui.css` |
 | Version indicator | `src/qcReleaseInfo.tsx` |
 | Production deployment | `.github/workflows/qc-production-hosting.yml` |
 | Weekly preview maintenance (default branch) | `.github/workflows/keep-react-preview.yml` |
-
-Changing only the wrong branch or the legacy root will not update the operational React QC app.

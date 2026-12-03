@@ -12,7 +12,7 @@ const allowed=['FertilizerForm.tsx','PhotoPicker.tsx','QcSavedPhotoPicker.tsx','
  'qcMultiPaddock.mjs','qcWorkOrderSelection.mjs','activity-catalog-smartsearch.css','qc-wo-smartsearch.css','qc-multi-paddock.css',
  'qcDailyPlanSource.ts','masterOperationalResources.ts','draftStore.ts','localDb.ts','qcOperationalFormBridge.ts','qcFertilizerProducts.ts','qcFormSaveIntent.mjs','qcOperationalQueue.mjs','qcOperationalSaveTransport.mjs','qcOperationalPhotoManifest.mjs']
 const redirects={
- 'FertilizerForm.tsx':['./firebase','firebase/firestore','./offline','./qcOperationalAdapters','./qcFormPhotoStaging'],
+ 'FertilizerForm.tsx':['./firebase','firebase/firestore','./offline','./qcOperationalAdapters'],
  'qcOperationalFormBridge.ts':['./qcOperationalAdapters'],
  'QcSavedPhotoPicker.tsx':['./useOperationalReportPhotos'],
  'qcDailyPlanSource.ts':['./firebase','firebase/firestore'],
@@ -41,7 +41,7 @@ if(mode!=='--self-test'){
   if(importer?.startsWith(root+'src/')){
    const file=importer.slice((root+'src/').length)
    if(redirects[file]?.includes(id)){seen.add(file+':'+id);return stub}
-   if(id==='firebase'||id.startsWith('firebase/')||['./firebase','./offline','./qcOperationalAdapters','./qcFormPhotoStaging'].includes(id))throw Error('UNEXPECTED_LIVE_IMPORT '+file+':'+id)
+   if(id==='firebase'||id.startsWith('firebase/')||['./firebase','./offline','./qcOperationalAdapters'].includes(id))throw Error('UNEXPECTED_LIVE_IMPORT '+file+':'+id)
   }
  },generateBundle(_options,bundle){
   const ids=Object.values(bundle).filter(o=>o.type==='chunk').flatMap(o=>Object.keys(o.modules))

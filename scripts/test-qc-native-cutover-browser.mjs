@@ -1,5 +1,5 @@
 // Stage 20 — browser test of the REAL src/main.tsx -> NativePortalSession
-// -> PortalRouter -> App entrypoint. Only demo Auth/Firestore emulators.
+// -> NativeSidebarPortal -> App entrypoint. Only demo Auth/Firestore emulators.
 // No Supabase requests, production project, Hosting deployment, or live QC writes.
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
@@ -17,14 +17,14 @@ const emulatorConfig=JSON.parse(read('firebase.native-cutover-browser-emulator.j
 assert.equal(emulatorConfig.firestore?.rules,'firestore.rules','FIRESTORE_RULES_MUST_STAY_INSIDE_REPO')
 assert.deepEqual(emulatorConfig.emulators?.firestore,{host:'127.0.0.1',port:8085})
 assert.deepEqual(emulatorConfig.emulators?.auth,{host:'127.0.0.1',port:9099})
-assert.match(read('src/main.tsx'),/nativePortalEnabled \? <NativePortalSession>/)
+assert.match(read('src/main.tsx'),/<NativePortalSession>/)
 assert.match(read('src/firebase.ts'),/connectAuthEmulator\(firebaseAuth, 'http:\/\/127\.0\.0\.1:9099'\)/)
 assert.match(read('src/firebase.ts'),/connectFirestoreEmulator\(firestoreDb, '127\.0\.0\.1', 8085\)/)
 assert.match(read('src/qcLocalUat.ts'),/QC_LOCAL_UAT_REQUIRES_LOOPBACK_NATIVE_DEV/)
 assert.match(read('src/NativePortalSession.tsx'),/readApprovedFirebaseSession\(\)/)
 assert.match(read('src/qcFirebaseSession.ts'),/readVerifiedProfileDocument\('users',current\.uid\)/)
 assert.match(read('src/qcFirebaseSession.ts'),/readVerifiedProfileDocument\('role_access',role\)/)
-assert.match(read('src/api.ts'),/assertLegacyApiAllowed\(nativePortalEnabled,token\)/)
+assert.doesNotMatch(read('src/api.ts'),/getApiUrl|setApiUrl|DEFAULT_API|fetch\(/)
 assert.match(read('src/App.tsx'),/record\.photoBase64\|\|record\.photoDriveUrl/)
 assert.doesNotMatch(read('src/main.tsx'),/uat-unified-portal-lab|uat-owner-session-lab/)
 console.log('PASS: native production entrypoint, local demo guards and legacy URL exclusion (offline)')
@@ -115,7 +115,7 @@ if(mode==='--browser'){
    Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>sessionStorage.getItem('test-offline')!=='1'})
    // Simulate an already configured Apps Script URL without using it.
    localStorage.setItem('qc_v48_config',JSON.stringify({apiUrl:
-    'https://script.google.com/macros/s/legacy-test-only/exec'}))
+    'https://legacy-endpoint.invalid/exec'}))
    localStorage.setItem('qc_token','stale-legacy-token')
    localStorage.setItem('qc_user',JSON.stringify({username:'previous-user',role:'owner'}))
   })
@@ -123,7 +123,7 @@ if(mode==='--browser'){
   await check('actual native portal starts at Firebase login, never trusts old local session',async()=>{
    await page.getByRole('heading',{name:'QC Form Web'}).waitFor({timeout:30000})
    assert.equal(await page.getByRole('heading',{name:'Operational Portal'}).count(),0)
-   assert.notEqual(await page.evaluate(()=>localStorage.getItem('qc_token')),'stale-legacy-token')
+   assert.equal(await page.evaluate(()=>localStorage.getItem('qc_token')),null)
   })
   await check('first-time offline login never grants access',async()=>{
    backendBlocked=true
@@ -144,8 +144,7 @@ if(mode==='--browser'){
    await page.getByRole('heading',{name:'Operational Portal'}).waitFor({timeout:30000})
    await page.getByText('UAT Native Owner',{exact:true}).first().waitFor()
    assert.equal(loginRequests,2,'Recover once from an interrupted sign-in')
-   assert.equal(await page.evaluate(()=>localStorage.getItem('qc_token')),
-    'firebase-native-session-v1')
+   assert.equal(await page.evaluate(()=>localStorage.getItem('qc_token')),null)
    assert.ok(visited.has(authOrigin),'FIREBASE_AUTH_EMULATOR_UNREACHED')
    assert.ok(visited.has(firestoreOrigin),'FIRESTORE_EMULATOR_UNREACHED')
   })
@@ -266,7 +265,7 @@ if(mode==='--browser'){
    backendBlocked=false
    await page.evaluate(()=>{sessionStorage.removeItem('test-offline');window.dispatchEvent(new Event('online'))})
    await page.getByRole('button',{name:'Buka Form QC'}).waitFor({timeout:30000})
-   assert.equal(await page.evaluate(()=>localStorage.getItem('qc_token')),'firebase-native-session-v1')
+   assert.equal(await page.evaluate(()=>localStorage.getItem('qc_token')),null)
   })
   await check('current role revocation removes native portal without legacy fallback',async()=>{
    await adb.doc('users/'+uid).update({active:false,status:'disabled'})

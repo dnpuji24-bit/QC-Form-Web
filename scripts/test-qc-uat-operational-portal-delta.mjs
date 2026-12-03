@@ -36,7 +36,7 @@ check('invalid/missing server session and production-bootstrap paths cannot enab
  assert.deepEqual(ids({...valid,policyRevision:-1}),[])
  assert.deepEqual(ids({...valid,permissions:{...valid.permissions,qc_spraying:'administrator'}}),[])
  assert.equal(resolveUatOperationalArea(null,'users'),'home')
- for(const f of ['src/main.tsx','src/App.tsx','src/PortalRouter.tsx','server/qc-photo-access/index.mjs'])
+ for(const f of ['src/main.tsx','src/App.tsx','src/NativeSidebarPortal.tsx','server/qc-photo-access/index.mjs'])
   assert.doesNotMatch(path(f),/qcUatOperationalPortalNavigation|__QC_UAT_OPERATIONAL_PORTAL__|uat-unified-portal-lab/)
  assert.match(path('uat-unified-portal-lab/main.jsx'),/typeof __QC_UAT_OPERATIONAL_PORTAL__!=='undefined'/)
  const activeLines=source=>source.split(/\r?\n/).filter(line=>!/^\s*\/\//.test(line)).join('\n')

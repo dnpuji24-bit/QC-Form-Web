@@ -6,7 +6,7 @@ const source=readFileSync(new URL('../src/firestoreStore.ts',import.meta.url),'u
 // Extract only the contiguous mapper declarations, not firestoreStore imports.
 assert.equal(typeof stripTypeScriptTypes,'function','NODE_NATIVE_TYPE_STRIPPING_REQUIRED')
 const startMarker='function qcActualArea(record:QcRecord)'
-const endMarker='export async function mirrorQcActualToFirestore'
+const endMarker='/** One parent QC Unit Record'
 assert.equal(source.split(startMarker).length,2,'ACTUAL_MAPPER_START_CHANGED')
 assert.equal(source.split(endMarker).length,2,'ACTUAL_MAPPER_END_CHANGED')
 const start=source.indexOf(startMarker),end=source.indexOf(endMarker)

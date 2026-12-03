@@ -10,6 +10,6 @@ let saved=[]
 function Lab(){
  const [records,setRecords]=useState([]),[generation,setGeneration]=useState(0),[count,setCount]=useState(0)
  globalThis.fertLab={getSaved:()=>structuredClone(saved),queue:operationalQueuedRecords,seedPending:queueAvailableOperationalSession,waitDraft:()=>flushDraftWrite('fertilizer:'+fixtureUid),readDraft:()=>loadDraft('fertilizer:'+fixtureUid),editFixture:rows=>{setRecords(rows);setGeneration(v=>v+1)}}
- return <main><p>Actual FertilizerForm — local synthetic capture only</p><p id="saved-count">{count}</p><FertilizerForm key={generation} token="synthetic-no-network" user={user} master={master} initialRecords={records} onSaved={rows=>{saved=structuredClone(rows);setCount(rows.length)}} /></main>
+ return <main><p>Actual FertilizerForm — local synthetic capture only</p><p id="saved-count">{count}</p><FertilizerForm key={generation} user={user} master={master} initialRecords={records} onSaved={rows=>{saved=structuredClone(rows);setCount(rows.length)}} /></main>
 }
 createRoot(document.getElementById('root')).render(<Lab/>)

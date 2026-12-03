@@ -5,11 +5,11 @@ workspace=(root/'src'/'PlanWorkspace.tsx').read_text(encoding='utf-8')
 summary=(root/'src'/'PlanSummaryDashboard.tsx').read_text(encoding='utf-8')
 css=(root/'src'/'field-ui.css').read_text(encoding='utf-8')
 
-portal=(root/'src'/'PortalRouter.tsx').read_text(encoding='utf-8')
+portal=(root/'src'/'NativeSidebarPortal.tsx').read_text(encoding='utf-8')
 for token in [
     "import PlanSummaryDashboard from './PlanSummaryDashboard'",
-    "mode==='summary'&&canSummary",
-    "choose('summary')",
+    "current==='summary'",
+    "id:'summary'",
     "<PlanSummaryDashboard/>",
 ]:
     assert token in portal, f'Missing Summary shortcut from Operational Portal: {token}'

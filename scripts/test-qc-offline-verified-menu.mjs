@@ -44,15 +44,15 @@ test('Retry backoff is persistent, quota-sensitive and bounded; manual sync targ
  assert.equal(operationalRetryDue(job,now,'qc1'),true)
  assert.equal(operationalRetryDue(job,now,'qc2'),false)
 })
-test('Cold offline menu cannot mount shared Firestore data or publish the compatibility session',()=>{
+test('Cold offline menu cannot mount shared Firestore data or store a verified queue user',()=>{
  const shell=read('src/OfflinePortal.tsx'),session=read('src/NativePortalSession.tsx')
  assert.match(shell,/job\.uploaderUid===user\.firebaseUid&&job\.record\.ownerUid===user\.firebaseUid/)
- assert.doesNotMatch(shell,/getDocs\(|getDoc\(|setDoc\(|deleteDoc\(|PortalRouter|NativeUsersAccess/)
+ assert.doesNotMatch(shell,/getDocs\(|getDoc\(|setDoc\(|deleteDoc\(|NativeSidebarPortal|NativeUsersAccess/)
  assert.match(session,/clearCompatibilitySession\(\);setUser\(null\);setRetainedOffline\(false\);setOfflineLease\(lease\)/)
  assert.match(session,/if\(!navigator\.onLine\)throw Error\('OFFLINE_LOGIN_REQUIRES_PREVIOUS_SESSION'\)/)
  assert.match(session,/const reconnect=\(\)=>\{void verify\(true\)\}/)
  assert.match(session,/if\(!transient\)forgetOfflineProfile\(\)/)
- assert.match(read('src/PortalRouter.tsx'),/canUsers=user\?\.role==='owner'&&!offlineMode/)
+ assert.match(read('src/NativeSidebarPortal.tsx'),/canUsers=user\.role==='owner'&&!offline/)
  assert.match(read('src/qcOperationalAdapters.ts'),/nativePortalEnabled&&!canSyncVerifiedNativeUid\(uid\)/)
 })
 test('Versioned service worker caches emitted static assets only, preserves QC IndexedDB',()=>{

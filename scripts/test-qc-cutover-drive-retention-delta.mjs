@@ -50,31 +50,19 @@ check('new Supabase photo path accepts only new image bytes, never imports Drive
   recordId:'qc-v2-uat-example',uploaderUid:'uat-field',
   changes:[{kind:'main',action:'replace',dataUrl:legacy.photoDriveUrl}]}))
 })
-check('report still reads legacy Drive photo links; production Apps Script cutover is NOT yet approved',()=>{
+check('reports retain historical Drive references after retiring the old API',()=>{
  const app=source('src/App.tsx')
  const api=source('src/api.ts')
  const native=source('src/qcNativePortalConfig.ts')
- const policy=source('src/qcNativePortalPolicy.mjs')
  const save=source('src/qcOperationalPhotoManifest.mjs')
  assert.match(app,/function driveImageUrl\(/)
  assert.match(app,/record\.photoBase64\|\|record\.photoDriveUrl/)
  assert.match(app,/record\.scanReportPhotoBase64\|\|record\.scanReportDriveUrl/)
  assert.match(app,/h\.photoBase64\|\|h\.photoDriveUrl/)
+ assert.doesNotMatch(api,/getApiUrl|setApiUrl|DEFAULT_API|fetch\(/)
  assert.match(save,/\.\.\.rest/)
- assert.match(api,/const DEFAULT_API = 'https:\/\/script\.google\.com\//)
- assert.match(api,/login:.*api\('login'/)
- assert.match(api,/finalizeRecord:.*api\('finalizeRecord'/)
  assert.match(native,/VITE_QC_NATIVE_PORTAL/)
- assert.match(policy,/NATIVE_PORTAL_LEGACY_API_BLOCKED/)
 })
 await Promise.all(awaited)
 assert.equal(checks,3)
-const blockers=[
- 'Legacy Apps Script login and QC finalizeRecord routes still exist in src/api.ts',
- 'Firebase-only native portal requires coordinated feature flags and production endpoint parity',
- 'Existing QC data already lives in Firestore; do not reimport or replace it',
- 'Historical Google Drive photos remain in place and must not be copied to Supabase'
-]
-console.log('SUCCESS: '+checks+' offline legacy-photo retention and cutover guard checks passed (NO writes)')
-console.log('RELEASE_STATUS: BLOCKED — static source check is not a deployed-browser network test')
-for(const message of blockers)console.log('REVIEW: '+message)
+console.log('SUCCESS: '+checks+' offline historical photo retention checks passed')

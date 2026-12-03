@@ -10,6 +10,6 @@ let saved=[]
 function Lab(){
  const [records,setRecords]=useState([]),[generation,setGeneration]=useState(0),[count,setCount]=useState(0)
  globalThis.sprayLab={getSaved:()=>structuredClone(saved),queue:operationalQueuedRecords,waitDraft:()=>flushDraftWrite('spray:'+fixtureUid),readDraft:()=>loadDraft('spray:'+fixtureUid),editFixture:rows=>{setRecords(rows);setGeneration(v=>v+1)}}
- return <main><p>Actual SprayForm — local synthetic capture only</p><p id="saved-count">{count}</p><SprayForm key={generation} token="synthetic-no-network" user={user} master={master} initialRecords={records} onSaved={rows=>{saved=structuredClone(rows);setCount(rows.length)}} /></main>
+ return <main><p>Actual SprayForm — local synthetic capture only</p><p id="saved-count">{count}</p><SprayForm key={generation} user={user} master={master} initialRecords={records} onSaved={rows=>{saved=structuredClone(rows);setCount(rows.length)}} /></main>
 }
 createRoot(document.getElementById('root')).render(<Lab/>)

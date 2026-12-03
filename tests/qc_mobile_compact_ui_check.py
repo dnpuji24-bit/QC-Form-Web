@@ -8,8 +8,9 @@ css=(root/'src'/'field-ui.css').read_text(encoding='utf-8')
 assert 'qc-form-shell qc-spray-form' in spray
 assert 'qc-form-shell qc-fertilizer-form' in fert
 app=(root/'src'/'App.tsx').read_text(encoding='utf-8')
-assert 'qc-topbar' in app
-assert '<Button onClick={()=>void logout()}>Keluar</Button>' in app
+sidebar=(root/'src'/'NativeSidebarPortal.tsx').read_text(encoding='utf-8')
+assert 'qc-sidebar-header' in sidebar
+assert 'onClick={()=>void logout()}>Keluar</Button>' in sidebar
 assert 'qc-records-page' in app
 assert "title: 'Tanggal'" in app
 assert "'data-label': column.title" in app

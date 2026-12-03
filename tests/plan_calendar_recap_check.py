@@ -4,12 +4,12 @@ workspace=(root/'src'/'PlanWorkspace.tsx').read_text(encoding='utf-8')
 calendar=(root/'src'/'PlanCalendarRecap.tsx').read_text(encoding='utf-8')
 css=(root/'src'/'field-ui.css').read_text(encoding='utf-8')
 
-portal=(root/'src'/'PortalRouter.tsx').read_text(encoding='utf-8')
+portal=(root/'src'/'NativeSidebarPortal.tsx').read_text(encoding='utf-8')
 for token in [
     "import PlanCalendarRecap from './PlanCalendarRecap'",
-    "mode==='calendar'&&canCalendar",
-    "choose('calendar')",
-    "<PlanCalendarRecap/>",
+    "current==='calendar'",
+    "navigate('calendar')",
+    "<PlanCalendarRecap",
 ]:
     assert token in portal, f"Missing Calendar shortcut from Operational Portal: {token}"
 

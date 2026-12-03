@@ -4,14 +4,14 @@ import {test} from 'node:test'
 
 const read = (path) => readFileSync(new URL('../'+path, import.meta.url),'utf8')
 const info = read('src/qcReleaseInfo.tsx')
-const app = read('src/App.tsx')
+const settings = read('src/NativeAccountSettings.tsx')
 const workflow = read('.github/workflows/qc-production-hosting.yml')
 const manifest = read('scripts/write-qc-release-manifest.mjs')
 const hosting = JSON.parse(read('firebase.json'))
 
 test('QC Settings exposes actual SHA, source branch and preview/live channel', () => {
-  assert.match(app, /import \{QcReleaseInfo\}/)
-  assert.match(app, /<QcReleaseInfo\/>/)
+  assert.match(settings, /import \{QcReleaseInfo\}/)
+  assert.match(settings, /<QcReleaseInfo\/>/)
   assert.match(info, /VITE_QC_BUILD_SHA/)
   assert.match(info, /VITE_QC_APP_VERSION/)
   assert.match(info, /VITE_QC_SOURCE_BRANCH/)

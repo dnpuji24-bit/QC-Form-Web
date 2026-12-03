@@ -133,7 +133,9 @@ test('Firestore rules verify each child Actual against transactional QC parent',
  assert.match(firestore,/function buildQcMultiActualPayloads|export function buildQcMultiActualPayloads/)
  assert.match(firestore,/qcActualWorkId\(record\.id,work\.workId\)/)
  assert.match(firestore,/sharedUnitSecondary:index>0/)
- assert.match(firestore,/if\(record\.multiPaddockMode\)throw Error\('QC_MULTI_ATOMIC_REQUIRED'\)/)
+ const adapter=read('src/qcAtomicFirestoreAdapter.ts')
+ assert.match(adapter,/buildActualItems:.*buildQcMultiActualPayloads\(record\)/)
+ assert.match(adapter,/transaction:fn=>runTransaction\(db,/)
 })
 
 test('Data QC report, search and Excel export retain all PIDs without double-counting unit/material',()=>{

@@ -1,70 +1,4 @@
-import {nativePortalEnabled} from './qcNativePortalConfig'
-import { FormEvent, useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { qcApi } from './api'
-import type { User } from './types'
-
-const TOKEN_KEY='qc_token', USER_KEY='qc_user'
-
-function readUser():User|null{try{return JSON.parse(sessionStorage.getItem(USER_KEY)||'null') as User|null}catch{return null}}
-
-function AccountSettingsPanel(){
-  const token=sessionStorage.getItem(TOKEN_KEY)||''
-  const user=readUser()
-  const[busy,setBusy]=useState(false),[message,setMessage]=useState('')
-  async function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault()
-    if(!token||!user)return setMessage('Sesi login tidak tersedia. Silakan login ulang.')
-    const form=event.currentTarget,data=new FormData(form)
-    const currentPassword=String(data.get('currentPassword')||'')
-    const newFullName=String(data.get('newFullName')||'').trim()
-    const newUsername=String(data.get('newUsername')||'').trim().toLowerCase()
-    const newPassword=String(data.get('newPassword')||'')
-    const confirmPassword=String(data.get('confirmPassword')||'')
-    const fullNameChanged=Boolean(newFullName&&newFullName!==user.fullName)
-    const usernameChanged=Boolean(newUsername&&newUsername!==user.username)
-    if(!fullNameChanged&&!usernameChanged&&!newPassword)return setMessage('Tidak ada perubahan yang diajukan. Isi nama baru, username baru, atau password baru.')
-    if(newFullName&&newFullName.length<3)return setMessage('Nama lengkap baru minimal 3 karakter.')
-    if(newPassword&&newPassword!==confirmPassword)return setMessage('Konfirmasi password baru tidak sama.')
-    setBusy(true);setMessage('')
-    try{
-      const result=await qcApi.requestAccountChange(token,{currentPassword,newFullName:fullNameChanged?newFullName:undefined,newUsername:usernameChanged?newUsername:undefined,newPassword:newPassword||undefined})
-      setMessage(result.message||'Permintaan perubahan akun dikirim dan menunggu persetujuan Owner.')
-      form.reset()
-    }catch(error){setMessage(error instanceof Error?error.message:'Permintaan perubahan akun gagal.')}
-    finally{setBusy(false)}
-  }
-  return <div className="panel account-change-panel">
-    <div className="section-head"><div><div className="eyebrow">AKUN SAYA</div><h3>Profil & Keamanan Akun</h3></div><span className="badge">Persetujuan Owner</span></div>
-    <p className="muted">Pilih bagian yang ingin diubah. Perubahan baru berlaku setelah Owner menyetujui dan user login ulang. Password baru tidak disimpan sebagai teks biasa.</p>
-    <form className="account-change-form" onSubmit={e=>void submit(e)}>
-      <div className="account-change-grid">
-        <div className="account-change-card">
-          <div className="account-card-icon" aria-hidden="true">Aa</div>
-          <div><span className="account-card-kicker">IDENTITAS</span><h4>Ganti Nama</h4><p>Nama saat ini: <strong>{user?.fullName||'-'}</strong></p></div>
-          <label>Nama lengkap baru<input name="newFullName" minLength={3} placeholder="Kosongkan jika tidak diubah" autoComplete="name"/></label>
-        </div>
-        <div className="account-change-card">
-          <div className="account-card-icon" aria-hidden="true">@</div>
-          <div><span className="account-card-kicker">LOGIN</span><h4>Ganti Username</h4><p>Username saat ini: <strong>@{user?.username||'-'}</strong></p></div>
-          <label>Username baru<input name="newUsername" minLength={3} placeholder="Kosongkan jika tidak diubah" autoComplete="off"/></label>
-        </div>
-        <div className="account-change-card">
-          <div className="account-card-icon" aria-hidden="true">••</div>
-          <div><span className="account-card-kicker">KEAMANAN</span><h4>Ganti Password</h4><p>Gunakan minimal 8 karakter dan pastikan konfirmasi sama.</p></div>
-          <label>Password baru<input name="newPassword" type="password" minLength={8} placeholder="Kosongkan jika tidak diubah" autoComplete="new-password"/></label>
-          <label>Ulangi password baru<input name="confirmPassword" type="password" minLength={8} autoComplete="new-password"/></label>
-        </div>
-      </div>
-      <div className="account-verify-card">
-        <div><span className="account-card-kicker">VERIFIKASI</span><h4>Konfirmasi dengan password saat ini</h4><p className="muted">Diperlukan untuk memastikan permintaan benar-benar berasal dari pemilik akun.</p></div>
-        <label>Password saat ini<input name="currentPassword" type="password" minLength={4} required autoComplete="current-password"/></label>
-      </div>
-      {message&&<div className="alert">{message}</div>}
-      <button className="primary account-submit" disabled={busy}>{busy?'Mengirim…':'Ajukan Perubahan ke Owner'}</button>
-    </form>
-  </div>
-}
+import { useEffect } from 'react'
 
 function enhancePasswordInputs(){
   document.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input=>{
@@ -217,23 +151,18 @@ function enhanceReport(){
 }
 
 export default function UiEnhancers(){
-  const[settingsHost,setSettingsHost]=useState<HTMLElement|null>(null)
   useEffect(()=>{
-    let mountedHost:HTMLElement|null=null
     let frame=0
     const scan=()=>{
       frame=0
-      enhancePasswordInputs();enhanceReport()
-      if(nativePortalEnabled){setSettingsHost(null);return}
-      const section=Array.from(document.querySelectorAll<HTMLElement>('main.content > section')).find(x=>/pengaturan/i.test(x.querySelector('h2')?.textContent||''))
-      if(section){
-        let host=section.querySelector<HTMLElement>('#account-settings-extension')
-        if(!host){host=document.createElement('div');host.id='account-settings-extension';const firstPanel=section.querySelector('.panel');if(firstPanel)firstPanel.insertAdjacentElement('beforebegin',host);else section.appendChild(host)}
-        mountedHost=host;setSettingsHost(prev=>prev===host?prev:host)
-      }else setSettingsHost(prev=>prev?null:prev)
+      enhancePasswordInputs()
+      enhanceReport()
     }
     const scheduleScan=()=>{if(!frame)frame=requestAnimationFrame(scan)}
-    scan();const observer=new MutationObserver(scheduleScan);observer.observe(document.body,{childList:true,subtree:true});return()=>{observer.disconnect();if(frame)cancelAnimationFrame(frame);if(mountedHost?.parentElement)mountedHost.remove()}
+    scan()
+    const observer=new MutationObserver(scheduleScan)
+    observer.observe(document.body,{childList:true,subtree:true})
+    return()=>{observer.disconnect();if(frame)cancelAnimationFrame(frame)}
   },[])
-  return !nativePortalEnabled&&settingsHost?createPortal(<AccountSettingsPanel/>,settingsHost):null
+  return null
 }

@@ -8,20 +8,13 @@ export function newOperationalQcId(sessionId:string,cardId:string){
   if(!/^[A-Za-z0-9_-]{1,160}$/.test(id))throw Error('Invalid QC identity')
   return id
 }
-export async function queueNewReadyQc(record:QcRecord){
-  if(!operationalSaveEnabled||!isOperationalQcId(record.id)||record.saveType!=='ready')throw Error('QC operational candidate not enabled')
-  const pending=(await operationalQueuedRecords()).find(job=>job.record.id===record.id)
-  if(pending)throw Error('QC ini sudah berada dalam antrean baru. Jangan input ulang.')
-  await queueOperationalQc(record,buildQcFormSaveIntent(record,{isNew:true}),'syncRecord')
-  return {queued:true,firestoreFirst:false,spreadsheetPending:false}
-}
 export async function queueOperationalFinalize(record:QcRecord){
   if(!operationalSaveEnabled||!isOperationalQcId(record.id)||record.saveType!=='ready'||typeof record.clientRevision!=='string')throw Error('QC baru belum terkonfirmasi atau fitur belum aktif')
   const pending=(await operationalQueuedRecords()).find(job=>job.record.id===record.id)
   if(pending)throw Error('Tunggu konfirmasi penyimpanan QC sebelum Upload.')
   const clientRevision=crypto.randomUUID()
   await queueOperationalQc({...record,clientRevision},{baseRevision:record.clientRevision,changes:[]},'finalizeRecord')
-  return {queued:true,firestoreFirst:false,spreadsheetPending:false,uploadState:'queued' as const,clientRevision}
+  return {queued:true,uploadState:'queued' as const,clientRevision}
 }
 
 export type OperationalFormItem={record:QcRecord;previous?:QcRecord;removeMain?:boolean;removedHoldIds:string[];replaceHoldIds:string[]}
