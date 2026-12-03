@@ -1,0 +1,15 @@
+{
+  "name": "qc-form-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Form QC Spraying dan Fertilizer PT Global Papua Abadi",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check public/app.js && node --check public/sw.js",
+    "lint": "node --check server.js && node --check public/app.js && node --check public/sw.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
