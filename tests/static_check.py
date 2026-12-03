@@ -1,23 +1,27 @@
 from pathlib import Path
-import json, re, sys
+import json
+import re
 
 root = Path(__file__).resolve().parents[1]
-html = (root / 'public/index.html').read_text(encoding='utf-8')
-js = (root / 'public/app.js').read_text(encoding='utf-8')
-sw = (root / 'public/sw.js').read_text(encoding='utf-8')
+hosting = json.loads((root / 'firebase.json').read_text(encoding='utf-8'))['hosting']
+manifest = json.loads((root / 'public/react/manifest.webmanifest').read_text(encoding='utf-8'))
+entry = (root / 'src/main.tsx').read_text(encoding='utf-8')
 
-ids = re.findall(r'id="([^"]+)"', html)
-assert len(ids) == len(set(ids)), 'Duplicate HTML id found'
-for required in ['authView','appView','qcForm','metrics','recordsList','usersBody','logsBody']:
-    assert required in ids, f'Missing #{required}'
-for forbidden in ['password: \'123456\'', 'owner123', 'QC2026', 'getUsersDB']:
-    assert forbidden not in js, f'Forbidden insecure client pattern: {forbidden}'
-for required in ["category:pv[i][15]", "==='spray'", 'adjuvantDosage', 'estUsageAdjuvant', 'actualUsage', 'waterQuality', 'weatherCondition']:
-    assert required in ((root / 'Code.gs').read_text(encoding='utf-8') + js), f'Missing spray v47 rule: {required}'
-manifest = json.loads((root / 'public/manifest.json').read_text(encoding='utf-8'))
-firebase = json.loads((root / 'firebase.json').read_text(encoding='utf-8'))
-assert manifest['start_url'] == './'
-assert firebase['hosting']['public'] == 'public'
-for asset in re.findall(r"'\./([^']+)'", sw):
-    assert (root / 'public' / asset).exists() or asset == '', f'Missing cached asset: {asset}'
-print('static_check: OK')
+assert hosting['public'] == 'public'
+for route in ('/', '/index.html', '/react'):
+    assert any(rule['destination'] == '/react/' and (
+        rule.get('source') == route or re.fullmatch(rule['regex'], route)
+    ) for rule in hosting['redirects'])
+assert any(rule['source'] == '/react/**' and rule['destination'] == '/react/index.html' for rule in hosting['rewrites'])
+assert manifest['start_url'] == '/react/'
+assert '/react/sw.js' in entry and '<NativePortalSession>' in entry
+for name in ('public/app.js', 'Code.gs', 'FirebaseProvisioning.gs', 'appsscript.json'):
+    assert not (root / name).exists(), name
+
+blocked = re.compile(r'script\.google(?:usercontent)?\.com', re.I)
+for directory in ('src', 'public'):
+    for path in (root / directory).rglob('*'):
+        if path.is_file() and path.suffix in {'.ts', '.tsx', '.mjs', '.html', '.js'}:
+            assert not blocked.search(path.read_text(encoding='utf-8')), path
+
+print('React Hosting, PWA and legacy transport checks: OK')

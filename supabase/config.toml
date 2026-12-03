@@ -1,0 +1,32 @@
+# This function receives Firebase JWTs, not Supabase JWTs.
+# Authorization is enforced in function code via Firebase signature + auth state + Firestore permissions.
+[functions.qc-photo-sign]
+verify_jwt = false
+
+[functions.qc-photo-upload-pilot]
+verify_jwt = false
+
+[functions.qc-photo-upload]
+verify_jwt = false
+
+[functions.qc-photo-sign-operational]
+verify_jwt = false
+
+# Pilot receives Firebase JWT; handler verifies it and uses test-only scope.
+[functions.qc-photo-live-pilot-upload]
+verify_jwt = false
+
+[functions.qc-photo-live-pilot-sign]
+verify_jwt = false
+
+# Candidate only: skip deployment until the isolated release is explicitly reviewed.
+# Firebase JWT is verified in handler; no Supabase JWT gateway check for this function.
+[functions.qc-native-admin-live-pilot]
+enabled = false
+verify_jwt = false
+
+[functions.qc-photo-upload-uat]
+verify_jwt = false
+
+[functions.qc-photo-sign-uat]
+verify_jwt = false
