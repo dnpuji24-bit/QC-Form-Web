@@ -62,7 +62,7 @@ function operationSummary(rows:BkmResolvedRow[],input?:BkmTotalInput){
 const values=(r:BkmResolvedRow,i:number)=>{const c=r.candidate,a=r.realization;return [i+1,c?.operationCode||'',c?.description||'',c?.pid||'',c?.area??'',effective(r,'hk')??'',c?.uom||'',effective(r,'target')??'',a.hi??'',a.balance??'',a.progress!=null?a.progress/100:'',c?.wo||'',r.bkm,notes(r)]}
 const opHeaders=['No','Opr Code','Desc','Paddock / Block','Luas Area','Jml HK','UoM','Luas WO','HI','SHI','%','No WO','No BKM','Keterangan']
 const matHeaders=['No','Block/Paddock','No Material','Nama Material','UoM','Qty HI','Qty SHI','No WO','No BKM','Keterangan']
-async function downloadExcel(report:BkmDocument){
+async function downloadExcel(report:BkmDocument,user?:User){
  const {buildBkmWorkbook}=await import('./bkmTemplateWorkbook.mjs')
  const rows=actualRows(report)
  const summary=operationSummary(rows,report.operationTotal)
@@ -70,9 +70,14 @@ async function downloadExcel(report:BkmDocument){
   operations:operationGrid(report).map(values),materials:materialGrid(report).map(materialValues),materialColumns:report.materialColumns||[],exactRowCounts:true,
   totals:['Total','','','','',summary.hk,summary.unit,summary.target,summary.hi,summary.shi]})
  const buffer=await wb.xlsx.writeBuffer()
- const url=URL.createObjectURL(new Blob([new Uint8Array(buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
- const a=document.createElement('a');a.href=url;a.download='Rekap-BKM-'+report.date+'.xlsx';document.body.appendChild(a)
+ const fileName='Rekap-BKM-'+report.date+'.xlsx'
+ const bytes=new Uint8Array(buffer)
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
+ const a=document.createElement('a');a.href=url;a.download=fileName;document.body.appendChild(a)
  try{a.click()}finally{a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ const [{logExcelExchangeAudit},{archiveExcelToPrivateStorage}]=await Promise.all([import('./excelExchange'),import('./qcExcelStorageClient')])
+ const archived=await archiveExcelToPrivateStorage({direction:'export',pageKey:'rekap_bkm',formatVersion:'v1',fileName,bytes:bytes.buffer})
+ await logExcelExchangeAudit({user,modul:'rekap_bkm',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:rows.length,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})
 }
 // Widths in cm from B:Q of the original sheet; merged columns use summed widths.
 const opPaperWidths=[1.710972,2.769305,5.856111,2.081389,2.257778,1.569861,1.075972,2.240139,2.099028,1.781528,1.340556,2.751667,2.345972,2.451806]
@@ -391,7 +396,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     <Button aria-pressed={view==='preview'} type={view==='preview'?'primary':'default'} onClick={()=>setView('preview')}>Preview</Button>
    </div>
    <div className="bkm-output-actions">
-    <Tooltip title="Export Excel"><span><Button className="bkm-icon-button bkm-excel-button" aria-label="Export Excel" icon={<ToolbarIcon name="excel"/>} disabled={busy||!valid} onClick={()=>{void downloadExcel(report).catch(e=>setError(e instanceof Error?e.message:"Export Excel gagal."))}}/></span></Tooltip>
+    <Tooltip title="Export Excel"><span><Button className="bkm-icon-button bkm-excel-button" aria-label="Export Excel" icon={<ToolbarIcon name="excel"/>} disabled={busy||!valid} onClick={()=>{void downloadExcel(report,user).catch(e=>setError(e instanceof Error?e.message:"Export Excel gagal."))}}/></span></Tooltip>
     <Tooltip title="Print / PDF"><span><Button className="bkm-icon-button bkm-print-button" aria-label="Print / PDF" icon={<ToolbarIcon name="print"/>} disabled={busy||!valid} onClick={print}/></span></Tooltip>
    </div>
   </div>

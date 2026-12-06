@@ -79,17 +79,32 @@ function parseWorkbook(buffer:ArrayBuffer,fileName:string,refs:MasterRefs):Parse
   if(!sheet)throw new Error('Workbook tidak memiliki sheet yang bisa dibaca.')
   const rows=XLSX.utils.sheet_to_json<SheetRow>(sheet,{defval:null,raw:true})
   if(!rows.length)throw new Error('Sheet Monthly Plan kosong.')
-  const keys=new Set(Object.keys(rows[0]).map(normalized)),missing=REQUIRED_HEADERS.filter(header=>!keys.has(normalized(header)))
-  if(missing.length)throw new Error(`Header wajib belum lengkap: ${missing.join(', ')}.`)
+  const keys=new Set(Object.keys(rows[0]).map(normalized))
+  const isExportFormat=keys.has('plan line id')&&keys.has('bulan')&&keys.has('paddock')&&keys.has('activity')
+  if(!isExportFormat){
+    const missing=REQUIRED_HEADERS.filter(header=>!keys.has(normalized(header)))
+    if(missing.length)throw new Error(`Header wajib belum lengkap: ${missing.join(', ')}.`)
+  }
   const issues:Issue[]=[],plans:ParsedPlan[]=[],seenIds=new Map<string,number>()
   rows.forEach((row,index)=>{
-    const sourceRow=index+2,year=Math.round(num(rowValue(row,'Tahun'))),monthLabel=text(rowValue(row,'Bulan')),monthNumber=MONTHS[normalized(monthLabel)]||0,week=text(rowValue(row,'Weekly')).toUpperCase(),planLineId=text(rowValue(row,'Plan ID Baru')),description=text(rowValue(row,'Deskripsi')),pid=text(rowValue(row,'Paddock')).toUpperCase(),targetAreaHa=num(rowValue(row,'Luas Target(Ha)','Luas Target (Ha)')),variety=text(rowValue(row,'Variety')),sourceStatus='',actualAreaHa=0,balanceHa=0,activity=text(rowValue(row,'Activity')),notes=text(rowValue(row,'Keterangan'))
+    const sourceRow=index+2,rawBulan=text(rowValue(row,'Bulan')),ymMatch=/^(\d{4})-(\d{2})$/.exec(rawBulan)
+    const year=Math.round(num(rowValue(row,'Tahun')))||(ymMatch?Number(ymMatch[1]):0)
+    const monthLabel=ymMatch?rawBulan:rawBulan
+    const monthNumber=ymMatch?Number(ymMatch[2]):(MONTHS[normalized(monthLabel)]||0)
+    const week=text(rowValue(row,'Weekly','Week')).toUpperCase()
+    const planLineId=text(rowValue(row,'Plan ID Baru','Plan Line ID'))
+    const description=text(rowValue(row,'Deskripsi','Description'))
+    const pid=text(rowValue(row,'Paddock')).toUpperCase()
+    const targetAreaHa=num(rowValue(row,'Luas Target(Ha)','Luas Target (Ha)','Target (Ha)'))
+    const variety=text(rowValue(row,'Variety','Master Variety')),sourceStatus='',actualAreaHa=0,balanceHa=0
+    const activity=text(rowValue(row,'Activity'))
+    const notes=text(rowValue(row,'Keterangan','Notes'))
     const completelyBlank=!year&&!monthLabel&&!week&&!planLineId&&!description&&!pid&&!targetAreaHa&&!activity;if(completelyBlank)return
     if(!year||!monthNumber||!week||!planLineId||!description||!pid||!activity){issues.push({level:'ERROR',item:planLineId||`Baris ${sourceRow}`,message:`Baris ${sourceRow}: Tahun, Bulan, Weekly, Plan ID Baru, Deskripsi, Paddock, dan Activity wajib terisi.`});return}
     if(!/^W[1-4]$/.test(week))issues.push({level:'WARNING',item:planLineId,message:`Weekly ${week} di luar pola W1-W4. Nilai tetap disimpan sesuai file.`})
     const occurrence=(seenIds.get(planLineId)||0)+1;seenIds.set(planLineId,occurrence);if(occurrence>1){issues.push({level:'ERROR',item:planLineId,message:`Plan ID Baru duplikat: ${planLineId}. Satu Plan ID hanya boleh mewakili satu record.`});return}
     if(targetAreaHa<=0)issues.push({level:'WARNING',item:planLineId,message:`Luas Target ${formatHa(targetAreaHa)} tidak lebih dari 0. Data historis tetap boleh diimport untuk review.`})
-    const monthKey=`${year}-${pad(monthNumber)}`,inputDate=dateFromValue(rowValue(row,'Input Date'),year,monthNumber),startDate=dateFromValue(rowValue(row,'Start Date'),year,monthNumber),endDate=dateFromValue(rowValue(row,'End Date'),year,monthNumber),calculatedBalanceHa=0
+    const monthKey=`${year}-${pad(monthNumber)}`,inputDate=dateFromValue(rowValue(row,'Input Date','Tanggal Rencana'),year,monthNumber),startDate=dateFromValue(rowValue(row,'Start Date'),year,monthNumber),endDate=dateFromValue(rowValue(row,'End Date'),year,monthNumber),calculatedBalanceHa=0
     const paddock=refs.paddocks.get(pid),prefix=pidPrefix(pid),prefixCompany=refs.companies.find(company=>company.prefixes.map(x=>x.toUpperCase()).includes(prefix)),companyCode=paddock?.companyCode||prefixCompany?.code||''
     if(!paddock)issues.push({level:'INFO',item:planLineId,message:`MASTER PENDING — PID ${pid} belum ditemukan di Master Paddock. Kondisi ini normal untuk paddock yang belum tertanam atau master belum diperbarui. Plan tetap dapat diimport; Farm/Stage/Area Paddock akan dilengkapi saat sinkronisasi master.`})
     if(!companyCode)issues.push({level:'WARNING',item:planLineId,message:`Company untuk PID ${pid} tidak dapat ditentukan dari Master Paddock/prefix.`})

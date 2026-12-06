@@ -72,3 +72,36 @@ test('firestore.rules includes append-only rekaman_ubah, soft-delete rekaman_hap
   assert.match(rules, /match \/import_batch\/\{batchId\}/)
   assert.match(rules, /rejectionReason/)
 })
+
+test('v49.3.0 minor PRD parity: Monthly/BKM export audit, Unit Dispatch import, soft-delete parity, and implement filtering', () => {
+  assert.ok(ALL_EXCEL_SCHEMAS.some(s => s.pageKey === 'monthly_plan'), 'SCHEMA_MONTHLY_PLAN missing from ALL_EXCEL_SCHEMAS')
+
+  const monthlyList = readFileSync(new URL('../src/MonthlyPlanListPanel.tsx', import.meta.url), 'utf8')
+  const monthlyImport = readFileSync(new URL('../src/MonthlyPlanImportPanel.tsx', import.meta.url), 'utf8')
+  const bkm = readFileSync(new URL('../src/BkmWorkspace.tsx', import.meta.url), 'utf8')
+  const dispatch = readFileSync(new URL('../src/UnitDispatchWorkspace.tsx', import.meta.url), 'utf8')
+  const bbm = readFileSync(new URL('../src/BbmRequestWorkspace.tsx', import.meta.url), 'utf8')
+  const resources = readFileSync(new URL('../src/masterOperationalResources.ts', import.meta.url), 'utf8')
+  const archive = readFileSync(new URL('../src/NativeQcArchive.tsx', import.meta.url), 'utf8')
+  const admin = readFileSync(new URL('../src/AdminPages.tsx', import.meta.url), 'utf8')
+
+  assert.match(monthlyList, /logExcelExchangeAudit/)
+  assert.match(monthlyList, /SCHEMA_MONTHLY_PLAN/)
+  assert.match(monthlyList, /recordSoftDelete/)
+  assert.doesNotMatch(monthlyList, /batch\.delete\(/)
+  assert.match(monthlyImport, /Plan Line ID/)
+
+  assert.match(bkm, /logExcelExchangeAudit/)
+  assert.match(bkm, /modul:'rekap_bkm'/)
+
+  assert.match(dispatch, /onImportRows=\{editor\?importDispatchFromExcel:undefined\}/)
+  assert.match(dispatch, /Filter implement unit/)
+  assert.match(bbm, /Filter implement unit BBM/)
+
+  assert.match(resources, /export function unitNumbersForImplement/)
+  assert.match(resources, /key\(row\.implement\)===wantedKey/)
+  assert.match(resources, /key\(unit\.implement\) === wanted/)
+
+  assert.match(archive, /recordSoftDelete\(user,\{tabel:'qc_records'/)
+  assert.match(admin, /'monthly_plans'/)
+})

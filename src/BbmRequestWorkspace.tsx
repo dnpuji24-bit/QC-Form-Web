@@ -88,9 +88,19 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
   const [pendingQueueCount, setPendingQueueCount] = useState(0)
   const [syncing, setSyncing] = useState(false)
   const [paddockOptions, setPaddockOptions] = useState<string[]>([])
-  const [unitOptions, setUnitOptions] = useState<string[]>([])
+  const [unitMeta, setUnitMeta] = useState<Array<{ code: string; implement: string; kind: string }>>([])
+  const [implementFilter, setImplementFilter] = useState('ALL')
   const [visibleColumns, setVisibleColumns] = useState<BbmColumnKey[]>(
     () => BBM_DEFAULT_COLUMNS.map(c => c.key),
+  )
+
+  const implementOptions = useMemo(
+    () => [...new Set(unitMeta.map(u => u.implement).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    [unitMeta],
+  )
+  const filteredUnitMeta = useMemo(
+    () => (implementFilter === 'ALL' ? unitMeta : unitMeta.filter(u => u.implement === implementFilter)),
+    [unitMeta, implementFilter],
   )
 
   const activePriceDoc = useMemo(() => prices.find(p => p.status === 'aktif') || null, [prices])
@@ -134,17 +144,30 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             'bbm_master_paddocks',
             (id, raw) => String(raw.pid || id).trim().toUpperCase() || null,
           ).catch(() => null),
-          loadCollectionOfflineAware<string>(
+          loadCollectionOfflineAware<{ code: string; implement: string; kind: string }>(
             query(collection(firestoreDb, 'master_unit_numbers')),
-            'bbm_master_units',
-            (id, raw) => String(raw.name || raw.code || id).trim() || null,
+            'bbm_master_units_v2',
+            (id, raw) => {
+              if (raw.active === false) return null
+              const code = String(raw.name || raw.code || id).trim()
+              if (!code) return null
+              return {
+                code,
+                implement: String(raw.implement || '').trim(),
+                kind: String(raw.parentUnitName || raw.equipmentType || '').trim(),
+              }
+            },
           ).catch(() => null),
         ])
         if (padRes) {
           setPaddockOptions([...new Set(padRes.items)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
         }
         if (unitRes) {
-          setUnitOptions([...new Set(unitRes.items)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
+          const byCode = new Map<string, { code: string; implement: string; kind: string }>()
+          unitRes.items.forEach(item => {
+            if (!byCode.has(item.code)) byCode.set(item.code, item)
+          })
+          setUnitMeta([...byCode.values()].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })))
         }
       }
     } catch (cause) {
@@ -480,18 +503,37 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
           </div>
 
           <datalist id="bbm-unit-list">
-            {unitOptions.map(code => (
-              <option key={code} value={code} />
+            {filteredUnitMeta.map(u => (
+              <option key={u.code} value={u.code}>
+                {u.implement ? `${u.code} · ${u.implement}` : u.kind ? `${u.code} · ${u.kind}` : u.code}
+              </option>
             ))}
           </datalist>
 
-          <div className="section-head" style={{ marginTop: 10 }}>
+          <div className="section-head" style={{ marginTop: 10, flexWrap: 'wrap', gap: 8 }}>
             <h4>Daftar Unit ({draft.items.length})</h4>
-            {canEdit && (
-              <button type="button" disabled={busy} onClick={addItemRow}>
-                + Tambah Unit
-              </button>
-            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {implementOptions.length > 0 && (
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                  <span>Filter Implement:</span>
+                  <select
+                    aria-label="Filter implement unit BBM"
+                    value={implementFilter}
+                    onChange={e => setImplementFilter(e.target.value)}
+                  >
+                    <option value="ALL">Semua Implement ({unitMeta.length})</option>
+                    {implementOptions.map(imp => (
+                      <option key={imp} value={imp}>{imp}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {canEdit && (
+                <button type="button" disabled={busy} onClick={addItemRow}>
+                  + Tambah Unit
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="table-wrap" style={{ overflowX: 'auto' }}>

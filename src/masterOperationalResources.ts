@@ -21,6 +21,7 @@ export type OperationalResource={
   active:boolean
   parentUnitId?:string
   parentUnitName?:string
+  implement?:string
 }
 
 export const OPERATIONAL_RESOURCE_COLLECTIONS:Record<OperationalResourceKind,string>={
@@ -52,6 +53,7 @@ export async function loadOperationalResources(kind:OperationalResourceKind,serv
       active:row.active!==false,
       parentUnitId:text(row.parentUnitId)||undefined,
       parentUnitName:text(row.parentUnitName)||undefined,
+      implement:text(row.implement)||undefined,
     }
   }).filter(row=>row.name&&row.active).sort((a,b)=>
     (a.parentUnitName||'').localeCompare(b.parentUnitName||'',undefined,{numeric:true})||
@@ -82,22 +84,32 @@ export function mergeResourceNames(...groups:Array<Array<{name:string}|string>>)
   return[...values].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
 }
 
+export function unitNumbersForImplement(resources:OperationalResource[],implementName:string){
+  const wanted=key(implementName)
+  if(!wanted)return resources
+  return resources.filter(row=>row.implement&&key(row.implement)===wanted)
+}
+
 export function unitNumbersForUnit(resources:OperationalResource[],unitName:string,units:OperationalResource[]=[]){
   const wanted=unitName.trim().toLowerCase()
   if(!wanted)return[]
   const unit=units.find(row=>row.name.trim().toLowerCase()===wanted)
+  const wantedKey=key(unitName)
   return resources.filter(row=>
     (unit&&row.parentUnitId===unit.id)||
     (!row.parentUnitId&&String(row.parentUnitName||'').trim().toLowerCase()===wanted)||
-    (!unit&&String(row.parentUnitName||'').trim().toLowerCase()===wanted)
+    (!unit&&String(row.parentUnitName||'').trim().toLowerCase()===wanted)||
+    Boolean(row.implement&&key(row.implement)===wantedKey)
   )
 }
 
 export async function loadUnitNumbersForEquipment(equipmentName: string): Promise<string[]> {
   if (!firestoreDb) throw Error('Firestore belum tersedia.')
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine
+  const reader = offline ? getDocsFromCache : getDocs
   const [equipment, unitNumbers] = await Promise.all([
-    getDocs(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit)),
-    getDocs(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit_number)),
+    reader(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit)),
+    reader(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit_number)),
   ])
   const equipmentById = new Map(equipment.docs.map(item => [item.id, text(item.data().name)]))
   const wanted = key(equipmentName)
@@ -105,7 +117,8 @@ export async function loadUnitNumbersForEquipment(equipmentName: string): Promis
     const raw = item.data()
     const unit = normalizeUnitNumber(item.id, raw)
     const kind = equipmentById.get(unit.parentUnitId) || unit.kind || text(raw.equipmentType)
-    return unit.active && key(kind) === wanted ? [unit.code] : []
+    const matchesImplement = Boolean(unit.implement && key(unit.implement) === wanted)
+    return unit.active && (key(kind) === wanted || matchesImplement) ? [unit.code] : []
   })
   return mergeResourceNames(matching)
 }

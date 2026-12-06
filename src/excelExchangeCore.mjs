@@ -459,6 +459,33 @@ export const SCHEMA_MASTER_ACTIVITY = {
   ],
 }
 
+export const SCHEMA_MONTHLY_PLAN = {
+  pageKey: 'monthly_plan',
+  pageTitle: 'Monthly Plan',
+  formatVersion: 'v1',
+  sheetName: 'Monthly_Plan',
+  filePrefix: 'Monthly_Plan',
+  columns: [
+    { key: 'planLineId', header: 'id_plan', type: 'string', required: true, example: 'MP-202612-0001' },
+    { key: 'monthKey', header: 'periode', type: 'string', required: true, example: '2026-12', note: 'Format YYYY-MM' },
+    { key: 'week', header: 'week', type: 'choice', required: true, choices: ['W1', 'W2', 'W3', 'W4'], example: 'W1' },
+    { key: 'pid', header: 'kode_paddock', type: 'string', required: true, example: 'A01' },
+    { key: 'description', header: 'deskripsi', type: 'string', required: true, example: 'Post Emergence A' },
+    { key: 'activity', header: 'activity', type: 'string', required: true, example: 'Spraying' },
+    { key: 'targetAreaHa', header: 'target_ha', type: 'number', required: true, example: 15.5 },
+    { key: 'woNumber', header: 'no_wo', type: 'string', example: 'WO-001' },
+    { key: 'operationCode', header: 'operation_code', type: 'string', example: '10724488' },
+    { key: 'coaCode', header: 'coa', type: 'string', example: '60100209' },
+    { key: 'department', header: 'department', type: 'string', example: 'Weed Control - Ratoon' },
+    { key: 'plannedShift', header: 'shift_rencana', type: 'string', example: 'ALL' },
+    { key: 'plannedDate', header: 'tanggal_rencana', type: 'date_wit', example: '2026-12-05' },
+    { key: 'variety', header: 'variety', type: 'string', example: 'R570' },
+    { key: 'stage', header: 'stage', type: 'string', example: 'R1' },
+    { key: 'farm', header: 'farm', type: 'string', example: 'Farm 1' },
+    { key: 'notes', header: 'keterangan', type: 'string', example: '' },
+  ],
+}
+
 export const ALL_EXCEL_SCHEMAS = [
   SCHEMA_MASTER_PADDOCK,
   SCHEMA_MASTER_ACTIVITY,
@@ -467,6 +494,7 @@ export const ALL_EXCEL_SCHEMAS = [
   SCHEMA_COMPANY_PREFIX,
   SCHEMA_MASTER_UNIT,
   SCHEMA_UNIT_DISPATCH,
+  SCHEMA_MONTHLY_PLAN,
   SCHEMA_DAILY_PLAN,
   SCHEMA_ACTUAL_PLAN,
   SCHEMA_REKONSILIASI,
