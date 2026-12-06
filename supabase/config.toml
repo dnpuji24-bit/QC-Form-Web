@@ -30,3 +30,11 @@ verify_jwt = false
 
 [functions.qc-photo-sign-uat]
 verify_jwt = false
+
+# Excel archive signer receives Firebase ID tokens (verified in handler).
+[functions.qc-excel-sign]
+verify_jwt = false
+
+# Scheduled 2-year WIT retention job authenticates via X-Retention-Job-Secret header.
+[functions.qc-storage-retention]
+verify_jwt = false

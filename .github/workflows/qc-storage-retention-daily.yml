@@ -1,0 +1,43 @@
+name: QC Storage Retention Daily (2-Year WIT)
+
+on:
+  schedule:
+    # 17:00 UTC === 02:00 WIT (Asia/Jayapura, UTC+9) every day
+    - cron: '0 17 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Jalankan mode simulasi (dryRun=true, tanpa mengubah berkas)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  run-storage-retention:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Supabase qc-storage-retention Edge Function
+        env:
+          RETENTION_SECRET: ${{ secrets.QC_RETENTION_JOB_SECRET }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          if [ -z "$RETENTION_SECRET" ]; then
+            echo "::error::Secret QC_RETENTION_JOB_SECRET belum diatur pada GitHub repository."
+            exit 1
+          fi
+          BODY="{\"dryRun\": ${DRY_RUN}}"
+          HTTP_CODE=$(curl -sS -o retention-response.json -w "%{http_code}" \
+            -X POST "https://mcfwnstdfhhtcbksgrlj.supabase.co/functions/v1/qc-storage-retention" \
+            -H "Content-Type: application/json" \
+            -H "X-Retention-Job-Secret: ${RETENTION_SECRET}" \
+            -d "$BODY")
+          echo "HTTP status: ${HTTP_CODE}"
+          cat retention-response.json
+          echo ""
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "::error::qc-storage-retention mengembalikan HTTP ${HTTP_CODE}"
+            exit 1
+          fi
