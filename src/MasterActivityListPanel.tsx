@@ -4,6 +4,8 @@ import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 import { canEditAccess } from './accessControl'
 import YinYangRefreshButton from './YinYangRefreshButton'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_MASTER_ACTIVITY } from './excelExchange'
 
 type ActivityComponent={sequence:number;label:string;activeIngredient:string;dosePerHa:number;unit:string}
 type ActivityRow={
@@ -124,8 +126,15 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
   function filterStatus(next:'ACTIVE'|'INACTIVE'){setStatus(next);setType('ALL');setSelectedId('')}
   function filterType(next:'SPRAY'|'FERTILIZER'){setType(next);setStatus('ALL');setSelectedId('')}
 
+  const mapActivityExport=(row:ActivityRow)=>({
+    activityCode:row.activityCode,description:row.description,activity:row.activity,
+    type:row.type,activityCategory:row.activityCategory,companyScope:row.companyScope,
+    componentsText:row.components.map(c=>`${c.activeIngredient} ${c.dosePerHa} ${c.unit}/Ha`).join('; '),
+    active:row.active,
+  })
+
   return <section className="master-activity-list">
-    <div className="section-head master-activity-titlebar"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Master Activity</h2></div><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div>
+    <div className="section-head master-activity-titlebar"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Master Activity</h2></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_ACTIVITY} allRows={activities.map(mapActivityExport)} filteredRows={filtered.map(mapActivityExport)} user={user} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
     {message&&<div className="alert">{message}</div>}
 
     <div className="panel premium-filter-panel master-filter-panel">

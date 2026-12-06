@@ -32,6 +32,7 @@ const entries=[
  {key:'daily',title:'Daily Plan',permissions:['data_plan_daily','data_plan_daily_import']},
  {key:'actual',title:'Actual Plan',permissions:['data_plan_actual','data_plan_actual_import']},
  {key:'bkm',title:'Rekap BKM',permissions:['data_plan_actual']},
+ {key:'reconciliation',title:'Rekonsiliasi',permissions:['data_plan_reconciliation']},
  {key:'unclear',title:'Pekerjaan Belum Jelas',permissions:['data_plan_reconciliation','data_plan_daily','data_plan_actual']},
  {key:'summary',title:'Laporan (Summary & Calendar)',permissions:['data_plan_summary','data_plan_daily','data_plan_actual']},
  {key:'units',title:'Unit Management',permissions:['data_unit_dispatch']},
@@ -104,6 +105,8 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
     return <Suspense fallback={<p role="status">Memuat Actual Plan…</p>}><PlanWorkspace embedded requestedTab="actual" user={user}/></Suspense>
    case 'bkm':
     return <BkmWorkspace user={user} offlineOnly/>
+   case 'reconciliation':
+    return <Suspense fallback={<p role="status">Memuat Rekonsiliasi…</p>}><PlanWorkspace embedded requestedTab="reconciliation" user={user}/></Suspense>
    case 'unclear':
     return <Suspense fallback={<p role="status">Memuat Pekerjaan Belum Jelas…</p>}><UnclearWorkWorkspace user={user} onOpenActual={()=>setSelected('actual')}/></Suspense>
    case 'summary':

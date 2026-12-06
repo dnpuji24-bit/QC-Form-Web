@@ -11,15 +11,16 @@ import { operationalSaveEnabled } from './qcOperationalAdapters'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { onAuthStateChanged } from 'firebase/auth'
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { qcApi } from './api'
 import { queuedRecords, retryQueuedRecord, verifyQueuedQcOnServer } from './offline'
-import { firebaseAuth } from './firebase'
+import { firebaseAuth, firestoreDb } from './firebase'
 import { subscribeQcRecords } from './firestoreRealtime'
 import SprayForm from './SprayForm'
 import FertilizerForm from './FertilizerForm'
 import { ActivityLogs } from './AdminPages'
 import { canActOnQcReport, canEditAccess, canViewAccess } from './accessControl'
-import { canModifyFinalRecord } from './finalRecordGovernance'
+import { canModifyFinalRecord, logFinalRecordChanges } from './finalRecordGovernance'
 import { UploadStatusPill, uploadStatusInfo } from './UploadStatus'
 import type { MasterData, QcRecord, User } from './types'
 import YinYangRefreshButton from './YinYangRefreshButton'
@@ -160,6 +161,31 @@ export default function App({user,requestedView,onViewChange}:{user:User;request
   }catch(error){setMessage(errorText(error)||'Pemeriksaan Firestore gagal. Data lokal tetap tersimpan.')}
   finally{setBusy(false)}
  }
+ async function unfinalizeRecord(record:QcRecord){
+    if(!canModifyFinalRecord(user)){setMessage('Membatalkan finalisasi membutuhkan izin Ubah Rekaman Final.');return}
+    if(!isOperationalQcId(record.id)||record.saveType!=='uploaded'){setMessage('Hanya rekaman QC final operasional yang dapat dikembalikan ke draft.');return}
+    if(!navigator.onLine||!firestoreDb){setMessage('Pembatalan finalisasi QC membutuhkan koneksi internet.');return}
+    const reason=window.prompt('Alasan membatalkan finalisasi QC '+record.paddock+' ('+record.date+') agar kembali ke draft (min. 3 karakter):','')
+    if(reason===null)return
+    if(reason.trim().length<3){setMessage('Alasan pembatalan finalisasi wajib diisi minimal 3 karakter.');return}
+    setBusy(true);setMessage('')
+    try{
+      const actor=user.username||user.fullName
+      const nowIso=new Date().toISOString()
+      await updateDoc(doc(firestoreDb,'qc_records',record.id),{
+        saveType:'ready',uploadState:'ready',uploadStateUpdatedAt:nowIso,
+        unfinalizedBy:actor,unfinalizedReason:reason.trim(),
+        updatedAt:serverTimestamp(),updatedBy:actor,
+      })
+      await logFinalRecordChanges(user,{
+        tabel:'qc_records',idRekaman:record.id,
+        changes:[{kolom:'saveType',nilaiLama:'uploaded',nilaiBaru:'ready'}],
+        alasan:reason.trim(),
+      })
+      setRecords(old=>old.map(item=>item.id===record.id?{...item,saveType:'ready',uploadState:'ready',uploadStateUpdatedAt:nowIso}:item))
+      setMessage('Finalisasi QC dibatalkan (kembali ke draft) dan tercatat di Activity Logs.')
+    }catch(error){setMessage(error instanceof Error?error.message:'Pembatalan finalisasi QC gagal.')}finally{setBusy(false)}
+ }
  async function remove(record:QcRecord){
     if(!canArchiveQc(user,record)){setMessage('Pengarsipan belum tersedia untuk record ini.');return}
     if(!navigator.onLine){setMessage('Pengarsipan membutuhkan koneksi internet.');return}
@@ -193,9 +219,9 @@ export default function App({user,requestedView,onViewChange}:{user:User;request
     {view==='records'&&user.role==='owner'&&<NativeQcArchive/>}
     {view==='records'&&canViewAccess(user,'qc_records')&&<Records records={records} user={user} loading={busy}
       preset={recordPreset} onRefresh={()=>{if(firebaseAuth?.currentUser)setMessage('Data QC realtime aktif; data diperbarui otomatis dari Firestore.');else void refreshRecords()}}
-      onEdit={startEdit} onDelete={r=>void remove(r)} onFinalize={r=>void finalize(r)}
+      onEdit={startEdit} onDelete={r=>void remove(r)} onFinalize={r=>void finalize(r)} onUnfinalize={r=>void unfinalizeRecord(r)}
       onRetry={r=>void retryUpload(r)} onRetrySave={r=>void retryFirestoreSave(r)}/>}
-    {view==='logs'&&canLogs(user)&&<ActivityLogs/>}
+    {view==='logs'&&canLogs(user)&&<ActivityLogs user={user}/>}
     {view==='settings'&&canViewAccess(user,'qc_settings')&&<NativeAccountSettings user={user}/>}
    </div>
   </main>
@@ -252,7 +278,7 @@ function buildMultiPaddockExportRows(records:QcRecord[]):ExportCell[][]{
 
 function recordSearchText(record:QcRecord){const direct=Object.entries(record).filter(([key,value])=>!/photo|base64/i.test(key)&&(typeof value==='string'||typeof value==='number'||typeof value==='boolean')).map(([,value])=>String(value));const nested=[...(Array.isArray(record.pengisianList)?record.pengisianList:[]),...(Array.isArray(record.holdIntervals)?record.holdIntervals:[]),...(Array.isArray(record.paddockWorks)?record.paddockWorks:[]),...(Array.isArray(record.multiMaterialSources)?record.multiMaterialSources:[])].flatMap(item=>Object.entries(item as Record<string,unknown>).filter(([key,value])=>!/photo|base64/i.test(key)&&(typeof value==='string'||typeof value==='number'||typeof value==='boolean')).map(([,value])=>String(value)));return[...direct,...nested].join(' ').toLowerCase()}
 
-function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRetrySave,onEdit,onDelete}:{records:QcRecord[];user:User;loading:boolean;preset:RecordPreset;onRefresh:()=>void;onFinalize:(record:QcRecord)=>void;onRetry:(record:QcRecord)=>void;onRetrySave:(record:QcRecord)=>void;onEdit:(record:QcRecord)=>void;onDelete:(record:QcRecord)=>void}){const[query,setQuery]=useState(''),[type,setType]=useState<'all'|'spray'|'fertilizer'>('all'),[date,setDate]=useState(''),[mandor,setMandor]=useState(''),[saveType,setSaveType]=useState('all'),[reportRecord,setReportRecord]=useState<QcRecord|null>(null),[historicalRecord,setHistoricalRecord]=useState<QcRecord|null>(null),[showAll,setShowAll]=useState(false),[exporting,setExporting]=useState(false);useEffect(()=>{setQuery(preset.query||'');setType(preset.type||'all');setDate(preset.date||'');setMandor(preset.mandor||'');setSaveType(preset.saveType||'all')},[preset]);const mandors=useMemo(()=>[...new Set(records.map(r=>String(r.name||'')).filter(Boolean))].sort(),[records]),searchable=useMemo(()=>records.map(record=>({record,text:recordSearchText(record)})),[records]),filtered=useMemo(()=>{const needle=query.trim().toLowerCase();return searchable.filter(({record,text})=>{if(type!=='all'&&record.formType!==type)return false;if(date&&record.date!==date)return false;if(mandor&&String(record.name||'')!==mandor)return false;if(saveType==='uploaded'&&record.saveType!=='uploaded')return false;if(saveType==='pending'&&record.saveType==='uploaded')return false;return!needle||text.includes(needle)}).map(({record})=>record)},[searchable,query,type,date,mandor,saveType]);const visibleRecords=useMemo(()=>showAll?filtered:filtered.slice(0,100),[filtered,showAll]);useEffect(()=>{setShowAll(false)},[query,type,date,mandor,saveType]);async function exportExcel(){setExporting(true);try{const XLSX=await import('xlsx'),sprayRows=buildSprayExportRows(filtered),fertRows=buildFertilizerExportRows(filtered),spraySheet=XLSX.utils.aoa_to_sheet([Array.from(SPRAY_EXPORT_HEADERS),...sprayRows]),fertSheet=XLSX.utils.aoa_to_sheet([Array.from(FERTILIZER_EXPORT_HEADERS),...fertRows]),multiRows=buildMultiPaddockExportRows(filtered),workbook=XLSX.utils.book_new();const widths=(headers:readonly string[])=>headers.map(header=>({wch:/Catatan|Noted|Foto QC|Record ID/i.test(header)?34:/Name|Paddock|Activity|Deskripsi|Pesticide|Jenis Pupuk/i.test(header)?22:Math.min(18,Math.max(10,header.length+2))}));spraySheet['!cols']=widths(SPRAY_EXPORT_HEADERS);fertSheet['!cols']=widths(FERTILIZER_EXPORT_HEADERS);spraySheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(SPRAY_EXPORT_HEADERS.length-1)}${Math.max(1,sprayRows.length+1)}`};fertSheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(FERTILIZER_EXPORT_HEADERS.length-1)}${Math.max(1,fertRows.length+1)}`};XLSX.utils.book_append_sheet(workbook,spraySheet,'Form QC Spray');XLSX.utils.book_append_sheet(workbook,fertSheet,'Form QC Fertilizer');if(multiRows.length){const sheet=XLSX.utils.aoa_to_sheet([Array.from(MULTI_PADDOCK_EXPORT_HEADERS),...multiRows]);sheet['!cols']=widths(MULTI_PADDOCK_EXPORT_HEADERS);XLSX.utils.book_append_sheet(workbook,sheet,'QC Multi-Paddock')}XLSX.writeFile(workbook,`Application_QC_Form_${new Date().toISOString().slice(0,10)}.xlsx`)}finally{setExporting(false)}}function sessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))).length}function pendingSessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))&&canFinalize(user,item)).length}
+function Records({records,user,loading,preset,onRefresh,onFinalize,onUnfinalize,onRetry,onRetrySave,onEdit,onDelete}:{records:QcRecord[];user:User;loading:boolean;preset:RecordPreset;onRefresh:()=>void;onFinalize:(record:QcRecord)=>void;onUnfinalize:(record:QcRecord)=>void;onRetry:(record:QcRecord)=>void;onRetrySave:(record:QcRecord)=>void;onEdit:(record:QcRecord)=>void;onDelete:(record:QcRecord)=>void}){const[query,setQuery]=useState(''),[type,setType]=useState<'all'|'spray'|'fertilizer'>('all'),[date,setDate]=useState(''),[mandor,setMandor]=useState(''),[saveType,setSaveType]=useState('all'),[reportRecord,setReportRecord]=useState<QcRecord|null>(null),[historicalRecord,setHistoricalRecord]=useState<QcRecord|null>(null),[showAll,setShowAll]=useState(false),[exporting,setExporting]=useState(false);useEffect(()=>{setQuery(preset.query||'');setType(preset.type||'all');setDate(preset.date||'');setMandor(preset.mandor||'');setSaveType(preset.saveType||'all')},[preset]);const mandors=useMemo(()=>[...new Set(records.map(r=>String(r.name||'')).filter(Boolean))].sort(),[records]),searchable=useMemo(()=>records.map(record=>({record,text:recordSearchText(record)})),[records]),filtered=useMemo(()=>{const needle=query.trim().toLowerCase();return searchable.filter(({record,text})=>{if(type!=='all'&&record.formType!==type)return false;if(date&&record.date!==date)return false;if(mandor&&String(record.name||'')!==mandor)return false;if(saveType==='uploaded'&&record.saveType!=='uploaded')return false;if(saveType==='pending'&&record.saveType==='uploaded')return false;return!needle||text.includes(needle)}).map(({record})=>record)},[searchable,query,type,date,mandor,saveType]);const visibleRecords=useMemo(()=>showAll?filtered:filtered.slice(0,100),[filtered,showAll]);useEffect(()=>{setShowAll(false)},[query,type,date,mandor,saveType]);async function exportExcel(){setExporting(true);try{const XLSX=await import('xlsx'),sprayRows=buildSprayExportRows(filtered),fertRows=buildFertilizerExportRows(filtered),spraySheet=XLSX.utils.aoa_to_sheet([Array.from(SPRAY_EXPORT_HEADERS),...sprayRows]),fertSheet=XLSX.utils.aoa_to_sheet([Array.from(FERTILIZER_EXPORT_HEADERS),...fertRows]),multiRows=buildMultiPaddockExportRows(filtered),workbook=XLSX.utils.book_new();const widths=(headers:readonly string[])=>headers.map(header=>({wch:/Catatan|Noted|Foto QC|Record ID/i.test(header)?34:/Name|Paddock|Activity|Deskripsi|Pesticide|Jenis Pupuk/i.test(header)?22:Math.min(18,Math.max(10,header.length+2))}));spraySheet['!cols']=widths(SPRAY_EXPORT_HEADERS);fertSheet['!cols']=widths(FERTILIZER_EXPORT_HEADERS);spraySheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(SPRAY_EXPORT_HEADERS.length-1)}${Math.max(1,sprayRows.length+1)}`};fertSheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(FERTILIZER_EXPORT_HEADERS.length-1)}${Math.max(1,fertRows.length+1)}`};XLSX.utils.book_append_sheet(workbook,spraySheet,'Form QC Spray');XLSX.utils.book_append_sheet(workbook,fertSheet,'Form QC Fertilizer');if(multiRows.length){const sheet=XLSX.utils.aoa_to_sheet([Array.from(MULTI_PADDOCK_EXPORT_HEADERS),...multiRows]);sheet['!cols']=widths(MULTI_PADDOCK_EXPORT_HEADERS);XLSX.utils.book_append_sheet(workbook,sheet,'QC Multi-Paddock')}XLSX.writeFile(workbook,`Application_QC_Form_${new Date().toISOString().slice(0,10)}.xlsx`)}finally{setExporting(false)}}function sessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))).length}function pendingSessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))&&canFinalize(user,item)).length}
 
   const columns: TableColumnsType<QcRecord> = [
     { key: 'date', title: 'Tanggal', dataIndex: 'date', width: 108 },
@@ -278,6 +304,7 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
       const pendingSize = canUpload ? pendingSessionSize(record) : 0
       const uploadInfo = uploadStatusInfo(record)
       const historicalFirestoreCheck = !isOperationalQcId(record.id)
+      const canRevertFinal = record.saveType === 'uploaded' && isOperationalQcId(record.id) && canModifyFinalRecord(user)
       return <div className="row-actions">
         {editable && <Button size="small" onClick={() => onEdit(record)}>{record.saveType === 'uploaded' ? 'Koreksi' : 'Edit Session'}</Button>}
         {(!editable || user.role==='owner'&&record.multiPaddockMode) && canCorrectOperationalQc(user, record) && <Button size="small" disabled={loading}
@@ -288,6 +315,7 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onRetry,onRet
         {canUpload && <Button size="small" type="primary" disabled={loading} onClick={() => onFinalize(record)}>
           {pendingSize > 1 ? `Upload ${pendingSize} Unit` : 'Upload'}
         </Button>}
+        {canRevertFinal && <Button size="small" disabled={loading} onClick={() => onUnfinalize(record)}>Batal Final</Button>}
         {record.firestoreSaveState === 'queued' && <Button size="small" disabled={loading}
           title={historicalFirestoreCheck ? 'Pemeriksaan hanya membaca Firestore; migrasi QC lama memerlukan verifikasi riwayat.' : 'Ulang sinkronisasi dan periksa konfirmasi Firestore'}
           onClick={() => onRetrySave(record)}>{historicalFirestoreCheck ? 'Periksa Firestore' : 'Sinkronisasi QC'}</Button>}

@@ -387,12 +387,87 @@ export const SCHEMA_REKONSILIASI = {
   ],
 }
 
+export const SCHEMA_DAILY_PLAN = {
+  pageKey: 'daily_plan',
+  pageTitle: 'Daily Plan',
+  formatVersion: 'v1',
+  sheetName: 'Daily_Plan',
+  filePrefix: 'Daily_Plan',
+  columns: [
+    { key: 'dailyPlanId', header: 'id_plan', type: 'string', example: 'DP-20261205-0001' },
+    { key: 'date', header: 'tanggal', type: 'date_wit', required: true, example: '2026-12-05' },
+    { key: 'shift', header: 'shift', type: 'string', required: true, example: '1' },
+    { key: 'companyCode', header: 'company', type: 'string', example: 'GPA' },
+    { key: 'farm', header: 'farm', type: 'string', example: 'Farm 1' },
+    { key: 'pid', header: 'kode_paddock', type: 'string', required: true, example: 'A01' },
+    { key: 'woNumber', header: 'no_wo', type: 'string', example: 'WO-001' },
+    { key: 'operationCode', header: 'operation_code', type: 'string', example: '107241' },
+    { key: 'activity', header: 'activity', type: 'string', required: true, example: 'Spraying' },
+    { key: 'description', header: 'deskripsi', type: 'string', example: 'Post Emergence A' },
+    { key: 'areaHa', header: 'target_ha', type: 'number', required: true, example: 12.5 },
+    { key: 'manpower', header: 'hk', type: 'number', example: 4 },
+    { key: 'unitName', header: 'unit', type: 'string', example: 'Boom Sprayer' },
+    { key: 'foreman', header: 'mandor', type: 'string', example: 'Mandor A' },
+    { key: 'statusKerja', header: 'status_kerja', type: 'choice', choices: ['rencana', 'dikerjakan', 'sebagian', 'selesai', 'batal'], example: 'rencana' },
+    { key: 'cancelReason', header: 'alasan_batal', type: 'string', example: '' },
+    { key: 'notes', header: 'catatan', type: 'string', example: '' },
+  ],
+}
+
+export const SCHEMA_ACTUAL_PLAN = {
+  pageKey: 'actual_plan',
+  pageTitle: 'Actual Plan',
+  formatVersion: 'v1',
+  sheetName: 'Actual_Plan',
+  filePrefix: 'Actual_Plan',
+  columns: [
+    { key: 'actualReportId', header: 'id_actual', type: 'string', example: 'AR-20261205-0001' },
+    { key: 'dailyPlanId', header: 'id_plan_daily', type: 'string', example: 'DP-20261205-0001' },
+    { key: 'date', header: 'tanggal', type: 'date_wit', required: true, example: '2026-12-05' },
+    { key: 'shift', header: 'shift', type: 'string', required: true, example: '1' },
+    { key: 'companyCode', header: 'company', type: 'string', example: 'GPA' },
+    { key: 'farm', header: 'farm', type: 'string', example: 'Farm 1' },
+    { key: 'pid', header: 'kode_paddock', type: 'string', required: true, example: 'A01' },
+    { key: 'woNumber', header: 'no_wo', type: 'string', example: 'WO-001' },
+    { key: 'activity', header: 'activity', type: 'string', required: true, example: 'Spraying' },
+    { key: 'actualAreaHa', header: 'realisasi_ha', type: 'number', required: true, example: 12.0 },
+    { key: 'plannedDailyAreaHa', header: 'target_daily_ha', type: 'number', example: 12.5 },
+    { key: 'dailyVarianceHa', header: 'selisih_ha', type: 'number', example: 0.5 },
+    { key: 'manpower', header: 'hk', type: 'number', example: 4 },
+    { key: 'unitName', header: 'unit', type: 'string', example: 'Boom Sprayer' },
+    { key: 'foreman', header: 'mandor', type: 'string', example: 'Mandor A' },
+    { key: 'sumber', header: 'sumber', type: 'choice', choices: ['manual', 'impor', 'QC'], example: 'manual' },
+    { key: 'notes', header: 'alasan', type: 'string', example: '' },
+  ],
+}
+
+export const SCHEMA_MASTER_ACTIVITY = {
+  pageKey: 'master_activity',
+  pageTitle: 'Master Activity',
+  formatVersion: 'v1',
+  sheetName: 'Master_Activity',
+  filePrefix: 'Master_Activity',
+  columns: [
+    { key: 'activityCode', header: 'kode_activity', type: 'string', example: 'ACT-001' },
+    { key: 'description', header: 'deskripsi', type: 'string', required: true, example: 'Post Emergence A' },
+    { key: 'activity', header: 'nama', type: 'string', required: true, example: 'Post Emergence' },
+    { key: 'type', header: 'jenis', type: 'string', required: true, example: 'SPRAY' },
+    { key: 'activityCategory', header: 'kategori', type: 'string', example: 'HERBICIDE' },
+    { key: 'companyScope', header: 'scope', type: 'string', example: 'GLOBAL' },
+    { key: 'componentsText', header: 'komposisi_bahan', type: 'string', example: 'Glyphosate 2 L/Ha' },
+    { key: 'active', header: 'status', type: 'boolean', required: true, example: 'AKTIF' },
+  ],
+}
+
 export const ALL_EXCEL_SCHEMAS = [
   SCHEMA_MASTER_PADDOCK,
+  SCHEMA_MASTER_ACTIVITY,
   SCHEMA_MASTER_RESOURCE,
   SCHEMA_MASTER_KARYAWAN,
   SCHEMA_COMPANY_PREFIX,
   SCHEMA_MASTER_UNIT,
   SCHEMA_UNIT_DISPATCH,
+  SCHEMA_DAILY_PLAN,
+  SCHEMA_ACTUAL_PLAN,
   SCHEMA_REKONSILIASI,
 ]
