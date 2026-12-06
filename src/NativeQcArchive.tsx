@@ -8,6 +8,7 @@ import {qcFirestoreOnly} from './qcCutover'
 import {isOperationalQcId} from './qcOperationalFormBridge'
 import {canActOnQcReport} from './accessControl'
 import {archiveQcReportInFirestore} from './qcReportArchiveFirestore.mjs'
+import {recordSoftDelete} from './finalRecordGovernance'
 import type {QcRecord,User} from './types'
 
 export const nativeArchiveEnabled=nativePortalEnabled&&qcFirestoreOnly&&import.meta.env.VITE_QC_NATIVE_ARCHIVE==='true'&&Boolean(import.meta.env.VITE_QC_NATIVE_ADMIN_URL)
@@ -31,6 +32,7 @@ export async function archiveQcFromPortal(user:User,record:QcRecord,reason:strin
  try{
   await archiveQcReportInFirestore({db,uid,currentUid:()=>firebaseAuth?.currentUser?.uid??null,id:record.id,
    baseRevision:record.clientRevision,reason,operationId:crypto.randomUUID()})
+  await recordSoftDelete(user,{tabel:'qc_records',idRekaman:record.id,alasan:reason,snapshot:{formType:record.formType,paddock:record.paddock,date:record.date,shift:record.shift}}).catch(()=>{})
  }catch(error){
   if(error instanceof Error&&error.message==='QC_REVISION_CONFLICT')throw Error('Laporan sudah berubah. Muat data terbaru sebelum menghapus.')
   if(error instanceof Error&&error.message==='QC_ACTUAL_LINK_CONFLICT')throw Error('Actual Plan terkait perlu diperiksa sebelum laporan dapat dihapus.')

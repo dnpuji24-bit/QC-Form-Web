@@ -61,7 +61,7 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
   const[tab,setTab]=useState<Tab>('units')
   const[date,setDate]=useState(initialDate||dateToday()),[shift,setShift]=useState('1')
   const[kinds,setKinds]=useState<Kind[]>([]),[units,setUnits]=useState<UnitNumber[]>([]),[events,setEvents]=useState<UnitEvent[]>([]),[assignments,setAssignments]=useState<UnitAssignment[]>([]),[requirements,setRequirements]=useState<UnitRequirement[]>([])
-  const[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState('')
+  const[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[implementFilter,setImplementFilter]=useState('ALL')
   const[focusWork,setFocusWork]=useState(''),[slotUnit,setSlotUnit]=useState(''),[start,setStart]=useState('08:00'),[end,setEnd]=useState('10:00')
   const[dispatchSearch,setDispatchSearch]=useState(''),[assignmentNotes,setAssignmentNotes]=useState(''),[noteDrafts,setNoteDrafts]=useState<Record<string,string>>({})
   const[replacementOf,setReplacementOf]=useState('')
@@ -190,12 +190,44 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
       setEventNote('');setMessage('Kondisi unit tercatat. '+(eventType==='BREAKDOWN'?'Unit langsung tidak tersedia.':'Status berubah sesuai tahap pemeriksaan.'));refresh()
     }catch(e){setMessage(e instanceof Error?e.message:'Kejadian unit gagal dicatat.')}finally{setBusy(false)}
   }
+  const implementOptions=useMemo(()=>[...new Set(units.map(u=>u.implement).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[units])
+  async function importDispatchFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!editor)throw Error('Hak akses Edit Unit Dispatch belum diberikan.')
+    const{db,uid,name}=await currentActor()
+    const fresh=await Promise.all([getDocsFromServer(collection(db,'unit_events')),getDocsFromServer(collection(db,'unit_assignments'))])
+    const latestEvents=fresh[0].docs.map(d=>normalizeEvent(d.id,d.data() as Raw))
+    const latestAssignments=fresh[1].docs.map(d=>normalizeAssignment(d.id,d.data() as Raw))
+    const byCode=new Map(units.map(u=>[u.code.toUpperCase(),u]))
+    let applied=0,skipped=0
+    for(const item of importedRows){
+      const rowDate=clean(item.date),rowShift=clean(item.shift),code=clean(item.unitCode).toUpperCase()
+      const rowStart=clean(item.startTime)||'08:00',rowEnd=clean(item.endTime)||'10:00'
+      const unit=byCode.get(code)
+      const win=timeWindow(rowDate,rowShift,rowStart,rowEnd)
+      if(!unit||!['1','2'].includes(rowShift)||!win){skipped++;continue}
+      if(conditionAt(latestEvents,unit.id,win.startMinute)!=='READY'||assignmentConflict(latestAssignments,unit.id,win)){skipped++;continue}
+      const pids=clean(item.pidsText).split(/[;,]+/).map(s=>s.trim().toUpperCase()).filter(Boolean)
+      const activity=clean(item.activity),woNumber=clean(item.woNumber)
+      const id='ua_'+idNew()
+      const workGroupId='wg_imp_'+rowDate.replaceAll('-','')+'_'+rowShift+'_'+(woNumber||pids[0]||unit.code).replace(/[^A-Za-z0-9_-]/g,'-')
+      await setDoc(doc(db,'unit_assignments',id),{
+        unitId:unit.id,unitCode:unit.code,workGroupId,date:rowDate,shift:rowShift,
+        startTime:rowStart,endTime:rowEnd,...win,activity,woNumber,pids,status:'ASSIGNED',
+        notes:'Diimpor via Excel Unit Dispatch',requirementId:'primary',unitName:unit.implement||unit.kind,
+        replacesAssignmentId:'',createdByUid:uid,createdBy:name,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),
+      })
+      latestAssignments.push({id,unitId:unit.id,unitCode:unit.code,workGroupId,date:rowDate,shift:rowShift,startTime:rowStart,endTime:rowEnd,...win,activity,woNumber,pids,status:'ASSIGNED',notes:''})
+      applied++
+    }
+    refresh()
+    return {applied,skipped,message:`Impor Unit Dispatch selesai: ${applied} penugasan ditambahkan${skipped?`, ${skipped} dilewati (unit/jadwal tidak valid atau bentrok)`:''}.`}
+  }
   const filterText=search.toLowerCase()
-  const filteredUnits=units.filter(u=>(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText))
+  const filteredUnits=units.filter(u=>(implementFilter==='ALL'||u.implement===implementFilter)&&(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText))
   const unitFocus=units.find(u=>u.id===focusUnit)
   return <section className="unit-dispatch-workspace">
     <PlanOfflineBanner />
-    <div className="section-head"><div><div className="eyebrow">RESOURCE MANAGEMENT</div><h2>Unit Management</h2><p className="muted">Dispatch dan tabel Master Unit seperti Excel. Semua unit dapat dipakai di Shift 1 & 2 selama jadwal tidak bentrok. Tanpa approval Ready.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_UNIT_DISPATCH} allRows={assignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} filteredRows={shiftAssignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} user={user} onStatus={setMessage}/><button type="button" disabled={loading} onClick={refresh}>↻ Refresh</button></div></div>
+    <div className="section-head"><div><div className="eyebrow">RESOURCE MANAGEMENT</div><h2>Unit Management</h2><p className="muted">Dispatch dan tabel Master Unit seperti Excel. Semua unit dapat dipakai di Shift 1 & 2 selama jadwal tidak bentrok. Tanpa approval Ready.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_UNIT_DISPATCH} allRows={assignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} filteredRows={shiftAssignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} user={user} onStatus={setMessage} onImportRows={editor?importDispatchFromExcel:undefined}/><button type="button" disabled={loading} onClick={refresh}>↻ Refresh</button></div></div>
     {message&&<div role="status" className="alert">{message}</div>}
     <PageTabs<Tab>
       ariaLabel="Menu Unit Management"
@@ -270,7 +302,7 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
                       <div className="form-grid">
                         <label>Jam mulai<input type="time" value={start} onChange={e=>setStart(e.target.value)}/></label>
                         <label>Jam selesai<input type="time" value={end} onChange={e=>setEnd(e.target.value)}/></label>
-                        <label>Kode unit<select value={slotUnit} onChange={e=>setSlotUnit(e.target.value)}><option value="">Pilih unit Ready…</option>{availableFor(r).map(u=><option key={u.id} value={u.id}>{u.code} · {u.kind}</option>)}</select></label>
+                        <label>Kode unit<select value={slotUnit} onChange={e=>setSlotUnit(e.target.value)}><option value="">Pilih unit Ready…</option>{availableFor(r).map(u=><option key={u.id} value={u.id}>{u.code} · {u.kind}{u.implement?' · '+u.implement:''}</option>)}</select></label>
                       </div>
                       <label>Keterangan penugasan<input value={assignmentNotes} onChange={e=>setAssignmentNotes(e.target.value)} placeholder="Misalnya: alokasi water tank ke A-007"/></label>
                       {replacementOf&&<small className="muted">Menggantikan {sourceAssignment?.unitCode||replacementOf}. Histori penugasan lama tetap tersimpan.</small>}
@@ -287,7 +319,13 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
         </div>
       </div>
       <div className="panel"><h3>Unit Fisik & Standby Otomatis</h3>
-        <input aria-label="Cari unit" placeholder="Cari kode unit, equipment, implement…" value={search} onChange={e=>setSearch(e.target.value)}/>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+          <input style={{flex:'1 1 220px'}} aria-label="Cari unit" placeholder="Cari kode unit, equipment, implement…" value={search} onChange={e=>setSearch(e.target.value)}/>
+          {implementOptions.length>0&&<select aria-label="Filter implement unit" value={implementFilter} onChange={e=>setImplementFilter(e.target.value)}>
+            <option value="ALL">Semua Implement ({units.length})</option>
+            {implementOptions.map(imp=><option key={imp} value={imp}>{imp}</option>)}
+          </select>}
+        </div>
         <div style={{maxHeight:360,overflowY:'auto',marginTop:10,display:'grid',gap:6}}>{filteredUnits.map(u=>{
           const state=conditionAt(events,u.id,nowMinute)
           const busy=activeAtTime(u.id)

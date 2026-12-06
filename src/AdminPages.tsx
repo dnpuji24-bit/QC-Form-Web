@@ -18,7 +18,7 @@ type SoftDeleteRow = {
   waktuPulihWit: string
 }
 
-const RESTORABLE_TABLES = new Set(['bbm_requests', 'daily_plans', 'daily_reports', 'record_cultivator'])
+const RESTORABLE_TABLES = new Set(['bbm_requests', 'monthly_plans', 'daily_plans', 'daily_reports', 'record_cultivator'])
 
 const formatLogTime = (value: unknown) => {
   const raw = String(value || '')
@@ -120,7 +120,7 @@ export function ActivityLogs({ user }: { user?: User }) {
     if (dateFilter && logDateKeyWit(log.Timestamp) !== dateFilter) return false
     return !query.trim() || JSON.stringify(log).toLowerCase().includes(query.toLowerCase())
   }), [logs, query, actorFilter, actionFilter, dateFilter])
-  const activeSoftDeleted = useMemo(() => deletedRows.filter(r => !r.dipulihkanOleh && RESTORABLE_TABLES.has(r.tabel)), [deletedRows])
+  const activeSoftDeleted = useMemo(() => deletedRows.filter(r => !r.dipulihkanOleh && (RESTORABLE_TABLES.has(r.tabel) || r.tabel === 'qc_records')), [deletedRows])
 
   return <section>
     <div className="section-head"><div><div className="eyebrow">AUDIT TRAIL (WIT)</div><h2>Activity Logs</h2></div><YinYangRefreshButton busy={busy} label="Refresh" onClick={() => void load()} /></div>
@@ -153,7 +153,7 @@ export function ActivityLogs({ user }: { user?: User }) {
               <td><strong>{item.idRekaman}</strong></td>
               <td>{item.dihapusOleh}</td>
               <td>{item.alasan}</td>
-              <td><button type="button" disabled={restoringId === item.id || busy} onClick={() => void restoreDeleted(item)}>{restoringId === item.id ? 'Memulihkan…' : 'Pulihkan Rekaman'}</button></td>
+              <td>{RESTORABLE_TABLES.has(item.tabel) ? <button type="button" disabled={restoringId === item.id || busy} onClick={() => void restoreDeleted(item)}>{restoringId === item.id ? 'Memulihkan…' : 'Pulihkan Rekaman'}</button> : <span className="badge">Pulihkan via QC Archive (Data QC)</span>}</td>
             </tr>)}
           </tbody>
         </table>

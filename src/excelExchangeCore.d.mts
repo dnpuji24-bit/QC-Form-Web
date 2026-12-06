@@ -60,6 +60,7 @@ export declare const SCHEMA_MASTER_KARYAWAN: ExcelPageSchema
 export declare const SCHEMA_COMPANY_PREFIX: ExcelPageSchema
 export declare const SCHEMA_MASTER_UNIT: ExcelPageSchema
 export declare const SCHEMA_UNIT_DISPATCH: ExcelPageSchema
+export declare const SCHEMA_MONTHLY_PLAN: ExcelPageSchema
 export declare const SCHEMA_DAILY_PLAN: ExcelPageSchema
 export declare const SCHEMA_ACTUAL_PLAN: ExcelPageSchema
 export declare const SCHEMA_REKONSILIASI: ExcelPageSchema
