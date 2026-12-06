@@ -46,6 +46,8 @@ export function safeFirebaseProfileMessage(error){
    return 'Akun Firebase dikenali, tetapi UID/email tidak cocok dengan profil Firestore. Perlu pemeriksaan Owner tanpa mengubah data.'
  if(cause==='AUTH_PROFILE_INVALID')
    return 'Akun Firebase dikenali, tetapi struktur role atau profil Firestore tidak valid.'
+ if(cause==='AUTH_SESSION_REVOKED')
+   return 'Sesi Anda sudah berakhir. Silakan masuk kembali.'
  if(cause==='AUTH_SESSION_CHANGED'||cause==='AUTH_REQUIRED')
    return 'Sesi Firebase berubah saat memverifikasi profil. Ulangi login dengan akun yang benar.'
  return 'Sesi Firebase telah terbentuk, tetapi profil aplikasi belum dapat dikonfirmasi. Periksa koneksi dan izin Firestore; jangan hapus data browser.'

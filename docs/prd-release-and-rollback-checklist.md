@@ -49,20 +49,20 @@ Dataset contoh tetap disimpan di `scripts/fixtures/prd-data-flow-dataset.mjs` da
 
 ## 4. Verifikasi Satu Versi di Semua Alamat & Layanan Supabase (Pasca-Rilis)
 
-- [x] **Alamat Resmi Firebase Hosting** (`https://form-qc-unm.web.app/react/`): ter-deploy LIVE pada **`v49.3.0`** (branch `feature/firebase-auth-claims-supabase`, PR #58–#62) bersama preview identik `react-test` dan `firestore.rules`.
+- [x] **Alamat Resmi Firebase Hosting** (`https://form-qc-unm.web.app/react/`): ter-deploy LIVE pada **`v49.3.0`** (branch `feature/firebase-auth-claims-supabase`) bersama preview identik `react-test` dan `firestore.rules`.
 - [x] **Alamat GitHub Pages Root & `/public/`** (`https://dnpuji24-bit.github.io/QC-Form-Web/` dan `/public/`): branch `main` (`bb020f9`, Run `#47657640241`) mengalihkan otomatis ke `https://form-qc-unm.web.app/react/`.
-- [x] **Supabase Storage Bucket Privat (`qc-operational-excel`)**: terpasang di proyek `mcfwnstdfhhtcbksgrlj` (`public = false`, batas 15 MiB, MIME `.xlsx`), terverifikasi menolak akses URL publik.
-- [x] **Supabase Edge Function `qc-excel-sign` & `qc-storage-retention`**: ter-deploy `ACTIVE` (`verify_jwt = false`), terverifikasi CORS (`https://form-qc-unm.web.app`), blokir origin asing (`403`), blokir tanpa token/secret (`401`), dan `dryRun` retensi 2 tahun WIT (`200 OK`).
+- [x] **Supabase Storage Bucket Privat (`qc-operational-excel` & `qc-photos`)**: terpasang di proyek `mcfwnstdfhhtcbksgrlj` (`public = false`), terverifikasi menolak akses URL publik.
+- [x] **Supabase Edge Functions (`qc-excel-sign`, `qc-storage-retention`, `qc-session-revoke`)**: ter-deploy `ACTIVE` (`verify_jwt = false`), terverifikasi CORS (`https://form-qc-unm.web.app`), blokir origin asing (`403`), blokir tanpa token/secret (`401`), `dryRun` retensi 2 tahun WIT lintas Excel (`import_batch`) + Foto QC (`qc_records` / `qc-photos`) (`200 OK`), serta pencabutan sesi server-side saat keluar (online & tunda-saat-offline).
 - [x] **Jadwal Pengecilan Harian (2 Tahun WIT)**: terjadwal otomatis setiap hari pukul **02.00 WIT (`0 17 * * *` UTC)** melalui Supabase `pg_cron` + `pg_net` + `vault.secrets` (`qc-storage-retention-daily-wit`) serta workflow `.github/workflows/qc-storage-retention-daily.yml`.
-- [x] **Penyambungan Alamat pada Rilis**: variabel GitHub repository `VITE_QC_EXCEL_SIGN_URL=https://mcfwnstdfhhtcbksgrlj.supabase.co/functions/v1/qc-excel-sign` aktif pada `.github/workflows/qc-production-hosting.yml`.
+- [x] **Penyambungan Alamat pada Rilis**: variabel GitHub repository `VITE_QC_EXCEL_SIGN_URL` dan `VITE_QC_SESSION_REVOKE_URL` aktif pada `.github/workflows/qc-production-hosting.yml`.
 
 ---
 
 ## 5. Daftar Periksa Operasional Penutup (Tindakan Pemilik Produk)
 
-- [ ] **Pembaruan Service Worker di Perangkat Lama** — buka aplikasi pada perangkat petugas yang sebelumnya meng-cache versi lama, muat ulang, dan pastikan nomor versi di **Pengaturan** menampilkan `49.3.0`.
-- [ ] **Harga BBM Aktif Awal** — Owner menetapkan harga BBM aktif pertama pada menu *Permintaan Pengisian BBM*.
-- [ ] **Tinjauan Izin `ubah_rekaman_final`** — Owner meninjau siapa saja pemegang izin `ubah_rekaman_final` di *Users & Access → Hak Akses Role*.
+- [x] **Pembaruan Service Worker di Perangkat Lama** — terkonfirmasi selesai oleh pemilik produk (`v49.3.0` tampil sesuai di perangkat).
+- [x] **Harga BBM Aktif Awal** — terkonfirmasi selesai oleh pemilik produk pada menu *Permintaan Pengisian BBM*.
+- [x] **Tinjauan Izin `ubah_rekaman_final`** — terkonfirmasi selesai oleh pemilik produk di *Users & Access → Hak Akses Role*.
 
 ---
 
@@ -95,7 +95,8 @@ Jika ditemukan gangguan kritis setelah rilis (misalnya kegagalan simpan QC, gala
 |---|---|
 | Versi Aplikasi Rilis | `49.3.0` (Branch `feature/firebase-auth-claims-supabase`) |
 | Commit Dasar Terverifikasi | `9827d87` |
-| Pemeriksaan Teknis & Fase 6 Otomatis | Lolos (`tsc -b`, `vite build`, 5 suite Emulator, Playwright offline, 12 skema Excel) |
-| Uji Perangkat Nyata & Uji Lapangan | Sudah dilaksanakan (sesuai keterangan pemilik produk pada PRD) |
-| Layanan Berkas Excel & Retensi 2 Tahun Supabase | Aktif (`qc-operational-excel`, `qc-excel-sign`, `qc-storage-retention`, cron 02.00 WIT, `VITE_QC_EXCEL_SIGN_URL`) |
-| Penanggung Jawab Rilis | _[Nama / Tanggal WIT setelah 3 butir Bagian 5 selesai]_ |
+| Pemeriksaan Teknis & Fase 6 Otomatis | Lolos (`tsc -b`, `vite build`, 5 suite Emulator, Playwright offline, 12 skema Excel, retensi Foto + Excel, pencabutan sesi server-side) |
+| Uji Perangkat Nyata & Uji Lapangan | Selesai (terkonfirmasi oleh pemilik produk pada PRD) |
+| Layanan Supabase Produksi | Aktif (`qc-operational-excel`, `qc-photos`, `qc-excel-sign`, `qc-storage-retention`, `qc-session-revoke`, cron 02.00 WIT, `VITE_QC_EXCEL_SIGN_URL`, `VITE_QC_SESSION_REVOKE_URL`) |
+| Daftar Operasional Penutup (Bagian 5) | Selesai (`v49.3.0` perangkat, Harga BBM Aktif, Hak Akses Role — dikonfirmasi pemilik produk) |
+| Status & Tanggal Rilis (WIT) | **Selesai · 7 Desember 2026 WIT** |

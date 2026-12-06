@@ -248,6 +248,10 @@ export function createHandler(deps = defaults) {
       const userDoc = await deps.googleJson(docPath(`users/${uid}`), oauth)
       const profile = decodeFields(userDoc?.fields)
       if (!profile) throw new RequestError(403)
+      const sessionRevokedAt = Number(profile.session_revoked_at || 0)
+      if (Number.isFinite(sessionRevokedAt) && sessionRevokedAt > 0 && Number(verified.payload.auth_time) < sessionRevokedAt) {
+        throw new RequestError(401)
+      }
       if (!isOperationalPhotoIdentityAllowed({ uid, tokenEmail: verified.payload.email, account: userAccount, profile })) {
         throw new RequestError(403)
       }

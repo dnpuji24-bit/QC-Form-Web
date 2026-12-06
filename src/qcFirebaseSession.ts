@@ -1,3 +1,4 @@
+import {signOut} from 'firebase/auth'
 import {doc,getDocFromServer} from 'firebase/firestore'
 import {getToken as getAppCheckToken} from 'firebase/app-check'
 import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb,appCheckSiteKey,firebaseAppCheck,firestoreDatabaseId} from './firebase'
@@ -41,6 +42,15 @@ export async function readApprovedFirebaseSession(){
   if(!current)throw Error('AUTH_REQUIRED')
   const profile=await readVerifiedProfileDocument('users',current.uid)
   if(!profile)throw Error('AUTH_PROFILE_MISSING')
+  const sessionRevokedAt=Number(profile.session_revoked_at||0)
+  if(Number.isFinite(sessionRevokedAt)&&sessionRevokedAt>0&&typeof current.getIdTokenResult==='function'){
+    const tokenResult=await current.getIdTokenResult().catch(()=>null)
+    const authTimeSec=tokenResult?.authTime?Math.floor(Date.parse(tokenResult.authTime)/1000):0
+    if(authTimeSec>0&&authTimeSec<sessionRevokedAt){
+      try{await signOut(auth)}catch{}
+      throw Error('AUTH_SESSION_REVOKED')
+    }
+  }
   if(!isApprovedFirebaseProfile(profile))throw Error('AUTH_PROFILE_NOT_APPROVED')
   const role=String(profile.role||'')
   if(!['owner','manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung'].includes(role))throw Error('AUTH_PROFILE_INVALID')

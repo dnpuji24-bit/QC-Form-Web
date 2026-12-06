@@ -13,6 +13,7 @@ import OfflinePortal from './OfflinePortal'
 import {NativeOfflineContext,setVerifiedOnlineUid} from './nativeOfflineRuntime'
 import {createOfflineLease,readOfflineLease,isOfflineTransportFailure,OFFLINE_PROFILE_KEY,type OfflineLease} from './qcOfflineLease.mjs'
 import {formatWitTimestamp} from './witTime'
+import {flushPendingSessionRevocation,revokeSessionBestEffort} from './qcSessionRevokeClient'
 
 function forgetOfflineProfile(){try{localStorage.removeItem(OFFLINE_PROFILE_KEY)}catch{}}
 function clearCompatibilitySession(){
@@ -57,7 +58,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
   const auth=firebaseAuth
   if(!auth){setMessage('Firebase tidak tersedia.');setReady(true);return}
   let stopped=false,generation=0,verifiedUid=''
-  let checkingUid='',cooldownUid='',retryAfter=0,lastVerifiedAt=0,degraded=false
+  let checkingUid='',cooldownUid='',retryAfter=0,lastVerifiedAt=0,degraded=false,networkDisabled=false,pendingForce=false
   const projectId=auth.app.options.projectId||''
   const leaseForCurrent=()=>{
    const identity=auth.currentUser
@@ -79,16 +80,19 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
    }
    return true
   }
+  const disableFs=()=>{if(firestoreDb&&!networkDisabled){networkDisabled=true;void disableNetwork(firestoreDb).catch(()=>{})}}
+  const enableFs=async()=>{if(firestoreDb&&networkDisabled){networkDisabled=false;await enableNetwork(firestoreDb).catch(()=>{})}}
   const verify=async(force=false)=>{
+   if(navigator.onLine)void flushPendingSessionRevocation()
    const uid=auth.currentUser?.uid
-   if(checkingUid===uid&&uid&&navigator.onLine)return
+   if(checkingUid===uid&&uid&&navigator.onLine){if(force)pendingForce=true;return}
    if(!force&&uid&&(checkingUid===uid||(cooldownUid===uid&&Date.now()<retryAfter)||(verifiedUid===uid&&!degraded&&navigator.onLine&&Date.now()-lastVerifiedAt<300000)))return
    const attempt=++generation
    checkingUid=uid||''
    if(uid!==verifiedUid){setVerifiedOnlineUid('');clearCompatibilitySession();setUser(null);setReady(!uid);verifiedUid='';setRetainedOffline(false);setOfflineLease(null)}
    if(!uid){forgetOfflineProfile();degraded=false;cooldownUid='';lastVerifiedAt=0;checkingUid='';setRetryUid('');setReady(true);return}
    if(!navigator.onLine){
-    if(firestoreDb)void disableNetwork(firestoreDb).catch(()=>{})
+    disableFs()
     setVerifiedOnlineUid('');checkingUid=''
     if(allowOffline(uid))return
     verifiedUid='';degraded=false;clearCompatibilitySession();setUser(null);setRetainedOffline(false);setOfflineLease(null)
@@ -96,7 +100,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
     return
    }
    try{
-    if(firestoreDb)await enableNetwork(firestoreDb).catch(()=>{})
+    await enableFs()
     const next=await readApprovedFirebaseSession()
     if(stopped||attempt!==generation||auth.currentUser?.uid!==uid)return
     storeVerifiedQueueUser(next);setVerifiedOnlineUid(uid);verifiedUid=uid;lastVerifiedAt=Date.now();cooldownUid='';degraded=false
@@ -120,14 +124,19 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
     if(!transient)forgetOfflineProfile()
     degraded=false;setOfflineLease(null);setRetainedOffline(false);setRetryUid(uid)
     verifiedUid='';clearCompatibilitySession();setUser(null);setReady(true);setMessage(safeFirebaseProfileMessage(error))
-   }finally{if(attempt===generation)checkingUid=''}
+   }finally{
+    if(attempt===generation){
+     checkingUid=''
+     if(pendingForce&&!stopped){pendingForce=false;void verify(true)}
+    }
+   }
   }
-  if(!navigator.onLine&&firestoreDb)void disableNetwork(firestoreDb).catch(()=>{})
+  if(!navigator.onLine)disableFs()
   retryProfile.current=()=>verify(true)
   const stop=onIdTokenChanged(auth,()=>{void verify(true)})
   const refresh=()=>{if(document.visibilityState==='visible')void verify()}
   const reconnect=()=>{void verify(true)}
-  const disconnect=()=>{if(firestoreDb)void disableNetwork(firestoreDb).catch(()=>{});void verify(true)}
+  const disconnect=()=>{disableFs();void verify(true)}
   window.addEventListener('focus',refresh);window.addEventListener('online',reconnect);window.addEventListener('offline',disconnect)
   document.addEventListener('visibilitychange',refresh)
   // Explicit retry remains available at all times. Avoid repeated server reads
@@ -174,7 +183,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
  async function switchAccount(){
   if(!firebaseAuth||busy)return
   setBusy(true)
-  try{await signOut(firebaseAuth);forgetOfflineProfile();setOfflineLease(null);setRetainedOffline(false);setRetryUid('');setMessage('');setRegister(false)}
+  try{await revokeSessionBestEffort(firebaseAuth.currentUser);await signOut(firebaseAuth);forgetOfflineProfile();setOfflineLease(null);setRetainedOffline(false);setRetryUid('');setMessage('');setRegister(false)}
   catch(error){setMessage(safeFirebaseLoginMessage(error))}
   finally{setBusy(false)}
  }

@@ -33,6 +33,7 @@ import {
 } from './navigationMap'
 import { applyUserPreferences, hydrateUserPreferencesFromFirestore, loadUserPreferences, subscribeUserPreferences } from './userPreferences'
 import { formatOfflineVerifiedAge, formatWitTimestamp } from './witTime'
+import { revokeSessionBestEffort } from './qcSessionRevokeClient'
 import './native-sidebar.css'
 
 const CultivatorForm=lazy(()=>import('./CultivatorForm'))
@@ -151,14 +152,8 @@ export default function NativeSidebarPortal({user}:{user:User}){
   if(logoutBusy||!firebaseAuth||!window.confirm('Keluar? Antrean lokal yang sudah tersimpan tetap dipertahankan.'))return
   setLogoutBusy(true);setError('')
   try{
-   // Best-effort server-side session revocation when admin endpoint is configured & online.
-   const revokeEndpoint=String(import.meta.env.VITE_QC_NATIVE_ADMIN_URL||'').trim()
-   if(revokeEndpoint&&navigator.onLine&&firebaseAuth.currentUser){
-    try{
-     const token=await firebaseAuth.currentUser.getIdToken()
-     await fetch(revokeEndpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({action:'revokeSession'})})
-    }catch{ /* Continue local signOut even if server revocation endpoint is unavailable. */ }
-   }
+   // Server-side session revocation on logout (runs immediately when online; queues when offline).
+   await revokeSessionBestEffort(firebaseAuth.currentUser)
    await signOut(firebaseAuth);try{localStorage.removeItem(OFFLINE_PROFILE_KEY)}catch{}
   }
   catch{setError('Keluar belum berhasil. Coba kembali.')}

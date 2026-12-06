@@ -149,7 +149,13 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['terakhir_aktif_wit'])
           && request.resource.data.terakhir_aktif_wit is string
           && request.resource.data.terakhir_aktif_wit.size() >= 10
-          && request.resource.data.terakhir_aktif_wit.size() <= 40);
+          && request.resource.data.terakhir_aktif_wit.size() <= 40)
+        || (activeUser() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['session_revoked_at'])
+          && request.resource.data.session_revoked_at is int
+          && request.resource.data.session_revoked_at >= resource.data.get('session_revoked_at', 0)
+          && request.resource.data.session_revoked_at >= 1700000000
+          && request.resource.data.session_revoked_at <= 4102444800);
     }
 
     match /role_access/{roleId} {
