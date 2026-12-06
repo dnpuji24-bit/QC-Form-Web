@@ -144,7 +144,12 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if activeUser() && (request.auth.uid == uid || role() == 'owner');
       allow create, delete: if false;
-      allow update: if validOwnerUserChange(uid);
+      allow update: if validOwnerUserChange(uid)
+        || (activeUser() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['terakhir_aktif_wit'])
+          && request.resource.data.terakhir_aktif_wit is string
+          && request.resource.data.terakhir_aktif_wit.size() >= 10
+          && request.resource.data.terakhir_aktif_wit.size() <= 40);
     }
 
     match /role_access/{roleId} {
@@ -547,7 +552,15 @@ service cloud.firestore {
 
       allow update: if qcOwnerCorrectionRevision(request.resource.data.get('clientRevision',''))
         ? validQcOwnerReportUpdate(recordId,resource.data,request.resource.data)
-        : activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId)
+        : (activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId)
+          && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
+          && resource.data.saveType == 'uploaded'
+          && request.resource.data.saveType == 'ready'
+          && request.resource.data.uploadState == 'ready'
+          && request.resource.data.unfinalizedReason is string
+          && request.resource.data.unfinalizedReason.size() >= 3
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['saveType','uploadState','uploadStateUpdatedAt','unfinalizedBy','unfinalizedReason','updatedAt','updatedBy']))
+        || (activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId)
           && (qcReportPermission(resource.data,'edit') || qcStatusOnlyFinalize())
           && ((!hasOperationalSave(resource.data) && !hasOperationalSave(request.resource.data)) || (hasOperationalSave(request.resource.data) && request.resource.data.ownerUid == resource.data.ownerUid && request.resource.data.formType == resource.data.formType && request.resource.data.inputtedBy == resource.data.inputtedBy && validOperationalAudit(recordId))) && (
         (request.resource.data.formType == 'spray'
@@ -557,7 +570,7 @@ service cloud.firestore {
         (request.resource.data.formType == 'fertilizer'
           && canEditKey('qc_fertilizer',['owner','asisten','mandor_fertilizer'])
           && (!isFertMandor() || (ownsExisting() && ownsIncoming())))
-      );
+      ));
 
       allow delete: if activeUser() && (hasOperationalSave(resource.data)
         ? validQcSparkDelete(recordId,resource.data)

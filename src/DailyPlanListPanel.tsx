@@ -13,6 +13,9 @@ import DailyPlanCancellationDialog, { DailyCancellationNote } from './DailyPlanC
 import { dailyPlanCancellation, type DailyCancellationTarget } from './dailyPlanCancellation'
 import type { PlanShiftFilter, PlanStatusFilter } from './PlanInputScene'
 import { isQcActual } from './planActualStatus'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_DAILY_PLAN } from './excelExchange'
+import { canModifyFinalRecord, logFinalRecordChanges, recordSoftDelete } from './finalRecordGovernance'
 
 type Props={
   user:User
@@ -77,7 +80,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
         }
         setRealizations(map)
       }else if(showActual)setActualReadFailed(true)
-      const next=planSnap.docs.map(x=>({...rowFromData(x.id,x.data()),cancellation:dailyPlanCancellation(x.data())})).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||(a.planningOrder||999999)-(b.planningOrder||999999)||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+      const next=planSnap.docs.filter(x=>x.data().deleted!==true).map(x=>({...rowFromData(x.id,x.data()),cancellation:dailyPlanCancellation(x.data())})).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||(a.planningOrder||999999)-(b.planningOrder||999999)||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
       setRows(next);setSelectedGroupKeys([]);setMessage(planSnap.metadata.fromCache?planOfflineMessage(dateFilter,next.length,'Daily'):'')
     }catch(error){setMessage(error instanceof Error?error.message:'Daily Plan gagal dimuat.')}finally{setBusy(false)}
   }
@@ -191,17 +194,42 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
     }
   }
 
+  async function unfinalizeGroup(group:SavedDailyGroup){
+    if(!canModifyFinalRecord(user)){setMessage('Membatalkan finalisasi membutuhkan izin Ubah Rekaman Final.');return}
+    const reason=window.prompt('Alasan membatalkan finalisasi (kembali ke draft) untuk '+(group.description||group.activity)+':','')
+    if(reason===null)return
+    if(reason.trim().length<3){setMessage('Alasan pembatalan finalisasi wajib diisi minimal 3 karakter.');return}
+    setBusy(true)
+    try{
+      const{db,username}=await writerContext(user),batch=writeBatch(db)
+      group.rows.forEach(row=>batch.set(doc(db,'daily_plans',row.id),{status:'draft',finalized:false,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true}))
+      await batch.commit()
+      for(const row of group.rows){
+        await logFinalRecordChanges(user,{tabel:'daily_plans',idRekaman:row.id,diffs:[{kolom:'status',nilai_lama:'final',nilai_baru:'draft'}],alasan:reason.trim()})
+      }
+      setMessage('Status Daily Plan dikembalikan ke draft dan tercatat di Activity Logs.');await load();onChanged?.()
+    }catch(error){setMessage(error instanceof Error?error.message:'Pembatalan finalisasi Daily Plan gagal.')}finally{setBusy(false)}
+  }
+
   async function deleteGroup(group:SavedDailyGroup){
+    if(!canModifyFinalRecord(user)){setMessage('Penghapusan rekaman final membutuhkan izin Ubah Rekaman Final (Owner atau peran berizin).');return}
     setBusy(true)
     try{
       const links=await findLinkedActuals(group),{sourceDate,sameDate,crossDate}=splitActualLinks(group,links)
       if(sameDate.length){setMessage('Tidak dapat menghapus '+(group.description||group.activity)+'. Ada '+sameDate.length+' Actual Plan pada tanggal Daily yang sama ('+sourceDate+'): '+sameDate.map(link=>link.actualReportId).join(', ')+'. Hapus Actual tersebut terlebih dahulu.');return}
       const note=crossDate.length?'\n\nCatatan: '+crossDate.length+' Actual di tanggal lain ('+linkedActualSummary(crossDate)+') masih menunjuk Daily ini. Link Daily pada Actual tersebut akan dilepas; data Actual tetap dipertahankan.':''
-      if(!window.confirm('Hapus kegiatan '+(group.description||group.activity)+' beserta '+group.rows.length+' PID dari Daily Plan?'+note))return
+      const reason=window.prompt('Hapus lembut (dapat dipulihkan) kegiatan '+(group.description||group.activity)+' beserta '+group.rows.length+' PID?'+note+'\nMasukkan alasan hapus (min. 3 karakter):','')
+      if(reason===null)return
+      if(reason.trim().length<3){setMessage('Alasan hapus wajib diisi minimal 3 karakter.');return}
       const{db,username}=await writerContext(user),sourceDateByDailyId=new Map(group.rows.map(row=>[row.dailyPlanId,row.date]))
       if(crossDate.length)await detachCrossDateActuals(db,username,crossDate,sourceDateByDailyId)
-      const batch=writeBatch(db);group.rows.forEach(row=>batch.delete(doc(db,'daily_plans',row.id)));await batch.commit()
-      setMessage('Kegiatan berhasil dihapus.'+(crossDate.length?' '+crossDate.length+' link Actual lintas tanggal dilepas tanpa menghapus data Actual.':''));await load();onChanged?.()
+      const batch=writeBatch(db)
+      group.rows.forEach(row=>batch.set(doc(db,'daily_plans',row.id),{deleted:true,deletedBy:username,deletedAt:serverTimestamp(),deleteReason:reason.trim(),updatedAt:serverTimestamp(),updatedBy:username},{merge:true}))
+      await batch.commit()
+      for(const row of group.rows){
+        await recordSoftDelete(user,{tabel:'daily_plans',idRekaman:row.id,alasan:reason.trim(),snapshot:{dailyPlanId:row.dailyPlanId,pid:row.pid,date:row.date,activity:row.activity,areaHa:row.areaHa}})
+      }
+      setMessage('Kegiatan ditandai terhapus (dapat dipulihkan oleh Owner/berizin).'+(crossDate.length?' '+crossDate.length+' link Actual lintas tanggal dilepas tanpa menghapus data Actual.':''));await load();onChanged?.()
     }catch(error){setMessage(error instanceof Error?error.message:'Hapus Daily Plan gagal.')}finally{setBusy(false)}
   }
 
@@ -214,6 +242,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
   async function deleteSelectedGroups(){
     const targets=selectedGroups
     if(!targets.length){setMessage('Pilih minimal satu kegiatan yang akan dihapus.');return}
+    if(!canModifyFinalRecord(user)){setMessage('Penghapusan rekaman final membutuhkan izin Ubah Rekaman Final.');return}
     setBusy(true)
     try{
       const sameDateBlocked:{group:SavedDailyGroup;actuals:LinkedActualRef[]}[]=[],crossDateLinks:LinkedActualRef[]=[]
@@ -225,15 +254,20 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
       if(sameDateBlocked.length){setMessage('Tidak dapat menghapus. '+sameDateBlocked.length+' kegiatan memiliki Actual pada tanggal Daily yang sama: '+sameDateBlocked.map(item=>(item.group.description||item.group.activity||'-')+' ['+linkedActualSummary(item.actuals)+']').join('; ')+'. Hapus Actual tersebut terlebih dahulu.');return}
       const uniqueCross=[...new Map(crossDateLinks.map(link=>[link.id,link])).values()],pidCount=targets.reduce((sum,group)=>sum+group.rows.length,0)
       const note=uniqueCross.length?'\n\n'+uniqueCross.length+' Actual di tanggal lain ('+linkedActualSummary(uniqueCross)+') akan tetap dipertahankan tetapi link ke Daily yang dihapus akan dilepas.':''
-      if(!window.confirm('Hapus '+targets.length+' kegiatan terpilih beserta '+pidCount+' PID dari Daily Plan? Tindakan ini tidak dapat dibatalkan.'+note))return
+      const reason=window.prompt('Hapus lembut '+targets.length+' kegiatan terpilih ('+pidCount+' PID)? Dapat dipulihkan.'+note+'\nAlasan hapus (min. 3 karakter):','')
+      if(reason===null)return
+      if(reason.trim().length<3){setMessage('Alasan hapus wajib diisi minimal 3 karakter.');return}
       const{db,username}=await writerContext(user),allRows=targets.flatMap(group=>group.rows),sourceDateByDailyId=new Map(allRows.map(row=>[row.dailyPlanId,row.date]))
       if(uniqueCross.length)await detachCrossDateActuals(db,username,uniqueCross,sourceDateByDailyId)
       for(let i=0;i<allRows.length;i+=450){
         const batch=writeBatch(db)
-        allRows.slice(i,i+450).forEach(row=>batch.delete(doc(db,'daily_plans',row.id)))
+        allRows.slice(i,i+450).forEach(row=>batch.set(doc(db,'daily_plans',row.id),{deleted:true,deletedBy:username,deletedAt:serverTimestamp(),deleteReason:reason.trim(),updatedAt:serverTimestamp(),updatedBy:username},{merge:true}))
         await batch.commit()
       }
-      setMessage(targets.length+' kegiatan terpilih berhasil dihapus.'+(uniqueCross.length?' '+uniqueCross.length+' link Actual lintas tanggal dilepas.':''));setSelectedGroupKeys([]);await load();onChanged?.()
+      for(const row of allRows){
+        await recordSoftDelete(user,{tabel:'daily_plans',idRekaman:row.id,alasan:reason.trim(),snapshot:{dailyPlanId:row.dailyPlanId,pid:row.pid,date:row.date,activity:row.activity,areaHa:row.areaHa}})
+      }
+      setMessage(targets.length+' kegiatan terpilih ditandai terhapus (dapat dipulihkan).'+(uniqueCross.length?' '+uniqueCross.length+' link Actual lintas tanggal dilepas.':''));setSelectedGroupKeys([]);await load();onChanged?.()
     }catch(error){setMessage(error instanceof Error?error.message:'Hapus kegiatan terpilih gagal.')}finally{setBusy(false)}
   }
 
@@ -325,10 +359,20 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
   const actualArea=scopedRows.reduce((sum,row)=>sum+(realizations?.get(row.dailyPlanId)?.area||0),0)
   const pending=scopedRows.filter(row=>!row.cancellation&&!realizations?.has(row.dailyPlanId)).length
 
+  const mapDailyExport=(row:DailyRow)=>({
+    dailyPlanId:row.dailyPlanId,date:row.date,shift:row.shift,companyCode:row.companyCode,
+    farm:row.farm,pid:row.pid,woNumber:row.woNumber,operationCode:row.operationCode,
+    activity:row.activity,description:row.description,areaHa:row.areaHa,manpower:row.manpower,
+    unitName:row.unitName,foreman:row.foreman,
+    statusKerja:row.cancellation?'batal':(realizations?.has(row.dailyPlanId)?'selesai':'rencana'),
+    cancelReason:row.cancellation?.reason||'',notes:row.notes,
+  })
+  const canUnfinalize=canModifyFinalRecord(user)
+
   return <section className="daily-period-saved">
     {cancelTarget&&<DailyPlanCancellationDialog user={user} target={cancelTarget} onClose={()=>setCancelTarget(null)}
       onSaved={()=>{void load()}}/>}
-    <div className="section-head compact-saved-head"><strong>{visibleGroups.length} kegiatan · {scopedRows.length} PID</strong><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div>
+    <div className="section-head compact-saved-head"><strong>{visibleGroups.length} kegiatan · {scopedRows.length} PID</strong><div className="row-actions"><ExcelExportMenu schema={SCHEMA_DAILY_PLAN} allRows={rows.map(mapDailyExport)} filteredRows={scopedRows.map(mapDailyExport)} user={user} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div></div>
     {message&&<div className="alert">{message}</div>}
     {(focusMonthlyPlanLineId||focusDailyPlanId)&&<div className="alert daily-monthly-focus"><div><strong>{focusDailyPlanId?'Dibuka dari Kalender Rekap':'Dibuka dari Monthly Plan'}</strong><span>{focusPid||'-'} · {focusDailyPlanId||focusMonthlyPlanLineId} · tanggal {selectedDate||'-'}</span></div><button type="button" onClick={onClearMonthlyFocus}>Tampilkan Semua Daily</button></div>}
     {actualReadFailed&&<div className="alert" role="status">Status aktual belum dapat dimuat.</div>}
@@ -357,6 +401,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
           <button type="button" className="daily-icon-action" title="Salin ke tanggal" aria-label="Salin ke tanggal" onClick={()=>{setCopyGroupKey(current=>current===group.groupKey?'':group.groupKey);setGroupCopyDate(selectedDate||new Date().toISOString().slice(0,10))}}><DailyActionIcon name="calendar"/></button>
           <button type="button" className="daily-icon-action" title="Duplikat ke form" aria-label="Duplikat" onClick={()=>onDuplicateGroup?.(group)}><DailyActionIcon name="copy"/></button>
           <button type="button" className="daily-icon-action" title="Edit di form utama" aria-label="Edit" onClick={()=>onEditGroup?.(group)}><DailyActionIcon name="edit"/></button>
+          {canUnfinalize&&<button type="button" className="daily-icon-action" title="Batalkan finalisasi (kembali ke draft)" aria-label="Batalkan finalisasi" disabled={busy} onClick={()=>void unfinalizeGroup(group)}>↩</button>}
           <button type="button" className="daily-icon-action danger" title="Batalkan kegiatan" aria-label="Batalkan kegiatan"
             disabled={busy} onClick={()=>setCancelTarget({id:group.rows[0].id,workGroupId:group.rows[0].workGroupId,date:group.date,activity:group.activity||group.description})}><DailyActionIcon name="cancel"/></button>
           <button type="button" className="daily-icon-action danger" title="Hapus kegiatan" aria-label="Hapus" disabled={busy} onClick={()=>void deleteGroup(group)}><DailyActionIcon name="trash"/></button>

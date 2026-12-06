@@ -31,10 +31,13 @@ export const qcApi={
     const user=await readApprovedFirebaseSession()
     if(!firestoreDb||!user.firebaseUid||(user.role!=='owner'&&!['view','edit'].includes(user.permissions?.qc_logs||'')))throw Error('Akses Activity Logs ditolak.')
     const historyEnabled=import.meta.env.VITE_QC_LEGACY_AUDIT==='true'
-    const [snap,legacy,admin]=await Promise.all([
+    const [snap,legacy,admin,ubahSnap,hapusSnap,batchSnap]=await Promise.all([
       getDocsFromServer(query(collection(firestoreDb,'qc_operational_audit'),orderBy('createdAt','desc'),limit(100))),
       historyEnabled?getDocsFromServer(query(collection(firestoreDb,'qc_legacy_activity_logs'),orderBy('Timestamp','desc'),limit(100))):Promise.resolve(null),
-      user.role==='owner'?getDocsFromServer(query(collection(firestoreDb,'qc_admin_audit'),orderBy('createdAt','desc'),limit(100))):Promise.resolve(null)
+      user.role==='owner'?getDocsFromServer(query(collection(firestoreDb,'qc_admin_audit'),orderBy('createdAt','desc'),limit(100))):Promise.resolve(null),
+      getDocsFromServer(query(collection(firestoreDb,'rekaman_ubah'),orderBy('waktu','desc'),limit(100))).catch(()=>null),
+      getDocsFromServer(query(collection(firestoreDb,'rekaman_hapus'),orderBy('waktu','desc'),limit(100))).catch(()=>null),
+      getDocsFromServer(query(collection(firestoreDb,'import_batch'),orderBy('waktu','desc'),limit(100))).catch(()=>null),
     ])
     if(firebaseAuth?.currentUser?.uid!==user.firebaseUid)throw Error('Sesi berubah.')
     const fresh=await readApprovedFirebaseSession()
@@ -43,7 +46,58 @@ export const qcApi={
       const x=d.data()
       return {...x,id:d.id,Timestamp:(x.createdAt as {toDate?:()=>Date}|undefined)?.toDate?.().toISOString()||''}
     }
-    const logs=mergeQcAuditLogs(legacy?.docs.map(d=>({...d.data(),id:d.id}))||[],snap.docs.map(project),admin?.docs.map(project)||[])
+    const isoTime=(v:unknown)=>{
+      if(v&&typeof v==='object'&&'toDate' in v&&typeof(v as {toDate?:unknown}).toDate==='function'){
+        try{return(v as {toDate:()=>Date}).toDate().toISOString()}catch{return''}
+      }
+      return typeof v==='string'?v:''
+    }
+    const baseLogs=mergeQcAuditLogs(legacy?.docs.map(d=>({...d.data(),id:d.id}))||[],snap.docs.map(project),admin?.docs.map(project)||[])
+    const ubahLogs=(ubahSnap?.docs||[]).map(d=>{
+      const x=d.data() as Record<string,unknown>
+      return {
+        AuditId:'ubah_'+d.id,
+        Timestamp:isoTime(x.waktu)||String(x.waktu_wit||''),
+        Username:String(x.diubah_oleh||'-'),
+        FullName:String(x.diubah_oleh||'-'),
+        Role:String(x.diubah_oleh_role||'-'),
+        ActionType:'UBAH_REKAMAN_FINAL',
+        Description:`[${String(x.tabel||'-')} · ${String(x.id_rekaman||'-')}] kolom "${String(x.kolom||'-')}": ${String(x.nilai_lama??'')} → ${String(x.nilai_baru??'')} (Alasan: ${String(x.alasan||'-')})`,
+        IP_Device:'Web',
+        Source:'rekaman_ubah',
+      }
+    })
+    const hapusLogs=(hapusSnap?.docs||[]).map(d=>{
+      const x=d.data() as Record<string,unknown>
+      const restored=Boolean(String(x.dipulihkan_oleh||'').trim())
+      return {
+        AuditId:'hapus_'+d.id,
+        Timestamp:isoTime(x.waktu)||String(x.waktu_wit||''),
+        Username:String(x.dihapus_oleh||'-'),
+        FullName:String(x.dihapus_oleh||'-'),
+        Role:String(x.dihapus_oleh_role||'-'),
+        ActionType:restored?'HAPUS_LEMBUT (DIPULIHKAN)':'HAPUS_LEMBUT',
+        Description:`[${String(x.tabel||'-')} · ${String(x.id_rekaman||'-')}] Alasan: ${String(x.alasan||'-')}${restored?` · Dipulihkan oleh ${String(x.dipulihkan_oleh)} (${String(x.waktu_pulih_wit||'')})`:''}`,
+        IP_Device:'Web',
+        Source:'rekaman_hapus',
+      }
+    })
+    const batchLogs=(batchSnap?.docs||[]).map(d=>{
+      const x=d.data() as Record<string,unknown>
+      const jenis=String(x.jenis||'').toLowerCase()==='impor'?'IMPOR_EXCEL':'EKSPOR_EXCEL'
+      return {
+        AuditId:'batch_'+d.id,
+        Timestamp:isoTime(x.waktu)||String(x.waktu_wit||''),
+        Username:String(x.username||'-'),
+        FullName:String(x.username||'-'),
+        Role:'-',
+        ActionType:jenis,
+        Description:`[${String(x.modul||'-')} · ${String(x.versi_format||'v1')}] ${String(x.berkas||'-')} — ${Number(x.jumlah_baris||0)} baris, ${Number(x.jumlah_gagal||0)} gagal (${String(x.status||'-')})`,
+        IP_Device:'Web',
+        Source:'import_batch',
+      }
+    })
+    const logs=[...baseLogs,...ubahLogs,...hapusLogs,...batchLogs].sort((a,b)=>String(b.Timestamp||'').localeCompare(String(a.Timestamp||'')))
     return {ok:true,data:logs}
   },
 }
