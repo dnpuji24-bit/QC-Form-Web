@@ -85,8 +85,9 @@ export function qcDailyKind(row:QcDailyPlan):'spray'|'fertilizer'|'other'{
 
 export async function loadQcDailyPlans(date:string):Promise<QcDailyPlan[]>{
   if(!firestoreDb||!date)return[]
-  const reader=typeof navigator!=='undefined'&&!navigator.onLine?getDocsFromCache:getDocs
-  const snap=await reader(query(collection(firestoreDb,'daily_plans'),where('date','==',date)))
+  const snap=typeof navigator!=='undefined'&&!navigator.onLine
+    ? await getDocsFromCache(query(collection(firestoreDb,'daily_plans'),where('date','==',date)))
+    : await getDocs(query(collection(firestoreDb,'daily_plans'),where('date','==',date)))
   return snap.docs.map(item=>{
     const row=item.data() as Record<string,unknown>
     return{
