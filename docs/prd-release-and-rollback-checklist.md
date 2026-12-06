@@ -94,7 +94,7 @@ Jika ditemukan gangguan kritis setelah rilis (misalnya kegagalan simpan QC, gala
 
 | Item | Nilai |
 |---|---|
-| Versi Aplikasi Rilis | `48.5.3` (Branch `feature/prd-alignment-fase1-5`) |
+| Versi Aplikasi Rilis | `49.0.0` (Branch `feature/prd-alignment-fase1-5`) |
 | Commit Dasar Terverifikasi | `9827d87` |
 | Pemeriksaan Teknis & Fase 6 Otomatis | Lolos (`tsc -b`, `vite build`, seluruh suite uji Node) |
 | Uji Perangkat Nyata & Uji Lapangan | _[Menunggu eksekusi lapangan sebelum deploy]_ |

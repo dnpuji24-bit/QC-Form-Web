@@ -123,6 +123,9 @@ jobs:
           npm install --no-save --no-package-lock @firebase/rules-unit-testing@5
           npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-qc-bkm --config firebase.native-cutover-browser-emulator.json "node scripts/test-bkm-rules-emulator.mjs"
 
+      - name: Verify PRD Fase 1-6 data flow, BBM, full offline, and Supabase retention
+        run: TZ=America/Los_Angeles node --test scripts/test-full-offline-prd.mjs scripts/test-prd-fase6-data-flow.mjs scripts/test-bbm-module.mjs scripts/test-supabase-excel-and-retention.mjs scripts/test-excel-exchange-and-governance.mjs scripts/test-unclear-work-model.mjs
+
       - name: Verify TypeScript
         run: npm run typecheck
       - name: Build React safely
