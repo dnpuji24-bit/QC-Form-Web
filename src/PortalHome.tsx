@@ -7,8 +7,7 @@ import { getPlanDocsWithCache } from './planOfflineReads'
 import { monthDays, weekFromDate } from './planWeek'
 import { planText as text, planNum as number } from './planInputUtils'
 import { operationalQueuedRecords } from './qcOperationalAdapters'
-import { flushBbmOfflineQueue } from './bbmFirestore'
-import { flushCultivatorOfflineQueue } from './cultivatorFirestore'
+import { flushAllExtraOfflineQueues } from './planAndBkmOfflineSync'
 import { countPendingOfflineMutations } from './offlineCacheAndQueue.mjs'
 import DailyActionIcon from './DailyPlanActionIcon'
 import type { User } from './types'
@@ -201,7 +200,7 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
     refreshQueues()
     const syncOutbox=()=>{
       if(typeof navigator!=='undefined'&&navigator.onLine){
-        void Promise.all([flushBbmOfflineQueue(user),flushCultivatorOfflineQueue(user)]).finally(refreshQueues)
+        void flushAllExtraOfflineQueues(user).finally(refreshQueues)
       }
     }
     syncOutbox()

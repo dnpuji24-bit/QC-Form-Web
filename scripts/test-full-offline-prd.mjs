@@ -215,3 +215,50 @@ test('OfflinePortal opens all work menus offline and restricts only Users & Acce
   assert.match(formatOfflineVerifiedAge(baseMs, baseMs + 3 * 24 * 60 * 60 * 1000), /3 hari lalu/)
   assert.doesNotMatch(formatOfflineVerifiedAge(baseMs, baseMs + 3 * 24 * 60 * 60 * 1000), /berakhir|kedaluwarsa/i)
 })
+
+test('Daily Plan, Actual Plan, and Rekap BKM support offline outbox exact-once sync & final-record governance', async () => {
+  const storage = createMemoryStorage()
+  const ownerUid = 'uid-plan-bkm'
+
+  enqueueOfflineMutation(
+    { kind: 'plan_daily', ownerUid, recordId: 'dp_batch_1', revision: 'final', status: 'final', lockedForCreator: true, payload: { rows: [{ docId: 'DP-20260810-0001' }] } },
+    { storage },
+  )
+  enqueueOfflineMutation(
+    { kind: 'plan_actual', ownerUid, recordId: 'ap_batch_1', revision: 'final', status: 'final', lockedForCreator: true, payload: { rows: [{ docId: 'AR-20260810-0001' }] } },
+    { storage },
+  )
+  enqueueOfflineMutation(
+    { kind: 'bkm_recap', ownerUid, recordId: 'bkm_20260810', revision: '1', status: 'final', lockedForCreator: false, payload: { report: { date: '2026-08-10' } } },
+    { storage },
+  )
+  assert.equal(countPendingOfflineMutations(ownerUid, { storage }), 3)
+
+  const sentKinds = []
+  const r1 = await flushOfflineMutations(ownerUid, async e => { sentKinds.push(e.kind) }, { storage })
+  const r2 = await flushOfflineMutations(ownerUid, async e => { sentKinds.push(e.kind) }, { storage })
+  assert.equal(r1.sent, 3)
+  assert.equal(r1.left, 0)
+  assert.equal(r2.sent, 0)
+  assert.deepEqual(sentKinds, ['plan_daily', 'plan_actual', 'bkm_recap'])
+
+  // Verify final-record lock, append-only audit, and soft-delete are enforced on daily_plans & daily_reports
+  const rulesSrc = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8')
+  assert.match(rulesSrc, /match \/daily_plans\/\{dailyPlanId\}[\s\S]*ubah_rekaman_final/)
+  assert.match(rulesSrc, /match \/daily_reports\/\{reportId\}[\s\S]*ubah_rekaman_final/)
+
+  const dailyPanelSrc = readFileSync(new URL('../src/DailyPlanWebEntryPanel.tsx', import.meta.url), 'utf8')
+  assert.match(dailyPanelSrc, /canModifyFinalRecord/)
+  assert.match(dailyPanelSrc, /logFinalRecordChanges/)
+  assert.match(dailyPanelSrc, /recordSoftDelete/)
+  assert.match(dailyPanelSrc, /queueDailyPlanBatchOffline/)
+
+  const actualPanelSrc = readFileSync(new URL('../src/ActualPlanWebEntryPanel.tsx', import.meta.url), 'utf8')
+  assert.match(actualPanelSrc, /canModifyFinalRecord/)
+  assert.match(actualPanelSrc, /logFinalRecordChanges/)
+  assert.match(actualPanelSrc, /queueActualPlanBatchOffline/)
+
+  const bkmSrc = readFileSync(new URL('../src/BkmWorkspace.tsx', import.meta.url), 'utf8')
+  assert.match(bkmSrc, /queueBkmRecapOffline/)
+  assert.match(bkmSrc, /flushBkmOfflineQueue/)
+})

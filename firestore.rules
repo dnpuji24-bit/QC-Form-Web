@@ -886,7 +886,12 @@ service cloud.firestore {
 
     match /daily_plans/{dailyPlanId} {
       allow read: if activeUser();
-      allow create, update: if activeUser() && canEditEither('data_plan_daily','data_plan_daily_import',['owner','asisten']);
+      allow create: if activeUser() && canEditEither('data_plan_daily','data_plan_daily_import',['owner','asisten']);
+      allow update: if activeUser()
+        && canEditEither('data_plan_daily','data_plan_daily_import',['owner','asisten'])
+        && ((resource.data.get('finalized', false) != true && resource.data.get('status', '') != 'final')
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
       allow delete: if activeUser() && role() == 'owner';
     }
 
@@ -948,7 +953,10 @@ service cloud.firestore {
         ? qcOwnerCorrectionRevision(request.resource.data.qcOwnerCorrectionRevision)
           && validQcOwnerActualUpdate(reportId,resource.data,request.resource.data)
         : activeUser() && !lockedHistoricalActual(reportId, resource.data) && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, resource.data) && !archivedActual(reportId, request.resource.data) && (
-        canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
+        (canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
+          && ((resource.data.get('finalized', false) != true && resource.data.get('status', '') != 'final')
+            || role() == 'owner'
+            || permission('ubah_rekaman_final') == 'edit'))
         || (resource.data.sourceOrigin == 'QC' && resource.data.qcRecordId == request.resource.data.qcRecordId && validQcActualWrite())
       );
       allow delete: if activeUser() && (resource.data.sourceOrigin == 'QC'
