@@ -5,6 +5,8 @@ import {operationalQueuedRecords} from './qcOperationalAdapters'
 import type {OfflineLease} from './qcOfflineLease.mjs'
 import BkmWorkspace from './BkmWorkspace'
 import {canViewAccess} from './accessControl'
+import {applyUserPreferences,loadUserPreferences} from './userPreferences'
+import {formatOfflineLeaseRemaining,formatWitTimestamp} from './witTime'
 
 const CultivatorForm=lazy(()=>import('./CultivatorForm'))
 
@@ -16,7 +18,7 @@ const entries=[
  {key:'daily',title:'Daily Plan',permissions:['data_plan_daily','data_plan_daily_import']},
  {key:'actual',title:'Actual Plan',permissions:['data_plan_actual','data_plan_actual_import']},
  {key:'bkm',title:'Rekap BKM',permissions:['data_plan_actual']},
- {key:'summary',title:'Summary & Calendar',permissions:['data_plan_summary','data_plan_daily','data_plan_actual']},
+ {key:'summary',title:'Laporan (Summary & Calendar)',permissions:['data_plan_summary','data_plan_daily','data_plan_actual']},
  {key:'units',title:'Unit Management',permissions:['data_unit_dispatch']},
  {key:'paddock',title:'Master Paddock',permissions:['data_master_paddock_list']},
  {key:'activity',title:'Master Activity',permissions:['data_master_activity_list','data_master_activity_manage','data_master_activity_resources']},
@@ -27,10 +29,16 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
  const [selected,setSelected]=useState(''),[rows,setRows]=useState<QueueRow[]>([])
  const [error,setError]=useState(''),[busy,setBusy]=useState(false)
  const [checking,setChecking]=useState(false)
+ const [remaining,setRemaining]=useState(()=>formatOfflineLeaseRemaining(lease.expiresAt))
  const user=lease.user
  const permits=(keys:string[])=>keys.some(key=>['view','edit'].includes(user.permissions?.[key]||'none'))
  const menus=entries.filter(item=>item.key==='cultivator'?canViewAccess(user,'qc_cultivator'):permits(item.permissions))
  const canSeeQueue=permits(['qc_records','qc_spraying','qc_fertilizer'])
+ useEffect(()=>{
+  applyUserPreferences(loadUserPreferences(user.firebaseUid||user.username))
+  const timer=window.setInterval(()=>setRemaining(formatOfflineLeaseRemaining(lease.expiresAt)),60000)
+  return()=>window.clearInterval(timer)
+ },[lease.expiresAt,user.firebaseUid,user.username])
  async function loadQueue(){
   setBusy(true);setError('');setRows([])
   try{
@@ -48,12 +56,13 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
  const chosen=menus.find(item=>item.key===selected)
  return <main style={{maxWidth:1120,margin:'0 auto',padding:'24px 16px',display:'grid',gap:16}}>
   <Card><div style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
-   <div><Typography.Title level={2} style={{margin:0}}>Operational Portal</Typography.Title>
-    <Typography.Text>{user.fullName} · {user.role.replaceAll('_',' ')}</Typography.Text> <Tag color="orange">Offline</Tag></div>
+   <div><Typography.Title level={2} style={{margin:0}}>QC Form Lapangan</Typography.Title>
+    <Typography.Text>{user.fullName} · {user.role.replaceAll('_',' ')}</Typography.Text>{' '}
+    <span className="prd-conn-pill is-offline"><span className="prd-conn-shape" aria-hidden="true"/><span>{remaining}</span></span></div>
    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><Button loading={checking} onClick={async()=>{setChecking(true);try{await onRetry()}finally{setChecking(false)}}}>Periksa koneksi</Button><Button onClick={()=>void onLogout()}>Keluar</Button></div>
   </div></Card>
-  <Alert type="warning" showIcon message="Akses lokal — belum diverifikasi ulang"
-   description={'Izin terakhir diverifikasi '+new Date(lease.verifiedAt).toLocaleString('id-ID')+'. Berlaku sampai '+new Date(lease.expiresAt).toLocaleString('id-ID')+'. Ini bukan login Firebase baru. Data server dan pengaturan pengguna membutuhkan koneksi; antrean lokal tidak dihapus.'}/>
+  <Alert type="warning" showIcon message={`Akses offline (${remaining}) — belum diverifikasi ulang`}
+   description={`Izin terakhir diverifikasi ${formatWitTimestamp(lease.verifiedAt)}. Berlaku sampai ${formatWitTimestamp(lease.expiresAt)}. Ini bukan login Firebase baru. Menu Users & Access disembunyikan saat offline; antrean lokal tetap aman di perangkat.`}/>
   {chosen?<Card title={chosen.title} extra={<Button onClick={()=>setSelected('')}>Menu Utama</Button>}>
     {chosen.key==='cultivator'?<Suspense fallback={<p role="status">Memuat QC Cultivator…</p>}><CultivatorForm user={user}/></Suspense>:chosen.key==='bkm'?<BkmWorkspace user={user} offlineOnly/>:chosen.key==='qc'&&canSeeQueue?<><Alert type="info" message="Antrean QC milik akun ini" description="Belum merupakan konfirmasi Firestore. Input dan edit form penuh tersedia setelah verifikasi online atau pada workspace yang sudah dibuka sebelum koneksi putus."/>
      <Button loading={busy} onClick={()=>void loadQueue()} style={{margin:'12px 0'}}>Muat ulang antrean lokal</Button>

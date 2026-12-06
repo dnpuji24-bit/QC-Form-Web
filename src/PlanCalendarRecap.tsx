@@ -3,6 +3,7 @@ import { collection, getDocs, query as fsQuery, where } from 'firebase/firestore
 import { firestoreDb } from './firebase'
 import { YinYangIcon } from './YinYangRefreshButton'
 import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
+import { isPlanOverdueWit, witToday } from './witTime'
 
 type ViewMode='day'|'week'|'month'
 type DailyRow={dailyPlanId:string;date:string;shift:string;activity:string;pid:string;areaHa:number;foreman:string;monthlyPlanLineId:string}
@@ -34,10 +35,10 @@ function actualFromData(data:Record<string,unknown>,id:string):ActualRow{return{
 function CalendarIcon(){return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h3M12 14h3M17 14h1M7 18h3M12 18h3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>}
 function MonthChevronIcon(){return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 8 3.5 3.5L13.5 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
 
-export default function PlanCalendarRecap({initialDate,initialMode='month',onOpenDaily}:{initialDate?:string;initialMode?:ViewMode;onOpenDaily?:(jump:DailyPlanJump)=>void}={}){
-  const today=dateKey(new Date())
+export default function PlanCalendarRecap({initialDate,initialMode='month',onOpenDaily,onMonthChange}:{initialDate?:string;initialMode?:ViewMode;onOpenDaily?:(jump:DailyPlanJump)=>void;onMonthChange?:(monthKey:string)=>void}={}){
+  const today=witToday()
   const[mode,setMode]=useState<ViewMode>(initialMode),[cursor,setCursor]=useState(initialDate||today),[yearDraft,setYearDraft]=useState(String(parseDate(initialDate||today).getFullYear()))
-  const[daily,setDaily]=useState<DailyRow[]>([]),[actual,setActual]=useState<ActualRow[]>([])
+  const[daily,setDaily]=useState<DailyRow[]>([]),[actual,setActual]=useState<ActualRow[]>([]),[draftQcDates,setDraftQcDates]=useState<Set<string>>(()=>new Set())
   const[busy,setBusy]=useState(false),[message,setMessage]=useState('')
 
   const range=useMemo(()=>{
@@ -50,18 +51,29 @@ export default function PlanCalendarRecap({initialDate,initialMode='month',onOpe
     if(!firestoreDb){setMessage('Firestore belum tersedia.');return}
     setBusy(true);setMessage('Memuat Calendar Rekap…')
     try{
-      const[d,a]=await Promise.all([
+      const[d,a,qcDrafts]=await Promise.all([
         getDocs(fsQuery(collection(firestoreDb,'daily_plans'),where('date','>=',range.start),where('date','<=',range.end))),
         getDocs(fsQuery(collection(firestoreDb,'daily_reports'),where('date','>=',range.start),where('date','<=',range.end))),
+        getDocs(fsQuery(collection(firestoreDb,'qc_records'),where('date','>=',range.start),where('date','<=',range.end))).catch(()=>null),
       ])
       setDaily(d.docs.map(x=>dailyFromData(x.data() as Record<string,unknown>,x.id)).filter(x=>x.date))
       setActual(a.docs.map(x=>actualFromData(x.data() as Record<string,unknown>,x.id)).filter(x=>x.date))
+      const drafts=new Set<string>()
+      qcDrafts?.docs.forEach(doc=>{
+        const raw=doc.data() as Record<string,unknown>
+        const dt=text(raw.date),saveType=text(raw.saveType).toLowerCase()
+        if(dt&&saveType==='draft')drafts.add(dt)
+      })
+      setDraftQcDates(drafts)
       setMessage('')
     }catch(error){setMessage(error instanceof Error?error.message:'Calendar Rekap gagal dimuat.')}finally{setBusy(false)}
   }
   useEffect(()=>{void load()},[range.start,range.end])
 
-  useEffect(()=>{setYearDraft(String(parseDate(cursor).getFullYear()))},[cursor])
+  useEffect(()=>{
+    setYearDraft(String(parseDate(cursor).getFullYear()))
+    onMonthChange?.(cursor.slice(0,7))
+  },[cursor])
 
   const items=useMemo<RecapItem[]>(()=>{
     const dailyById=new Map(daily.map(row=>[row.dailyPlanId,row])),map=new Map<string,{date:string;activity:string;pid:string;plan:number;actual:number;shifts:Set<string>;foremen:Set<string>;dailyLinks:DailyPlanJump[]}>()
@@ -110,9 +122,17 @@ export default function PlanCalendarRecap({initialDate,initialMode='month',onOpe
   const cursorYear=parseDate(cursor).getFullYear()
   const cursorMonthNumber=String(cursorMonth+1).padStart(2,'0')
 
+  const dateMarkers=(date:string)=>{
+    const rows=itemsByDate.get(date)||[]
+    const hasDiff=rows.some(item=>Math.abs(item.actual-item.plan)>0.001)
+    const hasOverduePlan=rows.some(item=>item.plan>0&&isPlanOverdueWit(date,item.actual>0,today))
+    const hasIncomplete=hasOverduePlan||draftQcDates.has(date)
+    return {hasDiff,hasIncomplete}
+  }
+
   return <section className="plan-calendar-recap">
     <div className="calendar-recap-topbar premium">
-      <div className="calendar-recap-heading"><span className="calendar-recap-icon"><CalendarIcon/></span><div><div className="eyebrow">CALENDAR REKAP</div><h2>Plan & Actual Calendar</h2><p className="muted">Timeline operasional Plan vs Actual — klik tanggal untuk melihat detail kegiatan dan paddock.</p></div></div>
+      <div className="calendar-recap-heading"><span className="calendar-recap-icon"><CalendarIcon/></span><div><div className="eyebrow">CALENDAR REKAP</div><h2>Plan & Actual Calendar</h2><p className="muted">Timeline operasional Plan vs Actual (WIT) — klik tanggal untuk melihat detail kegiatan dan paddock.</p></div></div>
       <div className="calendar-recap-actions">
         <button type="button" className="calendar-today-btn" onClick={()=>setCursor(today)}>Hari Ini</button>
         <div className="calendar-period-nav"><button type="button" aria-label="Periode sebelumnya" onClick={()=>move(-1)}>‹</button><button type="button" aria-label="Periode berikutnya" onClick={()=>move(1)}>›</button></div>
@@ -139,16 +159,21 @@ export default function PlanCalendarRecap({initialDate,initialMode='month',onOpe
         </section>}
 
         {mode==='week'&&<section className="calendar-week-view">
-          <div className="calendar-week-head">{weekDates.map(date=><button key={date} type="button" className={date===today?'today':''} onClick={()=>openDay(date)}><span>{DAY_NAMES[parseDate(date).getDay()]}</span><strong>{parseDate(date).getDate()}</strong></button>)}</div>
+          <div className="calendar-week-head">{weekDates.map(date=>{const m=dateMarkers(date);return <button key={date} type="button" className={date===today?'today':''} onClick={()=>openDay(date)}><span>{DAY_NAMES[parseDate(date).getDay()]}</span><strong>{parseDate(date).getDate()}</strong>{(m.hasDiff||m.hasIncomplete)&&<span className="prd-cal-markers">{m.hasDiff&&<span className="prd-cal-marker-diff" title="Selisih rencana vs realisasi" aria-label="Selisih"/>}{m.hasIncomplete&&<span className="prd-cal-marker-incomplete" title="Belum lengkap (terlewat / draft QC)" aria-label="Belum lengkap"/>}</span>}</button>})}</div>
           <div className="calendar-week-grid">{weekDates.map(date=>{const rows=itemsByDate.get(date)||[],plan=rows.reduce((s,x)=>s+x.plan,0),actualValue=rows.reduce((s,x)=>s+x.actual,0),groups=[...new Map(rows.map(x=>[normalize(x.activity),x.activity])).values()];return <div className="calendar-week-day" key={date} onClick={()=>openDay(date)}><div className="calendar-week-kpis"><span>P {fmtHa(plan)}</span><span>A {fmtHa(actualValue)}</span></div>{groups.slice(0,7).map(activity=>{const scoped=rows.filter(x=>normalize(x.activity)===normalize(activity)),p=scoped.reduce((s,x)=>s+x.plan,0),a=scoped.reduce((s,x)=>s+x.actual,0);return <button type="button" key={activity} className="calendar-event-card" onClick={e=>{e.stopPropagation();openDay(date)}}><strong>{activity}</strong><span>{scoped.length} paddock</span><small>Plan {fmtHa(p)} · Actual {fmtHa(a)}</small></button>})}{groups.length>7&&<small className="calendar-more">+{groups.length-7} kegiatan lainnya</small>}{!groups.length&&<span className="calendar-no-work">Tidak ada kegiatan</span>}</div>})}</div>
         </section>}
 
         {mode==='month'&&<section className="calendar-month-view">
           <div className="calendar-month-summary"><div className="plan"><span>Plan Bulan</span><strong>{fmtHa(totals.plan)}</strong></div><div className="actual"><span>Actual Bulan</span><strong>{fmtHa(totals.actual)}</strong></div><div className="balance"><span>Selisih</span><strong className={totals.actual<totals.plan?'negative':'positive'}>{fmtHa(totals.actual-totals.plan)}</strong></div></div>
           <div className="calendar-month-weekdays">{DAY_NAMES.map(day=><span key={day}>{day}</span>)}</div>
-          <div className="calendar-month-grid">{monthDates.map((date,index)=>{const d=parseDate(date),rows=itemsByDate.get(date)||[],activityGroups=[...new Map(rows.map(x=>[normalize(x.activity),x.activity])).values()],plan=rows.reduce((s,x)=>s+x.plan,0),actualValue=rows.reduce((s,x)=>s+x.actual,0);return <button type="button" key={date} style={index===0?{gridColumnStart:monthFirstColumn}:undefined} className={'calendar-month-cell '+(date===today?'today ':'')} onClick={()=>openDay(date)}><div className="calendar-month-date"><strong>{d.getDate()}</strong>{rows.length>0&&<span>{fmtHa(plan)} / {fmtHa(actualValue)}</span>}</div><div className="calendar-month-events">{activityGroups.slice(0,4).map(activity=><span key={activity}>{activity}</span>)}{activityGroups.length>4&&<small>+{activityGroups.length-4} lainnya</small>}</div></button>})}</div>
+          <div className="calendar-month-grid">{monthDates.map((date,index)=>{const d=parseDate(date),rows=itemsByDate.get(date)||[],activityGroups=[...new Map(rows.map(x=>[normalize(x.activity),x.activity])).values()],plan=rows.reduce((s,x)=>s+x.plan,0),actualValue=rows.reduce((s,x)=>s+x.actual,0),m=dateMarkers(date);return <button type="button" key={date} style={index===0?{gridColumnStart:monthFirstColumn}:undefined} className={'calendar-month-cell '+(date===today?'today ':'')} onClick={()=>openDay(date)}><div className="calendar-month-date"><strong>{d.getDate()}{(m.hasDiff||m.hasIncomplete)&&<span className="prd-cal-markers">{m.hasDiff&&<span className="prd-cal-marker-diff" title="Selisih rencana vs realisasi" aria-label="Selisih"/>}{m.hasIncomplete&&<span className="prd-cal-marker-incomplete" title="Belum lengkap (terlewat / draft QC)" aria-label="Belum lengkap"/>}</span>}</strong>{rows.length>0&&<span>{fmtHa(plan)} / {fmtHa(actualValue)}</span>}</div><div className="calendar-month-events">{activityGroups.slice(0,4).map(activity=><span key={activity}>{activity}</span>)}{activityGroups.length>4&&<small>+{activityGroups.length-4} lainnya</small>}</div></button>})}</div>
         </section>}
       </main>
+    </div>
+
+    <div className="prd-cal-legend" aria-label="Legenda penanda kalender">
+      <span className="prd-cal-legend-item"><span className="prd-cal-marker-diff" aria-hidden="true"/><strong>Selisih</strong> (titik penuh): rencana vs realisasi tidak nol</span>
+      <span className="prd-cal-legend-item"><span className="prd-cal-marker-incomplete" aria-hidden="true"/><strong>Belum lengkap</strong> (cincin berlubang): rencana terlewat &gt; 1 hari (WIT) tanpa realisasi atau ada draft QC</span>
     </div>
   </section>
 }

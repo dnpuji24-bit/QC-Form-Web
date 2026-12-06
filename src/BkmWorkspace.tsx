@@ -8,13 +8,14 @@ import {loadBkmCandidates,listBkm,saveBkm,type BkmDocument,type BkmInputRow,type
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
 import type {User} from './types'
+import {witToday} from './witTime'
 import './bkm.css'
 
 function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'}){
  const paths={save:'M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7',excel:'M5 3h10l4 4v14H5z M15 3v5h4 M8 11l5 7m0-7l-5 7',print:'M7 8V3h10v5M7 17H3V8h18v9h-4M7 13h10v8H7z M17 11h1',info:'M12 11v6m0-10h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',check:'m5 12 4 4L19 6',clear:'M6 6l12 12M18 6L6 18',copy:'M8 8h12v12H8z M4 16V4h12',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'}
  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }
-const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const today=()=>witToday()
 const blank=():BkmInputRow=>({filterWo:'',activityFilter:'',candidate:null,bkm:'',note:'',hiManual:true,hiOverride:null,hkOverride:null,operationFields:{}})
 const initial=():BkmDocument=>({id:'',revision:0,date:today(),company:'',division:'UnM',number:'',rows:Array.from({length:10},blank)})
 const format=(n:number|null|undefined)=>n===null||n===undefined?'':n.toLocaleString('id-ID',{maximumFractionDigits:4})

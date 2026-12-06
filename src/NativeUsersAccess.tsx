@@ -6,6 +6,7 @@ import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {listNativeRegistrations,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
 import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
 import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
+import PageTabs from './components/PageTabs'
 import './native-users-access.css'
 
 type Row={uid:string;username:string;fullName:string;email?:string;role:string;active:boolean;status:string}
@@ -147,10 +148,17 @@ export default function NativeUsersAccess(){
    </div>
    <div className="ua-info"><strong>Role & permission dapat disimpan sekarang.</strong> Perubahan aktif/nonaktif mengendalikan akses aplikasi melalui Firestore Rules, bukan menghapus/men-disable akun Firebase Authentication. Aktivasi akun pendaftaran baru masih membutuhkan backend administrasi.</div>
    {message&&<p role="status" className={'ua-message '+(error?'ua-error':'ua-ok')}>{message}</p>}
-   <div className="ua-tabs" role="tablist" aria-label="Pengelolaan pengguna">
-     {([{key:'users',label:'Pengguna'},{key:'permissions',label:'Hak Akses Role'},{key:'registrations',label:'Registrasi'},{key:'logs',label:'Riwayat'}] as const).map(item=>
-       <button type="button" role="tab" aria-selected={view===item.key} key={item.key} className={view===item.key?'ua-active':''} disabled={busy} onClick={()=>setView(item.key)}>{item.label}</button>)}
-   </div>
+   <PageTabs<'users'|'permissions'|'registrations'|'logs'>
+     ariaLabel="Pengelolaan pengguna"
+     value={view}
+     onChange={setView}
+     options={[
+       {value:'users',label:'Pengguna',badge:users.length,disabled:busy},
+       {value:'permissions',label:'Hak Akses Role',disabled:busy},
+       {value:'registrations',label:'Registrasi',badge:pending||undefined,disabled:busy},
+       {value:'logs',label:'Riwayat',disabled:busy},
+     ]}
+   />
    {view==='users'&&<section className="ua-pane">
      <div className="ua-section-bar"><div><h3>Daftar Pengguna</h3><p>Pilih role baru lalu klik Simpan pada baris yang bersangkutan. Akun Owner terlindungi.</p></div><span>{filtered.length} dari {users.length} pengguna</span></div>
      <div className="ua-filters">

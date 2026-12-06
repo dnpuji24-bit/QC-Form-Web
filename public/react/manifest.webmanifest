@@ -1,11 +1,11 @@
 {
-  "name": "QC Form Web React",
+  "name": "QC Form Lapangan",
   "short_name": "QC Form",
-  "description": "Quality Control Form untuk Spraying dan Fertilizer",
+  "description": "Quality Control Form untuk Spraying, Fertilizer, dan Cultivator",
   "start_url": "/react/",
   "scope": "/react/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
+  "background_color": "#F5F7F4",
+  "theme_color": "#16794A",
   "lang": "id"
 }
