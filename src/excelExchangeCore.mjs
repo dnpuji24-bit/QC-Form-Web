@@ -486,6 +486,28 @@ export const SCHEMA_MONTHLY_PLAN = {
   ],
 }
 
+export const SCHEMA_BBM_REQUEST = {
+  pageKey: 'permintaan_bbm',
+  pageTitle: 'Permintaan Pengisian BBM',
+  formatVersion: 'v1',
+  sheetName: 'Permintaan_BBM',
+  filePrefix: 'Permintaan_BBM_Standar',
+  columns: [
+    { key: 'tanggal', header: 'tanggal', type: 'date_wit', required: true, example: '2026-12-06' },
+    { key: 'kode_paddock', header: 'kode_paddock', type: 'string', example: 'A01', note: 'Kosongkan bila pengisian di luar paddock' },
+    { key: 'lokasi_lain', header: 'lokasi_lain', type: 'string', example: '', note: 'Isi manual bila pengisian di luar paddock' },
+    { key: 'pengisian_luar', header: 'pengisian_luar', type: 'boolean', required: true, example: 'TIDAK' },
+    { key: 'kode_unit', header: 'kode_unit', type: 'string', required: true, example: 'TR-01' },
+    { key: 'jam', header: 'jam', type: 'string', example: '08:00' },
+    { key: 'liter_diminta', header: 'liter_diminta', type: 'number', required: true, example: 80 },
+    { key: 'liter_aktual', header: 'liter_aktual', type: 'number', example: 75 },
+    { key: 'harga_saat_itu', header: 'harga_saat_itu', type: 'number', example: 13500 },
+    { key: 'biaya', header: 'biaya', type: 'number', example: 1012500 },
+    { key: 'keterangan', header: 'keterangan', type: 'string', example: '' },
+    { key: 'catatan', header: 'catatan', type: 'string', example: '' },
+  ],
+}
+
 export const ALL_EXCEL_SCHEMAS = [
   SCHEMA_MASTER_PADDOCK,
   SCHEMA_MASTER_ACTIVITY,
@@ -498,4 +520,5 @@ export const ALL_EXCEL_SCHEMAS = [
   SCHEMA_DAILY_PLAN,
   SCHEMA_ACTUAL_PLAN,
   SCHEMA_REKONSILIASI,
+  SCHEMA_BBM_REQUEST,
 ]

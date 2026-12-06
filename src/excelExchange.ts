@@ -25,6 +25,7 @@ export {
   SCHEMA_DAILY_PLAN,
   SCHEMA_ACTUAL_PLAN,
   SCHEMA_REKONSILIASI,
+  SCHEMA_BBM_REQUEST,
   ALL_EXCEL_SCHEMAS,
   type ExcelColumnType,
   type ExcelColumnDef,

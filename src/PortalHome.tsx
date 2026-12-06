@@ -160,9 +160,9 @@ function ActivityHabit({year}:{year:string}){
   </>
 }
 
-export default function PortalHome({user,offline=false,groups,showPlan,showHabits,showHold,open,openCalendar}:{
+export default function PortalHome({user,offline=false,groups,showPlan,showHabits,showHold,open,openCalendar,openQcDrafts}:{
   user:User;offline?:boolean;groups:MenuGroup[];showPlan:boolean;showHabits:boolean;showHold:boolean;
-  open:(id:string)=>void;openCalendar:(date:string,monthView?:boolean)=>void
+  open:(id:string)=>void;openCalendar:(date:string,monthView?:boolean)=>void;openQcDrafts?:()=>void
 }){
   const todayWit=witToday()
   const [month,setMonth]=useState(()=>todayWit.slice(0,7))
@@ -319,7 +319,7 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
             : <strong style={{fontSize:18}}>Semua pekerjaan beres untuk periode ini</strong>}
         </div>
         {totalPendingWork>0&&<div className="prd-pending-chips">
-          {draftCount>0&&canViewAccess(user,'qc_records')&&<button type="button" className="prd-pending-chip" onClick={()=>open('qc/records')}>{draftCount} draft QC →</button>}
+          {draftCount>0&&canViewAccess(user,'qc_records')&&<button type="button" className="prd-pending-chip" onClick={()=>openQcDrafts?openQcDrafts():open('qc/records')}>{draftCount} draft QC →</button>}
           {unclearUrgent.map(entry=>canOpenUnclear&&(
             <button key={entry.kind} type="button" className="prd-pending-chip" onClick={()=>open('plan/unclear')}>
               {entry.count} {entry.shortLabel} →

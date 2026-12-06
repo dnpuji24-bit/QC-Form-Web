@@ -104,4 +104,15 @@ test('v49.3.0 minor PRD parity: Monthly/BKM export audit, Unit Dispatch import, 
 
   assert.match(archive, /recordSoftDelete\(user,\{tabel:'qc_records'/)
   assert.match(admin, /'monthly_plans'/)
+
+  assert.ok(ALL_EXCEL_SCHEMAS.some(s => s.pageKey === 'permintaan_bbm'), 'SCHEMA_BBM_REQUEST missing from ALL_EXCEL_SCHEMAS')
+  const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const homeSrc = readFileSync(new URL('../src/PortalHome.tsx', import.meta.url), 'utf8')
+  const sidebarSrc = readFileSync(new URL('../src/NativeSidebarPortal.tsx', import.meta.url), 'utf8')
+  assert.match(appSrc, /auditFinalQcChanges/)
+  assert.match(appSrc, /diffRecordFields/)
+  assert.match(appSrc, /modul:'data_qc'/)
+  assert.match(homeSrc, /openQcDrafts/)
+  assert.match(sidebarSrc, /setQcRecordPreset\(\{saveType:'pending'\}\)/)
+  assert.match(bbm, /SCHEMA_BBM_REQUEST/)
 })
