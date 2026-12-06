@@ -1,0 +1,63 @@
+import type * as XLSX from 'xlsx'
+
+export type ExcelColumnType = 'string' | 'number' | 'date_wit' | 'boolean' | 'choice'
+
+export type ExcelColumnDef = {
+  key: string
+  header: string
+  type: ExcelColumnType
+  required?: boolean
+  choices?: string[]
+  note?: string
+  example: string | number | boolean
+}
+
+export type ExcelPageSchema = {
+  pageKey: string
+  pageTitle: string
+  formatVersion: string
+  sheetName: string
+  filePrefix: string
+  columns: ExcelColumnDef[]
+}
+
+export type ExcelRowIssue = {
+  rowNumber: number
+  column: string
+  message: string
+}
+
+export type ExcelValidationResult = {
+  ok: boolean
+  errors: string[]
+  rowIssues: ExcelRowIssue[]
+  validRows: Record<string, string | number | boolean>[]
+  totalRows: number
+  formatVersion: string
+  pageKey: string
+}
+
+export declare function buildPageWorkbook(
+  schema: ExcelPageSchema,
+  rows: Array<Record<string, unknown>>,
+  includeGuide?: boolean,
+): XLSX.WorkBook
+
+export declare function validateImportWorkbook(
+  buffer: ArrayBuffer | Uint8Array,
+  schema: ExcelPageSchema,
+): ExcelValidationResult
+
+export declare function assertSchemaRoundTrip(
+  schema: ExcelPageSchema,
+  sampleRows?: Array<Record<string, unknown>>,
+): ExcelValidationResult
+
+export declare const SCHEMA_MASTER_PADDOCK: ExcelPageSchema
+export declare const SCHEMA_MASTER_RESOURCE: ExcelPageSchema
+export declare const SCHEMA_MASTER_KARYAWAN: ExcelPageSchema
+export declare const SCHEMA_COMPANY_PREFIX: ExcelPageSchema
+export declare const SCHEMA_MASTER_UNIT: ExcelPageSchema
+export declare const SCHEMA_UNIT_DISPATCH: ExcelPageSchema
+export declare const SCHEMA_REKONSILIASI: ExcelPageSchema
+export declare const ALL_EXCEL_SCHEMAS: ExcelPageSchema[]

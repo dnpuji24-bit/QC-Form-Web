@@ -15,6 +15,8 @@ import {actualShiftSnapshot,isActualCrossShift,type ActualWoChoice} from './actu
 import {supportUnitRows,unitCodes,type SupportUnitRequirement} from './dailyUnitSupport'
 import DailyPlanCancellationDialog, { DailyCancellationNote } from './DailyPlanCancellationDialog'
 import {dailyPlanCancellation,type DailyPlanCancellation,type DailyCancellationTarget} from './dailyPlanCancellation'
+import { canModifyFinalRecord, diffRecordFields, logFinalRecordChanges } from './finalRecordGovernance'
+import { flushActualPlanOfflineQueue, queueActualPlanBatchOffline, type QueuedPlanRow } from './planAndBkmOfflineSync'
 import './daily-wo-layout.css'
 
 type Props={
@@ -214,17 +216,54 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
     }))
   }
 
+  useEffect(()=>{
+    const sync=async()=>{
+      if(!navigator.onLine)return
+      const res=await flushActualPlanOfflineQueue(user).catch(()=>({sent:0,left:0,failures:[]}))
+      if(res.sent>0){showSaveFeedback(`${res.sent} batch Actual Plan dari antrean offline berhasil terkirim.`);await load(state.date);onSaved?.()}
+    }
+    void sync()
+    window.addEventListener('online',sync)
+    return()=>window.removeEventListener('online',sync)
+  },[user.firebaseUid])
+
   async function savePersistedEdit(e:FormEvent){
-    if(!navigator.onLine){e.preventDefault();showSaveFeedback('Offline: perubahan tetap tersimpan di draft perangkat. Simpan Perubahan setelah internet kembali; belum terkirim ke Firestore.');return}
+    if(!navigator.onLine){e.preventDefault();showSaveFeedback('Offline: perubahan pada rekaman Actual final memerlukan koneksi untuk audit perubahan.');return}
     e.preventDefault();if(!persistedEdit)return
     const error=validateInfo(activeInfo);if(error){setMessage(error);return}
     if(activeInfo.area>activeInfo.remaining+0.0001&&!window.confirm('Actual melebihi sisa Daily Plan. Tetap simpan perubahan?'))return
     setBusy(true);showSaveFeedback('Menyimpan perubahan '+persistedEdit.actualReportId+'…')
     try{
       const{db,username}=await writer(user),selected=activeInfo.selected!,actualAreaHa=activeInfo.area
+      const existingDoc=await getDocFromServer(doc(db,'daily_reports',persistedEdit.id))
+      const existingData=(existingDoc.exists()?existingDoc.data():{}) as Record<string,unknown>
+      const isFinalRow=existingData.finalized===true||existingData.status==='final'
+      let editReason=''
+      if(isFinalRow){
+        if(!canModifyFinalRecord(user)){
+          showSaveFeedback('Rekaman Actual Plan final terkunci bagi pembuatnya. Diperlukan izin Ubah Rekaman Final.')
+          setBusy(false)
+          return
+        }
+        const reasonInput=window.prompt('Alasan perubahan rekaman Actual Plan final (wajib, min. 3 karakter):','')
+        if(!reasonInput||reasonInput.trim().length<3){
+          showSaveFeedback('Alasan perubahan minimal 3 karakter wajib diisi untuk menyunting Actual Plan final.')
+          setBusy(false)
+          return
+        }
+        editReason=reasonInput.trim()
+      }
       await checkDailyStillActive(db,[activeInfo])
-      await setDoc(doc(db,'daily_reports',persistedEdit.id),{actualReportId:persistedEdit.actualReportId,workGroupId:persistedEdit.workGroupId||persistedEdit.actualReportId,planningOrder:persistedEdit.planningOrder||1,dailySourcePlanIdRaw:selected.dailyPlanId,sourceType:selected.sourceType||'MONTHLY',dailyPlanId:selected.dailyPlanId,dailyLinkStatus:'LINKED',monthlyPlanLineId:selected.monthlyPlanLineId,monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,activeInfo.work.shift||selected.shift),activity:selected.activity,description:selected.description,paddockRaw:selected.pid,pid:selected.pid,actualAreaHa,areaUnit:'Ha',manpower:planNum(activeInfo.work.manpower),unitName:activeInfo.work.unitName,unitReady:planNum(activeInfo.work.unitReady),unitStandby:planNum(activeInfo.work.unitStandby),unitBreakdown:planNum(activeInfo.work.unitBreakdown),foreman:state.foreman,assistant:activeInfo.work.assistant||'',notes:activeInfo.work.notes,materials:activeInfo.materials,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-actualAreaHa,companyCode:selected.companyCode,farm:selected.farm,masterPending:false,sourceOrigin:'WEB',lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true})
-      const savedId=persistedEdit.actualReportId;setPersistedEdit(null);setState(current=>({...current,active:blankWork(),editingId:''}));showSaveFeedback('Actual '+savedId+' berhasil diperbarui. Actual ID tetap; PID mengikuti Daily Plan yang baru dipilih.')
+      const nextPayload={actualReportId:persistedEdit.actualReportId,workGroupId:persistedEdit.workGroupId||persistedEdit.actualReportId,planningOrder:persistedEdit.planningOrder||1,dailySourcePlanIdRaw:selected.dailyPlanId,sourceType:selected.sourceType||'MONTHLY',dailyPlanId:selected.dailyPlanId,dailyLinkStatus:'LINKED',monthlyPlanLineId:selected.monthlyPlanLineId,monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,activeInfo.work.shift||selected.shift),activity:selected.activity,description:selected.description,paddockRaw:selected.pid,pid:selected.pid,actualAreaHa,areaUnit:'Ha',manpower:planNum(activeInfo.work.manpower),unitName:activeInfo.work.unitName,unitReady:planNum(activeInfo.work.unitReady),unitStandby:planNum(activeInfo.work.unitStandby),unitBreakdown:planNum(activeInfo.work.unitBreakdown),foreman:state.foreman,assistant:activeInfo.work.assistant||'',notes:activeInfo.work.notes,materials:activeInfo.materials,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-actualAreaHa,companyCode:selected.companyCode,farm:selected.farm,masterPending:false,sourceOrigin:'WEB',lastModifiedSource:'WEB',status:'final',finalized:true,deleted:false,updatedAt:serverTimestamp(),updatedBy:username}
+      if(isFinalRow){
+        const diffs=diffRecordFields(
+          {date:existingData.date,pid:existingData.pid,activity:existingData.activity,actualAreaHa:existingData.actualAreaHa,notes:existingData.notes},
+          {date:nextPayload.date,pid:nextPayload.pid,activity:nextPayload.activity,actualAreaHa:nextPayload.actualAreaHa,notes:nextPayload.notes},
+        )
+        if(diffs.length)await logFinalRecordChanges(user,{tabel:'daily_reports',idRekaman:persistedEdit.id,alasan:editReason,diffs})
+      }
+      await setDoc(doc(db,'daily_reports',persistedEdit.id),nextPayload,{merge:true})
+      const savedId=persistedEdit.actualReportId;setPersistedEdit(null);setState(current=>({...current,active:blankWork(),editingId:''}));showSaveFeedback('Actual '+savedId+' berhasil diperbarui. Actual ID tetap, jejak audit tercatat, dan PID mengikuti Daily Plan terpilih.')
       await load(state.date);onSaved?.()
     }catch(err){showSaveFeedback(err instanceof Error?err.message:'Actual gagal diperbarui.')}finally{setBusy(false)}
   }
@@ -235,13 +274,34 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   }
 
   async function saveAll(infos=draftInfos, saveActive=false){
-    if(!navigator.onLine){showSaveFeedback('Offline: draft tetap tersimpan di perangkat. Simpan Semua saat online untuk sinkronisasi Firestore.');return}
     if(!infos.length){showSaveFeedback('Belum ada Draft Actual yang akan disimpan. Klik Simpan ke Draft terlebih dahulu.');return}
     for(const info of infos){const error=validateInfo(info);if(error){showSaveFeedback(error);return}}
     const over=infos.filter(info=>info.area>info.remaining+0.0001)
     if(over.length&&!window.confirm(over.length+' Actual melebihi sisa Daily Plan. Tetap simpan?'))return
     const keys=new Set<string>(),duplicates=infos.filter(info=>{const key=info.selected?.dailyPlanId||'';if(!key)return false;if(keys.has(key))return true;keys.add(key);return false})
     if(duplicates.length&&!window.confirm('Ada Daily Plan yang dipilih lebih dari sekali dalam Draft Actual. Tetap simpan sebagai record terpisah?'))return
+    if(!navigator.onLine){
+      const prefix='AR-'+state.date.replaceAll('-','')+'-'
+      let seq=actuals.map(r=>r.actualReportId.startsWith(prefix)?Number(r.actualReportId.slice(prefix.length)):0).filter(Number.isFinite).reduce((m,x)=>Math.max(m,x),0)
+      const usernameFallback=user.username||user.fullName||'user'
+      const queuedRows:QueuedPlanRow[]=[]
+      const createdOffline:ActualRef[]=[]
+      for(const info of infos){
+        const selected=info.selected!;seq++;const actualReportId=prefix+String(seq).padStart(4,'0')
+        const planningOrder=saveActive?actuals.length+seq:state.works.findIndex(work=>work.id===info.work.id)+1
+        queuedRows.push({
+          docId:actualReportId,
+          payload:{actualReportId,workGroupId:info.work.id,planningOrder,dailySourcePlanIdRaw:selected.dailyPlanId,sourceType:selected.sourceType||'MONTHLY',dailyPlanId:selected.dailyPlanId,dailyLinkStatus:'LINKED',monthlyPlanLineId:selected.monthlyPlanLineId,monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,info.work.shift||selected.shift),activity:selected.activity,description:selected.description,paddockRaw:selected.pid,pid:selected.pid,actualAreaHa:info.area,areaUnit:'Ha',manpower:planNum(info.work.manpower),unitName:info.work.unitName,unitReady:planNum(info.work.unitReady),unitStandby:planNum(info.work.unitStandby),unitBreakdown:planNum(info.work.unitBreakdown),foreman:state.foreman,assistant:info.work.assistant||'',notes:info.work.notes,materials:info.materials,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-info.area,companyCode:selected.companyCode,farm:selected.farm,masterPending:false,sourceOrigin:'WEB',lastModifiedSource:'WEB',status:'final',finalized:true,deleted:false,createdBy:usernameFallback,updatedBy:usernameFallback},
+        })
+        createdOffline.push({id:actualReportId,actualReportId,dailyPlanId:selected.dailyPlanId,date:state.date,actualAreaHa:info.area,planningOrder,workGroupId:info.work.id})
+      }
+      queueActualPlanBatchOffline(user,state.date,queuedRows)
+      setActuals(rows=>[...rows,...createdOffline])
+      if(!saveActive)clearPlanDraft(draftKey)
+      setState(current=>({...current,active:blankWork(),works:saveActive?current.works:[],editingId:''}))
+      showSaveFeedback(`Offline: ${queuedRows.length} Actual Plan masuk antrean kirim otomatis dan akan terkirim saat sinyal kembali.`)
+      return
+    }
     setBusy(true);showSaveFeedback('Menyimpan '+infos.length+' Actual…')
     try{
       const{db,username}=await writer(user),existingSnap=await getPlanDocsWithCache(fsQuery(collection(db,'daily_reports'),where('date','==',state.date))),prefix='AR-'+state.date.replaceAll('-','')+'-'
@@ -251,7 +311,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
       for(const info of infos){
         const selected=info.selected!;seq++;const actualReportId=prefix+String(seq).padStart(4,'0')
         const planningOrder=saveActive?existingSnap.size+1:state.works.findIndex(work=>work.id===info.work.id)+1
-        batch.set(doc(db,'daily_reports',actualReportId),{actualReportId,workGroupId:info.work.id,planningOrder,dailySourcePlanIdRaw:selected.dailyPlanId,sourceType:selected.sourceType||'MONTHLY',dailyPlanId:selected.dailyPlanId,dailyLinkStatus:'LINKED',monthlyPlanLineId:selected.monthlyPlanLineId,monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,info.work.shift||selected.shift),activity:selected.activity,description:selected.description,paddockRaw:selected.pid,pid:selected.pid,actualAreaHa:info.area,areaUnit:'Ha',manpower:planNum(info.work.manpower),unitName:info.work.unitName,unitReady:planNum(info.work.unitReady),unitStandby:planNum(info.work.unitStandby),unitBreakdown:planNum(info.work.unitBreakdown),foreman:state.foreman,assistant:info.work.assistant||'',notes:info.work.notes,materials:info.materials,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-info.area,companyCode:selected.companyCode,farm:selected.farm,masterPending:false,sourceOrigin:'WEB',lastModifiedSource:'WEB',createdAt:serverTimestamp(),createdBy:username,updatedAt:serverTimestamp(),updatedBy:username})
+        batch.set(doc(db,'daily_reports',actualReportId),{actualReportId,workGroupId:info.work.id,planningOrder,dailySourcePlanIdRaw:selected.dailyPlanId,sourceType:selected.sourceType||'MONTHLY',dailyPlanId:selected.dailyPlanId,dailyLinkStatus:'LINKED',monthlyPlanLineId:selected.monthlyPlanLineId,monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,info.work.shift||selected.shift),activity:selected.activity,description:selected.description,paddockRaw:selected.pid,pid:selected.pid,actualAreaHa:info.area,areaUnit:'Ha',manpower:planNum(info.work.manpower),unitName:info.work.unitName,unitReady:planNum(info.work.unitReady),unitStandby:planNum(info.work.unitStandby),unitBreakdown:planNum(info.work.unitBreakdown),foreman:state.foreman,assistant:info.work.assistant||'',notes:info.work.notes,materials:info.materials,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-info.area,companyCode:selected.companyCode,farm:selected.farm,masterPending:false,sourceOrigin:'WEB',lastModifiedSource:'WEB',status:'final',finalized:true,deleted:false,createdAt:serverTimestamp(),createdBy:username,updatedAt:serverTimestamp(),updatedBy:username})
         created.push({id:actualReportId,actualReportId,dailyPlanId:selected.dailyPlanId,date:state.date,actualAreaHa:info.area,planningOrder,workGroupId:info.work.id})
       }
       await batch.commit()

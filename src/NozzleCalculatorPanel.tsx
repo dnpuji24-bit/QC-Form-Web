@@ -1,8 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   calculationsForNozzle,DROPLET_LABELS,manualPressureCalculation,findNozzleSpec,
   type NozzleSpec,type DropletClass,
 } from './nozzlePerformance'
+import {
+  deleteNozzleHistoryEntry,
+  loadNozzleHistory,
+  saveNozzleHistoryEntry,
+  syncNozzleHistoryFromFirestore,
+  type NozzleCalcHistoryEntry,
+} from './nozzleHistory'
 
 type ResourceNozzle={id:string;name:string;active:boolean}
 type Props={resources:ResourceNozzle[];specs:NozzleSpec[]}
@@ -22,6 +29,14 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
   const[minSpeed,setMinSpeed]=useState('4')
   const[maxSpeed,setMaxSpeed]=useState('12')
   const[preferredSpeed,setPreferredSpeed]=useState('7')
+  const[historyLabel,setHistoryLabel]=useState('')
+  const[history,setHistory]=useState<NozzleCalcHistoryEntry[]>(()=>loadNozzleHistory())
+  const[historyNote,setHistoryNote]=useState('')
+  useEffect(()=>{
+    let active=true
+    void syncNozzleHistoryFromFirestore().then(merged=>{if(active)setHistory(merged)})
+    return()=>{active=false}
+  },[])
 
   const activeResources=useMemo(()=>resources.filter(row=>row.active&&row.name.trim().toLowerCase()!=='none'),[resources])
   const availableMaster=activeResources.filter(row=>Boolean(findNozzleSpec(row.name,specs)))
@@ -110,6 +125,49 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
         <div><span>Kesesuaian kecepatan</span><strong className={selected.inSpeedRange?'nozzle-okay':'nozzle-warning'}>{selected.inSpeedRange?'Dalam rentang':'Di luar rentang'}</strong></div>
       </div>
       <small className="nozzle-result-formula">Kecepatan = (600 × debit per nozzle L/menit) ÷ (water rate L/ha × jarak nozzle meter). Hasil teoritis tanpa overlap, slip, refill atau efisiensi lapangan.</small>
+      <div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',marginTop:12}}>
+        <input
+          type="text"
+          value={historyLabel}
+          onChange={e=>setHistoryLabel(e.target.value)}
+          placeholder="Label catatan (opsional, mis. Blok A3 Pre-Emergence)"
+          aria-label="Label riwayat hitungan nozzle"
+          style={{flex:'1 1 220px',minHeight:44}}
+        />
+        <button
+          type="button"
+          className="primary"
+          onClick={()=>{
+            const next=saveNozzleHistoryEntry({
+              label:historyLabel.trim()||`${chosenName} · ${waterRate} L/ha`,
+              nozzle:chosenName,
+              waterRate,
+              spacingCm,
+              nozzleCount,
+              pressureMode,
+              manualBar,
+              targetDrop,
+              minSpeed,
+              maxSpeed,
+              preferredSpeed,
+              summary:{
+                bar:selected.bar,
+                droplet:selected.droplet,
+                flowPerNozzle:selected.flow,
+                speedKmh:selected.speedKmh,
+                totalFlow,
+                areaPerHour,
+              },
+            })
+            setHistory(next)
+            setHistoryLabel('')
+            setHistoryNote('Hitungan tersimpan ke Riwayat Hitungan Nozzle.')
+          }}
+        >
+          Simpan Hitungan
+        </button>
+      </div>
+      {historyNote&&<p className="alert" role="status" style={{marginTop:8}}>{historyNote}</p>}
     </div>}
 
     {validSource&&valid&&rows.length>0&&<div className="nozzle-candidate-table">
@@ -118,6 +176,28 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
         {rows.map(row=><tr key={row.bar} className={selected?.source==='tabel'&&selected.bar===row.bar?'nozzle-row-chosen':''}><td>{format(row.bar,1)} bar</td><td>{format(row.flow,2)} L/min</td><td><strong>{row.droplet}</strong><small>{nameFor(row.droplet)}</small></td><td>{format(row.speedKmh,2)} km/jam</td><td>{row.inSpeedRange?'Sesuai':'Di luar'}</td><td><button type="button" onClick={()=>{setPressureMode('MANUAL');setManualBar(String(row.bar))}}>Gunakan</button></td></tr>)}
       </tbody></table></div>
     </div>}
+
+    <div className="nozzle-candidate-table" style={{marginTop:16}}>
+      <div className="section-head"><div><h4>Riwayat Hitungan Nozzle ({history.length})</h4><p className="muted">Hitungan yang disimpan (WIT) dapat dibuka dan dipakai ulang langsung ke formulir.</p></div></div>
+      {!history.length?<p className="muted">Belum ada riwayat hitungan tersimpan. Tekan <strong>Simpan Hitungan</strong> setelah menghitung untuk menyimpannya.</p>:
+        <div className="table-wrap"><table><thead><tr><th>Waktu (WIT)</th><th>Label / Nozzle</th><th>Parameter</th><th>Hasil</th><th>Aksi</th></tr></thead><tbody>
+          {history.map(item=><tr key={item.id}>
+            <td><small>{item.createdAtWit}</small></td>
+            <td><strong>{item.label}</strong><small style={{display:'block'}}>{item.nozzle}</small></td>
+            <td>{item.waterRate} L/ha · {item.spacingCm} cm · {item.nozzleCount} nozzle</td>
+            <td>{format(item.summary.bar,2)} bar · {item.summary.droplet||'—'} · {format(item.summary.speedKmh,2)} km/jam</td>
+            <td><div className="row-actions">
+              <button type="button" onClick={()=>{
+                setNozzle(item.nozzle);setWaterRate(item.waterRate);setSpacingCm(item.spacingCm);setNozzleCount(item.nozzleCount)
+                setPressureMode(item.pressureMode);setManualBar(item.manualBar);setTargetDrop(item.targetDrop)
+                setMinSpeed(item.minSpeed);setMaxSpeed(item.maxSpeed);setPreferredSpeed(item.preferredSpeed)
+                setHistoryNote(`Parameter dari "${item.label}" dimuat kembali.`)
+              }}>Pakai Ulang</button>
+              <button type="button" onClick={()=>setHistory(deleteNozzleHistoryEntry(item.id))}>Hapus</button>
+            </div></td>
+          </tr>)}
+        </tbody></table></div>}
+    </div>
 
     <div className="nozzle-source-caption">Sumber: file spesifikasi nozzle yang diunggah ke Firestore{spec?.sourceFileName?' ('+spec.sourceFileName+')':''}{spec?.sourceSheet?' · sheet '+spec.sourceSheet:''}. Klasifikasi droplet tidak sama dengan diameter VMD numerik. Kecepatan traktor menentukan water rate, bukan droplet. Validasi debit, tekanan boom dan label bahan sebelum aplikasi.</div>
   </div>

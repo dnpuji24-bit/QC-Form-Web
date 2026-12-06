@@ -223,13 +223,17 @@ service cloud.firestore {
         && request.resource.data.source == 'firebase_native';
       allow update: if nativeRegistrationOwner() && request.auth.uid != uid
         && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedRole','reviewedBy','reviewedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedRole','rejectionReason','reviewedBy','reviewedAt'])
         && request.resource.data.keys().hasAll(['status','approvedRole','reviewedBy','reviewedAt'])
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt == request.time
         && ((request.resource.data.status == 'approved_for_provisioning'
           && request.resource.data.approvedRole in ['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung'])
-          || (request.resource.data.status == 'rejected' && request.resource.data.approvedRole == ''));
+          || (request.resource.data.status == 'rejected'
+            && request.resource.data.approvedRole == ''
+            && request.resource.data.get('rejectionReason','') is string
+            && request.resource.data.get('rejectionReason','').size() >= 3
+            && request.resource.data.get('rejectionReason','').size() <= 500));
       allow delete: if false;
     }
 
@@ -882,7 +886,12 @@ service cloud.firestore {
 
     match /daily_plans/{dailyPlanId} {
       allow read: if activeUser();
-      allow create, update: if activeUser() && canEditEither('data_plan_daily','data_plan_daily_import',['owner','asisten']);
+      allow create: if activeUser() && canEditEither('data_plan_daily','data_plan_daily_import',['owner','asisten']);
+      allow update: if activeUser()
+        && canEditEither('data_plan_daily','data_plan_daily_import',['owner','asisten'])
+        && ((resource.data.get('finalized', false) != true && resource.data.get('status', '') != 'final')
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
       allow delete: if activeUser() && role() == 'owner';
     }
 
@@ -944,7 +953,10 @@ service cloud.firestore {
         ? qcOwnerCorrectionRevision(request.resource.data.qcOwnerCorrectionRevision)
           && validQcOwnerActualUpdate(reportId,resource.data,request.resource.data)
         : activeUser() && !lockedHistoricalActual(reportId, resource.data) && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, resource.data) && !archivedActual(reportId, request.resource.data) && (
-        canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
+        (canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
+          && ((resource.data.get('finalized', false) != true && resource.data.get('status', '') != 'final')
+            || role() == 'owner'
+            || permission('ubah_rekaman_final') == 'edit'))
         || (resource.data.sourceOrigin == 'QC' && resource.data.qcRecordId == request.resource.data.qcRecordId && validQcActualWrite())
       );
       allow delete: if activeUser() && (resource.data.sourceOrigin == 'QC'
@@ -1070,6 +1082,109 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if false;
+    }
+
+    // QC Cultivator records (RECORD_CULTIVATOR): finalized records locked for creator
+    // unless Owner or role explicitly granted `ubah_rekaman_final`.
+    match /record_cultivator/{recordId} {
+      allow read: if activeUser() && (canSeeAll() || resource.data.ownerUid == request.auth.uid);
+      allow create: if activeUser() && canEditKey('qc_cultivator',['owner','asisten','mandor_spraying','mandor_fertilizer'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.formType == 'cultivator';
+      allow update: if activeUser()
+        && canEditKey('qc_cultivator',['owner','asisten','mandor_spraying','mandor_fertilizer'])
+        && (resource.data.saveType != 'uploaded'
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
+      allow delete: if false;
+    }
+
+    // Immutable audit trail for final-record changes (REKAMAN_UBAH): append-only, nobody can edit or delete.
+    match /rekaman_ubah/{auditId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
+        && request.resource.data.diubah_oleh_uid == request.auth.uid
+        && request.resource.data.alasan is string
+        && request.resource.data.alasan.size() >= 3
+        && request.resource.data.waktu == request.time;
+      allow update, delete: if false;
+    }
+
+    // Soft-delete ledger (REKAMAN_HAPUS): append + authorized restore only, never hard-deleted.
+    match /rekaman_hapus/{hapusId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && request.resource.data.dihapus_oleh_uid == request.auth.uid
+        && request.resource.data.alasan is string
+        && request.resource.data.alasan.size() >= 3
+        && request.resource.data.waktu == request.time;
+      allow update: if activeUser()
+        && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dipulihkan_oleh','waktu_pulih','waktu_pulih_wit']);
+      allow delete: if false;
+    }
+
+    // Per-user display & accessibility preferences (USER_PREFERENCES).
+    match /user_preferences/{uid} {
+      allow read, write: if activeUser() && request.auth.uid == uid;
+    }
+
+    // Saved Nozzle Calculator history (NOZZLE_CALC).
+    match /nozzle_calc/{calcId} {
+      allow read: if activeUser() && (role() == 'owner' || resource.data.uid == request.auth.uid);
+      allow create: if activeUser() && request.resource.data.uid == request.auth.uid;
+      allow delete: if activeUser() && (role() == 'owner' || resource.data.uid == request.auth.uid);
+      allow update: if false;
+    }
+
+    // Two-way Excel import/export audit log (IMPORT_BATCH): append-only.
+    match /import_batch/{batchId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.jenis in ['impor','ekspor']
+        && request.resource.data.waktu == request.time;
+      allow update, delete: if false;
+    }
+
+    // Active fuel price master (BBM_HARGA): only Admin/Owner may manage, never deleted.
+    match /bbm_harga/{hargaId} {
+      allow read: if activeUser();
+      allow create, update: if activeUser() && role() in ['owner','admin']
+        && request.resource.data.harga_per_liter is number
+        && request.resource.data.harga_per_liter > 0
+        && request.resource.data.status in ['aktif','nonaktif'];
+      allow delete: if false;
+    }
+
+    // Fuel request headers (BBM_REQUEST): open to all staff; finalized locked for creator
+    // unless Owner or role explicitly granted `ubah_rekaman_final`. Soft-delete only.
+    match /bbm_requests/{reqId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && (resource.data.status != 'final'
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
+      allow delete: if false;
+    }
+
+    // Fuel request line items (BBM_REQUEST_ITEM): mirrors parent final-record lock.
+    match /bbm_request_items/{itemId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && (resource.data.status != 'final'
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
       allow delete: if false;
     }
 

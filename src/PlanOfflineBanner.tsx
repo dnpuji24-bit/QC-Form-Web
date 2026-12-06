@@ -12,7 +12,7 @@ export default function PlanOfflineBanner(){
  },[])
  if(!offline)return null
  return <div className="plan-offline-warning" role="status">
-   <strong>Mode offline — sesi login dipertahankan.</strong>
-   <span>Anda dapat melihat Plan yang tersimpan dalam cache dan menyusun/mengubah Draft lokal. Perubahan belum terkirim ke Firestore; buka kembali dan klik Simpan saat koneksi stabil. Data tanggal yang belum pernah dibuka memerlukan internet.</span>
+   <strong>Mode offline — sesi login tetap aktif tanpa batas jam.</strong>
+   <span>Menampilkan data yang sudah tersimpan di cache perangkat. Data yang belum pernah dimuat saat online belum tersegarkan dan akan tampil otomatis saat sinyal kembali; draft/antrean lokal tetap aman di perangkat.</span>
  </div>
 }

@@ -3,6 +3,8 @@ import { collection, getDocs } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import YinYangRefreshButton from './YinYangRefreshButton'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_MASTER_PADDOCK } from './excelExchange'
 
 type ProgressEntry={date:string;areaHa:number;stage?:string}
 type VarietyArea={variety:string;areaHa:number}
@@ -137,7 +139,7 @@ export default function MasterPaddockListPanel(){
   function reset(){setQuery('');setCompany('ALL');setFarm('ALL');setStage('ALL');setDateFrom('');setDateTo('')}
 
   return <section>
-    <div className="section-head"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Paddock</h2><p className="muted">Rekapan Master Paddock yang sudah benar-benar tersimpan di Firestore. Area Plan mengambil <strong>jumlah Progres (Ha) by PID</strong> pada crop cycle aktif. Area Paddock (Ha) hanya disimpan sebagai referensi sumber.</p></div><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div>
+    <div className="section-head"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Paddock</h2><p className="muted">Rekapan Master Paddock yang sudah benar-benar tersimpan di Firestore. Area Plan mengambil <strong>jumlah Progres (Ha) by PID</strong> pada crop cycle aktif. Area Paddock (Ha) hanya disimpan sebagai referensi sumber.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_PADDOCK} allRows={rows as unknown as Array<Record<string,unknown>>} filteredRows={filtered as unknown as Array<Record<string,unknown>>} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
     {message&&<div className="alert">{message}</div>}
     <div className="panel premium-filter-panel master-filter-panel">
       <div className="record-filters premium-record-filters">

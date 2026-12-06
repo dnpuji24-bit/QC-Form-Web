@@ -5,6 +5,11 @@ import { canEditAccess } from './accessControl'
 import type { User } from './types'
 import MasterResourceImportPanel from './MasterResourceImportPanel'
 import UnitMasterGrid from './UnitMasterGrid'
+import PageTabs from './components/PageTabs'
+import PlanOfflineBanner from './PlanOfflineBanner'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_UNIT_DISPATCH } from './excelExchange'
+import { witNowParts } from './witTime'
 import {supportUnitRows} from './dailyUnitSupport'
 import { assignmentConflict, clean, conditionAt, count, dateMinute, normalizeAssignment, normalizeEvent, normalizeUnitNumber, overlaps, shiftWindow, slotCoverage, timeWindow, unitMatches, type UnitAssignment, type UnitCondition, type UnitEvent, type UnitEventType, type UnitNumber, type UnitRequirement } from './unitDispatchModel'
 
@@ -13,9 +18,8 @@ type Kind={id:string;name:string}
 type Props={user:User; initialDate?:string}
 type Tab='dispatch'|'units'|'events'|'import'
 const siteClock=()=>{
-  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jayapura',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date())
-  const part=(kind:string)=>parts.find(p=>p.type===kind)?.value||''
-  return{date:part('year')+'-'+part('month')+'-'+part('day'),time:part('hour')+':'+part('minute')}
+  const parts=witNowParts()
+  return{date:parts.date,time:parts.time}
 }
 const dateToday=()=>siteClock().date
 const idNew=()=>Math.random().toString(36).slice(2,11)+Date.now().toString(36)
@@ -190,14 +194,20 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
   const filteredUnits=units.filter(u=>(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText))
   const unitFocus=units.find(u=>u.id===focusUnit)
   return <section className="unit-dispatch-workspace">
-    <div className="section-head"><div><div className="eyebrow">RESOURCE MANAGEMENT</div><h2>Unit Management</h2><p className="muted">Dispatch dan tabel Master Unit seperti Excel. Semua unit dapat dipakai di Shift 1 & 2 selama jadwal tidak bentrok. Tanpa approval Ready.</p></div><button type="button" disabled={loading} onClick={refresh}>↻ Refresh</button></div>
+    <PlanOfflineBanner />
+    <div className="section-head"><div><div className="eyebrow">RESOURCE MANAGEMENT</div><h2>Unit Management</h2><p className="muted">Dispatch dan tabel Master Unit seperti Excel. Semua unit dapat dipakai di Shift 1 & 2 selama jadwal tidak bentrok. Tanpa approval Ready.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_UNIT_DISPATCH} allRows={assignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} filteredRows={shiftAssignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} user={user} onStatus={setMessage}/><button type="button" disabled={loading} onClick={refresh}>↻ Refresh</button></div></div>
     {message&&<div role="status" className="alert">{message}</div>}
-    <div className="segmented plan-secondary-nav" aria-label="Menu Unit Management">
-      <button type="button" className={tab==='dispatch'?'active':''} onClick={()=>setTab('dispatch')}>Unit Dispatch</button>
-      <button type="button" className={tab==='units'?'active':''} onClick={()=>setTab('units')}>Master Unit</button>
-      <button type="button" className={tab==='events'?'active':''} onClick={()=>setTab('events')}>Breakdown & Maintenance</button>
-      <button type="button" className={tab==='import'?'active':''} onClick={()=>setTab('import')}>Import Unit</button>
-    </div>
+    <PageTabs<Tab>
+      ariaLabel="Menu Unit Management"
+      value={tab}
+      onChange={setTab}
+      options={[
+        {value:'dispatch',label:'Unit Dispatch'},
+        {value:'units',label:'Master Unit',badge:units.length},
+        {value:'events',label:'Breakdown & Maintenance'},
+        {value:'import',label:'Import Unit'},
+      ]}
+    />
     <div className="panel" style={{marginTop:12}}>
       <div className="form-grid">
         <label>Tanggal<input type="date" value={date} onChange={e=>{setDate(e.target.value);setFocusWork('')}}/></label>

@@ -6,6 +6,7 @@ import MonthlyPlanPdfReport from './MonthlyPlanPdfReport'
 import { exportAllPlanSummary } from './planSummaryExcelExport'
 import { aggregateActivityShares, calculateMonthlyActivityAchievement, type MonthlyAchievementActualRow, type MonthlyActivityAchievement } from './activityAchievement'
 import { monthDays, weekFromDate } from './planWeek'
+import { witNowParts } from './witTime'
 
 type JobType='ALL'|'SPRAY'|'FERTILIZER'
 type ActivityBasis='ACTUAL'|'PLAN'
@@ -148,9 +149,11 @@ function ActivityAchievementDetail({stats,onBack}:{stats:MonthlyActivityAchievem
   </div>
 }
 
-export default function PlanSummaryDashboard(){
-  const now=new Date(),currentYear=now.getFullYear()
-  const[selectedYear,setSelectedYear]=useState(String(currentYear)),[selectedMonth,setSelectedMonth]=useState(String(now.getMonth()+1).padStart(2,'0')),[selectedWeek,setSelectedWeek]=useState('ALL')
+export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}:{externalMonthKey?:string;onMonthKeyChange?:(monthKey:string)=>void}={}){
+  const witNow=witNowParts(),currentYear=witNow.year
+  const initialYear=externalMonthKey&&/^\d{4}-\d{2}$/.test(externalMonthKey)?externalMonthKey.slice(0,4):String(currentYear)
+  const initialMonth=externalMonthKey&&/^\d{4}-\d{2}$/.test(externalMonthKey)?externalMonthKey.slice(5,7):String(witNow.month).padStart(2,'0')
+  const[selectedYear,setSelectedYear]=useState(initialYear),[selectedMonth,setSelectedMonth]=useState(initialMonth),[selectedWeek,setSelectedWeek]=useState('ALL')
   const[monthly,setMonthly]=useState<MonthlyRow[]>([]),[monthlyLinked,setMonthlyLinked]=useState<{monthKey:string;rows:MonthlyAchievementActualRow[];ready:boolean;error:string}>({monthKey:'',rows:[],ready:false,error:''}),[daily,setDaily]=useState<DailyRow[]>([]),[actual,setActual]=useState<ActualRow[]>([]),[paddockHistoryMonthly,setPaddockHistoryMonthly]=useState<MonthlyRow[]>([]),[paddockHistoryActual,setPaddockHistoryActual]=useState<ActualRow[]>([]),[masterPaddocks,setMasterPaddocks]=useState<MasterPaddockRow[]>([]),[masterActivities,setMasterActivities]=useState<MasterActivityRow[]>([])
   const[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[paddockHistoryBusy,setPaddockHistoryBusy]=useState(false),[paddockHistoryError,setPaddockHistoryError]=useState('')
   const[excelBusy,setExcelBusy]=useState(false),[excelProgress,setExcelProgress]=useState(''),[excelMessage,setExcelMessage]=useState('')
@@ -158,6 +161,13 @@ export default function PlanSummaryDashboard(){
   const monthKey=selectedYear+'-'+selectedMonth
   const loadVersionRef=useRef(0)
   const yearOptions=useMemo(()=>Array.from({length:7},(_,i)=>String(currentYear-4+i)),[currentYear])
+  useEffect(()=>{
+    if(!externalMonthKey||!/^\d{4}-\d{2}$/.test(externalMonthKey))return
+    const nextY=externalMonthKey.slice(0,4),nextM=externalMonthKey.slice(5,7)
+    if(nextY!==selectedYear)setSelectedYear(nextY)
+    if(nextM!==selectedMonth)setSelectedMonth(nextM)
+  },[externalMonthKey])
+  useEffect(()=>{onMonthKeyChange?.(monthKey)},[monthKey])
 
   async function load(){
     const db=firestoreDb

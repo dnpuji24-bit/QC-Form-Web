@@ -2,6 +2,8 @@ import { Button, Card, Statistic, Typography } from 'antd'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_REKONSILIASI } from './excelExchange'
 
 type Severity='ERROR'|'WARNING'|'INFO'
 type MonthlyRow={id:string;planLineId:string;monthKey:string;week:string;companyCode:string;farm:string;pid:string;description:string;activity:string;targetAreaHa:number}
@@ -141,7 +143,15 @@ export default function PlanReconciliationPanel(){
   return <section>
     <div className="section-head plan-audit-head">
       <Typography.Title level={3}>Rekonsiliasi Plan</Typography.Title>
-      <Button disabled={busy} onClick={()=>void load()}>{busy?'Memeriksa…':hasResults?'Audit Ulang':'Jalankan Audit'}</Button>
+      <div className="row-actions">
+        {hasResults&&<ExcelExportMenu
+          schema={SCHEMA_REKONSILIASI}
+          allRows={audit.flows.map(f=>({monthKey:f.monthKey,companyCode:f.companyCode,farm:f.farm,pid:f.pid,activity:f.activity,targetAreaHa:f.targetAreaHa,dailyAreaHa:f.dailyAreaHa,actualAreaHa:f.actualAreaHa,actualVarianceHa:f.actualVarianceHa,status:Math.abs(f.actualVarianceHa)>0.001?'SELISIH':'SESUAI'}))}
+          filteredRows={filteredFlows.map(f=>({monthKey:f.monthKey,companyCode:f.companyCode,farm:f.farm,pid:f.pid,activity:f.activity,targetAreaHa:f.targetAreaHa,dailyAreaHa:f.dailyAreaHa,actualAreaHa:f.actualAreaHa,actualVarianceHa:f.actualVarianceHa,status:Math.abs(f.actualVarianceHa)>0.001?'SELISIH':'SESUAI'}))}
+          onStatus={setMessage}
+        />}
+        <Button disabled={busy} onClick={()=>void load()}>{busy?'Memeriksa…':hasResults?'Audit Ulang':'Jalankan Audit'}</Button>
+      </div>
     </div>
     <details className="plan-activity-details plan-audit-details">
       <summary>Cakupan audit</summary>

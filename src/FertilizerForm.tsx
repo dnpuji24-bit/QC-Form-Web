@@ -2,7 +2,7 @@ import { Alert, Button, Card, Input, Statistic, Typography } from 'antd'
 import { operationalQueuedRecords, operationalSaveEnabled } from './qcOperationalAdapters'
 import { newOperationalQcId, isOperationalQcId, queueAvailableFertilizerUnits, type OperationalFormItem } from './qcOperationalFormBridge'
 import { useEffect, useMemo, useState } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
+import { collection, getDocs, getDocsFromCache } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import { flushQueue } from './offline'
 import { clearDraft, loadDraft, saveDraft } from './draftStore'
@@ -97,7 +97,8 @@ export default function FertilizerForm({user,master,initialRecords=[],onCancelEd
   useEffect(()=>{
     let alive=true
     if(!firestoreDb){setProductsMessage('Master Bahan belum tersedia.');return}
-    void getDocs(collection(firestoreDb,'master_materials')).then(snap=>{
+    const readMaterials=typeof navigator!=='undefined'&&!navigator.onLine?getDocsFromCache:getDocs
+    void readMaterials(collection(firestoreDb,'master_materials')).then(snap=>{
       if(!alive)return
       setMasterProducts(snap.docs.map(doc=>{
         const data=doc.data() as Record<string,unknown>

@@ -16,6 +16,8 @@ import DailyWoSmartSearch from './DailyWoSmartSearch'
 import './daily-wo-layout.css'
 import {dailyWoSnapshot,shiftIsCrossOver,normalizeWo,type DailyWoChoice} from './dailyWoPlanning'
 import { dailyPlanCancellation } from './dailyPlanCancellation'
+import { canModifyFinalRecord, diffRecordFields, logFinalRecordChanges, recordSoftDelete } from './finalRecordGovernance'
+import { flushDailyPlanOfflineQueue, queueDailyPlanBatchOffline, type QueuedPlanRow } from './planAndBkmOfflineSync'
 
 type Props={user:User;selectedDate?:string;initialShift?:string;onDateChange?:(date:string)=>void;onSaved?:()=>void;composerRequest?:DailyComposerRequest;onComposerRequestHandled?:()=>void}
 type Monthly=DailyWoChoice&{companyCode:string;farm:string;manualActualAreaHa:number;sourceStatus:string;status:string;type:string;activityCategory:string;stage:string;masterVariety:string;componentsSnapshot:unknown[];catalogActivityId:string;activityCode:string}
@@ -402,8 +404,19 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
     setMessage(state.editingId?'Draft kegiatan diperbarui.':'Kegiatan ditambahkan ke Draft Daily Planning. Silakan input kegiatan berikutnya.')
   }
 
+  useEffect(()=>{
+    const sync=async()=>{
+      if(!navigator.onLine)return
+      const res=await flushDailyPlanOfflineQueue(user).catch(()=>({sent:0,left:0,failures:[]}))
+      if(res.sent>0){showSaveFeedback(`${res.sent} batch Daily Plan dari antrean offline berhasil terkirim.`);await loadPeriod(state.date);onSaved?.()}
+    }
+    void sync()
+    window.addEventListener('online',sync)
+    return()=>window.removeEventListener('online',sync)
+  },[user.firebaseUid])
+
   async function savePersistedEdit(e:FormEvent){
-    if(!navigator.onLine){e.preventDefault();showSaveFeedback('Offline: perubahan tetap tersimpan di draft perangkat. Simpan Perubahan setelah internet kembali; belum terkirim ke Firestore.');return}
+    if(!navigator.onLine){e.preventDefault();showSaveFeedback('Offline: perubahan pada rekaman final tersimpan memerlukan koneksi untuk audit perubahan.');return}
     e.preventDefault()
     if(!persistedEdit)return
     const error=validateGroup(activeInfo)
@@ -414,10 +427,30 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
     try{
       const{db,username}=await writer(user)
       const currentRows=await Promise.all(persistedEdit.originalRows.map(row=>getDocFromServer(doc(db,'daily_plans',row.id))))
+      let hasFinalizedRow=false
+      const currentById=new Map<string,Record<string,unknown>>()
       for(const row of currentRows){
         if(!row.exists())throw new Error('Kegiatan berubah. Muat ulang Daily Plan.')
-        const cancellation=dailyPlanCancellation(row.data())
+        const data=row.data() as Record<string,unknown>
+        currentById.set(row.id,data)
+        if(data.finalized===true||data.status==='final')hasFinalizedRow=true
+        const cancellation=dailyPlanCancellation(data)
         if(cancellation)throw new Error('Kegiatan sudah dibatalkan: '+cancellation.reason)
+      }
+      let editReason=''
+      if(hasFinalizedRow){
+        if(!canModifyFinalRecord(user)){
+          setMessage('Baris Daily Plan final terkunci bagi pembuatnya. Diperlukan izin Ubah Rekaman Final.')
+          setBusy(false)
+          return
+        }
+        const reasonInput=window.prompt('Alasan perubahan baris Daily Plan final (wajib, min. 3 karakter):','')
+        if(!reasonInput||reasonInput.trim().length<3){
+          setMessage('Alasan perubahan minimal 3 karakter wajib diisi untuk menyunting Daily Plan final.')
+          setBusy(false)
+          return
+        }
+        editReason=reasonInput.trim()
       }
       if(removed.length){
         const removedDailyIds=removed.map(row=>row.dailyPlanId).filter(Boolean)
@@ -436,11 +469,26 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
         const activity=(selected?.activity||activeInfo.work.activitySearch).trim()
         const description=isMonthly?(selected?.description||row.description||activeInfo.work.activitySearch):activeInfo.work.activitySearch
         const components=isMonthly?((selected?.componentsSnapshot?.length?selected.componentsSnapshot:row.masterActivity?.componentsSnapshot)||[]):[]
-        const payload={dailyPlanId,workGroupId:persistedEdit.workGroupId,workGroupPidCount:pidCount,planningOrder:persistedEdit.planningOrder,sourcePlanIdRaw:isMonthly?(selected?.planLineId||''):'',sourceType:activeInfo.work.sourceType,monthlyLinkStatus:isMonthly?(selected?'LINKED':'NOT_FOUND'):'NOT_APPLICABLE',monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',woNumber:isMonthly?(selected?.woNumber||''):'',plannedShift:isMonthly?(selected?.plannedShift||''):'',coaCode:isMonthly?(selected?.coaCode||''):'',operationCode:isMonthly?(selected?.operationCode||''):'',department:isMonthly?(selected?.department||''):'',catalogActivityId:isMonthly?(selected?.catalogActivityId||''):'',activityCode:isMonthly?(selected?.activityCode||''):'',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),shift:activeInfo.work.shift,activity,description,paddockRaw:pid,pid,areaHa:row.area,areaUnit:'Ha',manpower:planNum(activeInfo.work.manpower),unitName:activeInfo.work.unitName,unitRequired:planNum(activeInfo.work.unitRequired),unitPreferredCodes:activeInfo.work.unitPreferredCodes,supportUnits:supportUnitRows(activeInfo.work.supportUnits),unitReady:planNum(activeInfo.work.unitReady),unitStandby:planNum(activeInfo.work.unitStandby),unitBreakdown:planNum(activeInfo.work.unitBreakdown),foreman:activeInfo.work.foreman,assistant:activeInfo.work.assistant||'',notes:activeInfo.work.notes,pidNotes:row.pid.pidNotes,companyCode:isMonthly?(selected?.companyCode||''):(paddock?.companyCode||''),farm:isMonthly?(selected?.farm||''):(paddock?.farm||''),stage:isMonthly?(selected?.stage||''):(paddock?.stage||''),masterVariety:isMonthly?(selected?.masterVariety||''):(paddock?.variety||''),masterPending:!isMonthly&&!paddock,materials:isMonthly?row.materials:[],componentsSnapshot:components,type:isMonthly?(selected?.type||row.masterActivity?.type||''):'',activityCategory:isMonthly?(selected?.activityCategory||row.masterActivity?.activityCategory||''):'',sourceOrigin:'WEB',lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username}
-        if(row.pid.persistedDocId)batch.set(doc(db,'daily_plans',docId),payload,{merge:true})
+        const payload={dailyPlanId,workGroupId:persistedEdit.workGroupId,workGroupPidCount:pidCount,planningOrder:persistedEdit.planningOrder,sourcePlanIdRaw:isMonthly?(selected?.planLineId||''):'',sourceType:activeInfo.work.sourceType,monthlyLinkStatus:isMonthly?(selected?'LINKED':'NOT_FOUND'):'NOT_APPLICABLE',monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',woNumber:isMonthly?(selected?.woNumber||''):'',plannedShift:isMonthly?(selected?.plannedShift||''):'',coaCode:isMonthly?(selected?.coaCode||''):'',operationCode:isMonthly?(selected?.operationCode||''):'',department:isMonthly?(selected?.department||''):'',catalogActivityId:isMonthly?(selected?.catalogActivityId||''):'',activityCode:isMonthly?(selected?.activityCode||''):'',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),shift:activeInfo.work.shift,activity,description,paddockRaw:pid,pid,areaHa:row.area,areaUnit:'Ha',manpower:planNum(activeInfo.work.manpower),unitName:activeInfo.work.unitName,unitRequired:planNum(activeInfo.work.unitRequired),unitPreferredCodes:activeInfo.work.unitPreferredCodes,supportUnits:supportUnitRows(activeInfo.work.supportUnits),unitReady:planNum(activeInfo.work.unitReady),unitStandby:planNum(activeInfo.work.unitStandby),unitBreakdown:planNum(activeInfo.work.unitBreakdown),foreman:activeInfo.work.foreman,assistant:activeInfo.work.assistant||'',notes:activeInfo.work.notes,pidNotes:row.pid.pidNotes,companyCode:isMonthly?(selected?.companyCode||''):(paddock?.companyCode||''),farm:isMonthly?(selected?.farm||''):(paddock?.farm||''),stage:isMonthly?(selected?.stage||''):(paddock?.stage||''),masterVariety:isMonthly?(selected?.masterVariety||''):(paddock?.variety||''),masterPending:!isMonthly&&!paddock,materials:isMonthly?row.materials:[],componentsSnapshot:components,type:isMonthly?(selected?.type||row.masterActivity?.type||''):'',activityCategory:isMonthly?(selected?.activityCategory||row.masterActivity?.activityCategory||''):'',sourceOrigin:'WEB',lastModifiedSource:'WEB',status:'final',finalized:true,deleted:false,updatedAt:serverTimestamp(),updatedBy:username}
+        if(row.pid.persistedDocId){
+          const before=currentById.get(row.pid.persistedDocId)
+          if(before&&hasFinalizedRow){
+            const diffs=diffRecordFields(
+              {date:before.date,shift:before.shift,pid:before.pid,activity:before.activity,areaHa:before.areaHa,notes:before.notes},
+              {date:payload.date,shift:payload.shift,pid:payload.pid,activity:payload.activity,areaHa:payload.areaHa,notes:payload.notes},
+            )
+            if(diffs.length)await logFinalRecordChanges(user,{tabel:'daily_plans',idRekaman:docId,alasan:editReason,diffs})
+          }
+          batch.set(doc(db,'daily_plans',docId),payload,{merge:true})
+        }
         else batch.set(doc(db,'daily_plans',docId),{...payload,createdAt:serverTimestamp(),createdBy:username})
       }
-      removed.forEach(row=>batch.delete(doc(db,'daily_plans',row.id)))
+      for(const row of removed){
+        const softReason=editReason||'Baris PID dihapus saat sunting Daily Plan'
+        const prev=currentById.get(row.id)||{}
+        await recordSoftDelete(user,{tabel:'daily_plans',idRekaman:row.id,alasan:softReason,snapshot:{dailyPlanId:row.dailyPlanId,pid:prev.pid||'',date:prev.date||state.date,areaHa:prev.areaHa||0}})
+        batch.set(doc(db,'daily_plans',row.id),{deleted:true,deletedBy:username,deletedReason:softReason,updatedAt:serverTimestamp(),updatedBy:username},{merge:true})
+      }
       await batch.commit()
 
       for(const row of activeInfo.pids){
@@ -453,7 +501,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
       }
       const savedDate=state.date
       setPersistedEdit(null);setState(current=>({...current,active:blankWork({shift:current.active.shift,foreman:current.active.foreman}),editingId:''}))
-      setMessage('Daily Plan tersimpan berhasil diperbarui. Daily ID existing tetap dipertahankan dan Actual terkait disinkronkan.')
+      setMessage('Daily Plan tersimpan berhasil diperbarui. Daily ID existing tetap dipertahankan, jejak audit tercatat, dan Actual terkait disinkronkan.')
       await loadPeriod(savedDate);onDateChange?.(savedDate);onSaved?.()
     }catch(err){setMessage(err instanceof Error?err.message:'Daily Plan tersimpan gagal diperbarui.')}finally{setBusy(false)}
   }
@@ -485,22 +533,37 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
   async function copyWa(infos=draftInfos){if(!infos.length){setMessage('Belum ada draft untuk disalin ke WhatsApp.');return}const wa=dailyPlansToWhatsApp(draftTransfers(infos));try{await navigator.clipboard.writeText(wa);setMessage('Draft Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')}catch{window.prompt('Salin Daily Plan berikut:',wa)}}
 
   async function saveAll(){
-    if(!navigator.onLine){showSaveFeedback('Offline: draft tetap tersimpan di perangkat. Simpan Semua saat online untuk sinkronisasi Firestore.');return}
     if(!draftInfos.length){showSaveFeedback('Belum ada Draft Daily Planning yang akan disimpan. Tambahkan kegiatan dengan tombol Simpan ke Draft terlebih dahulu.');return}
     for(const info of draftInfos){const error=validateGroup(info);if(error){showSaveFeedback('Periksa draft '+(info.work.activitySearch||'-')+': '+error);return}}
     const allPidRows=draftInfos.flatMap(g=>g.pids.map(p=>({g,p})))
     const existing=allPidRows.filter(({g,p})=>g.work.sourceType==='MONTHLY'&&p.selected&&availableDaily.some(d=>p.selected&&d.date===state.date&&d.shift===g.work.shift&&sameMonthlyIdentity(p.selected,d,availableMonthly)))
     if(existing.length&&!window.confirm(existing.length+' PID sudah memiliki Daily Plan pada tanggal/shift yang sama. Tetap buat Daily Plan baru?'))return
+    const prefix='DP-'+state.date.replaceAll('-','')+'-'
+    let seq=daily.map(x=>x.dailyPlanId.startsWith(prefix)?Number(x.dailyPlanId.slice(prefix.length)):0).filter(Number.isFinite).reduce((m,x)=>Math.max(m,x),0)
+    const usernameFallback=user.username||user.fullName||'user'
+    const preparedRows:Array<{docId:string;payload:Record<string,unknown>;createdRow:Daily}>=[]
+    for(const group of draftInfos){const isMonthly=group.work.sourceType==='MONTHLY';for(const row of group.pids){seq++;const selected=row.selected,dailyPlanId=prefix+String(seq).padStart(4,'0'),pid=isMonthly?(selected?.pid||''):row.pid.pid.toUpperCase(),paddock=row.paddock,activity=(selected?.activity||group.work.activitySearch).trim(),description=isMonthly?(selected?.description||row.description||group.work.activitySearch):group.work.activitySearch,components=isMonthly?((selected?.componentsSnapshot?.length?selected.componentsSnapshot:row.masterActivity?.componentsSnapshot)||[]):[]
+      preparedRows.push({
+        docId:dailyPlanId,
+        payload:{dailyPlanId,workGroupId:group.work.id,workGroupPidCount:group.pids.length,planningOrder:state.works.findIndex(work=>work.id===group.work.id)+1,sourcePlanIdRaw:isMonthly?(selected?.planLineId||''):'',sourceType:group.work.sourceType,monthlyLinkStatus:isMonthly?'LINKED':'NOT_APPLICABLE',monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',woNumber:isMonthly?(selected?.woNumber||''):'',plannedShift:isMonthly?(selected?.plannedShift||''):'',coaCode:isMonthly?(selected?.coaCode||''):'',operationCode:isMonthly?(selected?.operationCode||''):'',department:isMonthly?(selected?.department||''):'',catalogActivityId:isMonthly?(selected?.catalogActivityId||''):'',activityCode:isMonthly?(selected?.activityCode||''):'',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),shift:group.work.shift,activity,description,paddockRaw:pid,pid,areaHa:row.area,areaUnit:'Ha',manpower:planNum(group.work.manpower),unitName:group.work.unitName,unitRequired:planNum(group.work.unitRequired),unitPreferredCodes:group.work.unitPreferredCodes,supportUnits:supportUnitRows(group.work.supportUnits),unitReady:planNum(group.work.unitReady),unitStandby:planNum(group.work.unitStandby),unitBreakdown:planNum(group.work.unitBreakdown),foreman:group.work.foreman,assistant:group.work.assistant||'',notes:group.work.notes,pidNotes:row.pid.pidNotes,companyCode:isMonthly?(selected?.companyCode||''):(paddock?.companyCode||''),farm:isMonthly?(selected?.farm||''):(paddock?.farm||''),stage:isMonthly?(selected?.stage||''):(paddock?.stage||''),masterVariety:isMonthly?(selected?.masterVariety||''):(paddock?.variety||''),masterPending:!isMonthly&&!paddock,materials:isMonthly?row.materials:[],componentsSnapshot:components,type:isMonthly?(selected?.type||row.masterActivity?.type||''):'',activityCategory:isMonthly?(selected?.activityCategory||row.masterActivity?.activityCategory||''):'',sourceOrigin:'WEB',lastModifiedSource:'WEB',status:'final',finalized:true,deleted:false,createdBy:usernameFallback,updatedBy:usernameFallback},
+        createdRow:{dailyPlanId,monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',woNumber:isMonthly?(selected?.woNumber||''):'',plannedShift:isMonthly?(selected?.plannedShift||''):'',coaCode:isMonthly?(selected?.coaCode||''):'',operationCode:isMonthly?(selected?.operationCode||''):'',department:isMonthly?(selected?.department||''):'',catalogActivityId:isMonthly?(selected?.catalogActivityId||''):'',activityCode:isMonthly?(selected?.activityCode||''):'',date:state.date,shift:group.work.shift,pid,activity,description,areaHa:row.area},
+      })
+    }}
+    if(!navigator.onLine){
+      const queuedRows:QueuedPlanRow[]=preparedRows.map(r=>({docId:r.docId,payload:r.payload}))
+      queueDailyPlanBatchOffline(user,state.date,queuedRows)
+      setDaily(rows=>[...rows,...preparedRows.map(r=>r.createdRow)])
+      clearPlanDraft(draftKey);setState(current=>({date:current.date,active:blankWork(),works:[],editingId:''}))
+      showSaveFeedback(`Offline: ${queuedRows.length} Daily Plan masuk antrean kirim otomatis dan akan terkirim saat sinyal kembali.`)
+      return
+    }
     setBusy(true);showSaveFeedback('Menyimpan '+allPidRows.length+' Daily Plan dari '+draftInfos.length+' draft kegiatan…')
     try{
-      const{db,username}=await writer(user),batch=writeBatch(db),prefix='DP-'+state.date.replaceAll('-','')+'-'
-      let seq=daily.map(x=>x.dailyPlanId.startsWith(prefix)?Number(x.dailyPlanId.slice(prefix.length)):0).filter(Number.isFinite).reduce((m,x)=>Math.max(m,x),0)
-      const created:Daily[]=[]
-      for(const group of draftInfos){const isMonthly=group.work.sourceType==='MONTHLY';for(const row of group.pids){seq++;const selected=row.selected,dailyPlanId=prefix+String(seq).padStart(4,'0'),pid=isMonthly?(selected?.pid||''):row.pid.pid.toUpperCase(),paddock=row.paddock,activity=(selected?.activity||group.work.activitySearch).trim(),description=isMonthly?(selected?.description||row.description||group.work.activitySearch):group.work.activitySearch,components=isMonthly?((selected?.componentsSnapshot?.length?selected.componentsSnapshot:row.masterActivity?.componentsSnapshot)||[]):[]
-        batch.set(doc(db,'daily_plans',dailyPlanId),{dailyPlanId,workGroupId:group.work.id,workGroupPidCount:group.pids.length,planningOrder:state.works.findIndex(work=>work.id===group.work.id)+1,sourcePlanIdRaw:isMonthly?(selected?.planLineId||''):'',sourceType:group.work.sourceType,monthlyLinkStatus:isMonthly?'LINKED':'NOT_APPLICABLE',monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',woNumber:isMonthly?(selected?.woNumber||''):'',plannedShift:isMonthly?(selected?.plannedShift||''):'',coaCode:isMonthly?(selected?.coaCode||''):'',operationCode:isMonthly?(selected?.operationCode||''):'',department:isMonthly?(selected?.department||''):'',catalogActivityId:isMonthly?(selected?.catalogActivityId||''):'',activityCode:isMonthly?(selected?.activityCode||''):'',date:state.date,year:Number(state.date.slice(0,4)),monthKey:state.date.slice(0,7),shift:group.work.shift,activity,description,paddockRaw:pid,pid,areaHa:row.area,areaUnit:'Ha',manpower:planNum(group.work.manpower),unitName:group.work.unitName,unitRequired:planNum(group.work.unitRequired),unitPreferredCodes:group.work.unitPreferredCodes,supportUnits:supportUnitRows(group.work.supportUnits),unitReady:planNum(group.work.unitReady),unitStandby:planNum(group.work.unitStandby),unitBreakdown:planNum(group.work.unitBreakdown),foreman:group.work.foreman,assistant:group.work.assistant||'',notes:group.work.notes,pidNotes:row.pid.pidNotes,companyCode:isMonthly?(selected?.companyCode||''):(paddock?.companyCode||''),farm:isMonthly?(selected?.farm||''):(paddock?.farm||''),stage:isMonthly?(selected?.stage||''):(paddock?.stage||''),masterVariety:isMonthly?(selected?.masterVariety||''):(paddock?.variety||''),masterPending:!isMonthly&&!paddock,materials:isMonthly?row.materials:[],componentsSnapshot:components,type:isMonthly?(selected?.type||row.masterActivity?.type||''):'',activityCategory:isMonthly?(selected?.activityCategory||row.masterActivity?.activityCategory||''):'',sourceOrigin:'WEB',lastModifiedSource:'WEB',createdAt:serverTimestamp(),createdBy:username,updatedAt:serverTimestamp(),updatedBy:username})
-        created.push({dailyPlanId,monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',woNumber:isMonthly?(selected?.woNumber||''):'',plannedShift:isMonthly?(selected?.plannedShift||''):'',coaCode:isMonthly?(selected?.coaCode||''):'',operationCode:isMonthly?(selected?.operationCode||''):'',department:isMonthly?(selected?.department||''):'',catalogActivityId:isMonthly?(selected?.catalogActivityId||''):'',activityCode:isMonthly?(selected?.activityCode||''):'',date:state.date,shift:group.work.shift,pid,activity,description,areaHa:row.area})
-      }}
-      await batch.commit();setDaily(rows=>[...rows,...created]);clearPlanDraft(draftKey);setState(current=>({date:current.date,active:blankWork(),works:[],editingId:''}));showSaveFeedback(created.length+' Daily Plan berhasil disimpan. Draft lokal sudah dibersihkan.');onSaved?.()
+      const{db,username}=await writer(user),batch=writeBatch(db)
+      for(const item of preparedRows){
+        batch.set(doc(db,'daily_plans',item.docId),{...item.payload,createdAt:serverTimestamp(),createdBy:username,updatedAt:serverTimestamp(),updatedBy:username})
+      }
+      await batch.commit();setDaily(rows=>[...rows,...preparedRows.map(r=>r.createdRow)]);clearPlanDraft(draftKey);setState(current=>({date:current.date,active:blankWork(),works:[],editingId:''}));showSaveFeedback(preparedRows.length+' Daily Plan berhasil disimpan. Draft lokal sudah dibersihkan.');onSaved?.()
     }catch(err){showSaveFeedback(err instanceof Error?err.message:'Gagal menyimpan Daily Plan.')}finally{setBusy(false)}
   }
 

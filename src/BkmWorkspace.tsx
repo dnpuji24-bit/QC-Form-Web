@@ -5,16 +5,18 @@ import {canEditAccess} from './accessControl'
 import {bkmAvailableCandidates,type BkmCandidate} from './bkmAggregation.mjs'
 import {bkmManualCandidate,type BkmActivity,type BkmPaddock} from './bkmRealization.mjs'
 import {loadBkmCandidates,listBkm,saveBkm,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
+import {flushBkmOfflineQueue,queueBkmRecapOffline} from './planAndBkmOfflineSync'
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
 import type {User} from './types'
+import {witToday} from './witTime'
 import './bkm.css'
 
 function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'}){
  const paths={save:'M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7',excel:'M5 3h10l4 4v14H5z M15 3v5h4 M8 11l5 7m0-7l-5 7',print:'M7 8V3h10v5M7 17H3V8h18v9h-4M7 13h10v8H7z M17 11h1',info:'M12 11v6m0-10h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',check:'m5 12 4 4L19 6',clear:'M6 6l12 12M18 6L6 18',copy:'M8 8h12v12H8z M4 16V4h12',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'}
  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }
-const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const today=()=>witToday()
 const blank=():BkmInputRow=>({filterWo:'',activityFilter:'',candidate:null,bkm:'',note:'',hiManual:true,hiOverride:null,hkOverride:null,operationFields:{}})
 const initial=():BkmDocument=>({id:'',revision:0,date:today(),company:'',division:'UnM',number:'',rows:Array.from({length:10},blank)})
 const format=(n:number|null|undefined)=>n===null||n===undefined?'':n.toLocaleString('id-ID',{maximumFractionDigits:4})
@@ -327,8 +329,26 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    localStorage.setItem(draftKey,JSON.stringify(report));setMessage('Draft lokal tersimpan pada perangkat ini. Belum dikirim ke Firestore.');setError('')
   }catch(e){setError(e instanceof Error?e.message:'Draft lokal tidak dapat disimpan.')}
  }
+ useEffect(()=>{
+  if(!serverAvailable||!uid)return
+  void flushBkmOfflineQueue(user).then(res=>{
+   if(res.sent>0)setMessage(`${res.sent} Rekap BKM dari antrean offline berhasil terkirim ke Firestore.`)
+  }).catch(()=>{})
+ },[serverAvailable,uid])
+
  async function save(){
-  if(!serverAvailable||!editable||!valid||busy||saveLock.current)return
+  if(!editable||!valid||busy||saveLock.current)return
+  if(!serverAvailable){
+   try{
+    localSave()
+    queueBkmRecapOffline(user,report)
+    setMessage('Offline: Rekap BKM masuk antrean kirim otomatis dan akan terkirim saat sinyal kembali.')
+    setSaveConfirmed(true)
+    if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)
+    successTimer.current=window.setTimeout(()=>setSaveConfirmed(false),2200)
+   }catch(e){setError(e instanceof Error?e.message:'Rekap BKM belum dapat masuk antrean offline.')}
+   return
+  }
   saveLock.current=true;setSaving(true);setSaveConfirmed(false)
   setBusy(true);setError('');setMessage('')
   try{const result=await saveBkm(report);setReport(old=>({...old,...result}));setMessage('Rekap BKM disimpan dan dikonfirmasi oleh Firestore.');setSaveConfirmed(true);if(successTimer.current!==undefined)window.clearTimeout(successTimer.current);successTimer.current=window.setTimeout(()=>setSaveConfirmed(false),2200)}
@@ -363,7 +383,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  }
  return <section className="bkm-workspace">
   {noticeHolder}
-  {!serverAvailable&&<Alert type="warning" showIcon title="Mode offline · hanya draft BKM akun ini" description="Data sumber baru dan penyimpanan Firestore memerlukan koneksi. Draft lokal yang tersimpan tetap dapat diedit dan dicetak."/>}
+  {!serverAvailable&&<Alert type="warning" showIcon title="Mode offline · Rekap BKM aktif memakai draft & antrean lokal" description="Draft tetap dapat diedit, diekspor, dicetak, dan disimpan ke antrean kirim otomatis untuk dikirim saat sinyal kembali. Data sumber baru dari server memerlukan koneksi."/>}
   <div className="bkm-toolbar bkm-top-toolbar">
    <div className="bkm-tabs">
     <Button aria-label="Input Rekap BKM" aria-pressed={view==='input'} type={view==='input'?'primary':'default'} onClick={()=>setView('input')}>Input</Button>
@@ -391,7 +411,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     <div className="bkm-input-actions">
      <Button aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy} loading={busy&&!saving} onClick={()=>void load()}><span className="bkm-desktop-label">Muat sumber tanggal</span><span className="bkm-mobile-label">Muat sumber</span></Button>
      <Button aria-label="Simpan draft lokal" disabled={busy||!editable} onClick={localSave}><span className="bkm-desktop-label">Simpan draft lokal</span><span className="bkm-mobile-label">Draft lokal</span></Button>
-     <Tooltip title={saving?'Sedang menyimpan':!serverAvailable?'Simpan Rekap memerlukan internet':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':'Simpan Rekap'}><span><Button className={'bkm-icon-button bkm-save-button'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!serverAvailable||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
+     <Tooltip title={saving?'Sedang menyimpan':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':!serverAvailable?'Offline: masuk antrean kirim otomatis':'Simpan Rekap'}><span><Button className={'bkm-icon-button bkm-save-button'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
      <Popover trigger="click" title="Petunjuk Rekap BKM" content={<div className="bkm-help-content">Klik Muat sumber tanggal. Tanpa WO, pilih Desc dari Master Activity dan Paddock dari master PT terkait. Pilih No WO untuk memakai data pekerjaan dari WO tersebut. Jika satu WO berisi beberapa pekerjaan, pilih Desc dan Paddock dari daftar yang tersaring. Anda juga bisa mengetik langsung di sel. Pada baris Total, pilih UoM untuk menjumlahkan HI per satuan. Isi Total HI secara manual atau kosongkan untuk kembali ke hitungan otomatis.</div>}><Button className="bkm-icon-button bkm-info-button" aria-label="Petunjuk Rekap BKM" icon={<ToolbarIcon name="info"/>}/></Popover>
     </div>
     {loadedAt&&<small className="bkm-source-time">Sumber: {new Date(loadedAt).toLocaleString('id-ID')}</small>}

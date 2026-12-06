@@ -3,6 +3,8 @@ import MasterActivityImportPanel from './MasterActivityImportPanel'
 import MasterActivityListPanel from './MasterActivityListPanel'
 import MasterActivityManagePanel from './MasterActivityManagePanel'
 import MasterOperationalResourcePanel from './MasterOperationalResourcePanel'
+import PageTabs from './components/PageTabs'
+import PlanOfflineBanner from './PlanOfflineBanner'
 import type { User } from './types'
 import { canEditAccess, canViewAccess } from './accessControl'
 
@@ -19,12 +21,18 @@ export default function MasterActivityWorkspace({user}:Props){
   }),[user])
   useEffect(()=>{if(allowed[view])return;const first=(['list','manage','resource','import'] as View[]).find(key=>allowed[key]);if(first)setView(first)},[view,allowed])
   return <section className="master-activity-workspace">
-    <div className="segmented master-activity-segmented" aria-label="Menu Master Activity">
-      {allowed.list&&<button type="button" className={view==='list'?'active':''} onClick={()=>setView('list')}>Daftar Activity</button>}
-      {allowed.manage&&<button type="button" className={view==='manage'?'active':''} onClick={()=>setView('manage')}>Kelola Master</button>}
-      {allowed.resource&&<button type="button" className={view==='resource'?'active':''} onClick={()=>setView('resource')}>Master Resource</button>}
-      {allowed.import&&<button type="button" className={view==='import'?'active':''} onClick={()=>setView('import')}>Update / Import Activity</button>}
-    </div>
-    {view==='list'?<MasterActivityListPanel user={user} readOnly={!canEditAccess(user,'data_master_activity_list')}/>:view==='manage'?(canEditAccess(user,'data_master_activity_manage')?<MasterActivityManagePanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Kelola Master dinonaktifkan.</div></div>):view==='resource'?(canEditAccess(user,'data_master_activity_resources')?<MasterOperationalResourcePanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Master Resource dinonaktifkan.</div></div>):(canEditAccess(user,'data_master_activity_import')?<MasterActivityImportPanel user={user} onOpenManage={()=>setView('manage')}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Activity dinonaktifkan.</div></div>)} 
+    <PlanOfflineBanner />
+    <PageTabs<View>
+      ariaLabel="Menu Master Activity"
+      value={view}
+      onChange={setView}
+      options={[
+        ...(allowed.list?[{value:'list' as const,label:'Daftar Activity'}]:[]),
+        ...(allowed.manage?[{value:'manage' as const,label:'Kelola Master'}]:[]),
+        ...(allowed.resource?[{value:'resource' as const,label:'Master Resource'}]:[]),
+        ...(allowed.import?[{value:'import' as const,label:'Update / Import Activity'}]:[]),
+      ]}
+    />
+    {view==='list'?<MasterActivityListPanel user={user} readOnly={!canEditAccess(user,'data_master_activity_list')}/>:view==='manage'?(canEditAccess(user,'data_master_activity_manage')?<MasterActivityManagePanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Kelola Master dinonaktifkan.</div></div>):view==='resource'?(canEditAccess(user,'data_master_activity_resources')?<MasterOperationalResourcePanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Master Resource dinonaktifkan.</div></div>):(canEditAccess(user,'data_master_activity_import')?<MasterActivityImportPanel user={user} onOpenManage={()=>setView('manage')}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Activity dinonaktifkan.</div></div>)}
   </section>
 }

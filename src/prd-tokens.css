@@ -1,0 +1,712 @@
+/*
+ * PRD Fase 1 & Fase 5 — Unified Design Tokens, Field Accessibility & Shared Components.
+ * Single source of truth for colors, typography, radii, shadows, touch targets,
+ * high-contrast mode, and large text mode across all pages.
+ */
+
+:root {
+  /* PRD Core Tokens */
+  --hijau-utama: #16794A;
+  --hijau-gelap: #0E5636;
+  --hijau-lembut: #E7F3EC;
+  --kuning-matahari: #F2B01E;
+  --kuning-lembut: #FEF7E0;
+  --kuning-teks: #7A5200;
+  --merah: #C0392B;
+  --merah-lembut: #FDECEC;
+  --latar: #F5F7F4;
+  --permukaan: #FFFFFF;
+  --teks: #1B2A22;
+  --teks-lembut: #5C6B62;
+  --garis: #E2E8E4;
+
+  /* Radii & Shadows */
+  --radius-kartu: 16px;
+  --radius-tombol: 14px;
+  --radius-chip: 999px;
+  --bayangan-kartu: 0 1px 2px rgba(27, 42, 34, 0.06), 0 6px 16px rgba(27, 42, 34, 0.08);
+  --font-utama: Inter, "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+
+  /* Map legacy tokens from styles.css / theme.css / antd-portal.css to PRD tokens */
+  --bg: var(--latar);
+  --surface: var(--permukaan);
+  --text: var(--teks);
+  --muted: var(--teks-lembut);
+  --line: var(--garis);
+  --brand: var(--hijau-utama);
+  --brand-strong: var(--hijau-gelap);
+  --brand-soft: var(--hijau-lembut);
+  --success: var(--hijau-utama);
+  --success-soft: var(--hijau-lembut);
+  --warning: var(--kuning-teks);
+  --warning-soft: var(--kuning-lembut);
+  --danger: var(--merah);
+  --danger-soft: var(--merah-lembut);
+  --shadow-sm: var(--bayangan-kartu);
+  --radius: var(--radius-kartu);
+}
+
+/* Global typography & base canvas */
+html {
+  background: var(--latar);
+  font-family: var(--font-utama);
+  font-size: 15px;
+}
+
+body {
+  font-family: var(--font-utama) !important;
+  color: var(--teks) !important;
+  background: var(--latar) !important;
+  line-height: 1.47;
+}
+
+/* ==========================================================================
+ * Fase 5 — Field Accessibility: High Contrast & Large Text Size
+ * ========================================================================== */
+html[data-text-size="large"] {
+  font-size: 18px;
+}
+
+html[data-text-size="large"] body,
+html[data-text-size="large"] .qc-sidebar-content,
+html[data-text-size="large"] input,
+html[data-text-size="large"] select,
+html[data-text-size="large"] textarea,
+html[data-text-size="large"] button {
+  font-size: 1.05rem;
+}
+
+html[data-contrast="high"] {
+  --hijau-utama: #0B5C35;
+  --hijau-gelap: #073D22;
+  --hijau-lembut: #D4F0E0;
+  --kuning-matahari: #D99200;
+  --kuning-lembut: #FFF3C4;
+  --kuning-teks: #4E3400;
+  --merah: #A41E14;
+  --merah-lembut: #FFDAD6;
+  --latar: #FFFFFF;
+  --permukaan: #FFFFFF;
+  --teks: #09120D;
+  --teks-lembut: #22352B;
+  --garis: #4D6257;
+}
+
+html[data-contrast="high"] .panel,
+html[data-contrast="high"] .home-card,
+html[data-contrast="high"] .prd-card,
+html[data-contrast="high"] .ant-card,
+html[data-contrast="high"] .qc-sidebar,
+html[data-contrast="high"] .qc-sidebar-header,
+html[data-contrast="high"] .prd-page-tab,
+html[data-contrast="high"] button,
+html[data-contrast="high"] input,
+html[data-contrast="high"] select,
+html[data-contrast="high"] textarea {
+  border-width: 2px !important;
+  border-color: var(--garis) !important;
+}
+
+/* ==========================================================================
+ * Unify Sidebar, Header, Buttons, Cards, Alerts & Tables to Green Leaf Tokens
+ * ========================================================================== */
+.qc-sidebar-shell {
+  background: var(--latar) !important;
+  color: var(--teks) !important;
+}
+
+.qc-sidebar {
+  background: var(--permukaan) !important;
+  border-right: 1px solid var(--garis) !important;
+}
+
+.qc-sidebar-brand {
+  border-bottom: 1px solid var(--garis) !important;
+}
+
+.qc-sidebar-brand strong {
+  color: var(--hijau-gelap) !important;
+}
+
+.qc-sidebar-brand small {
+  color: var(--teks-lembut) !important;
+}
+
+.qc-side-item,
+.qc-side-group-title {
+  min-height: 44px !important;
+  border-radius: 12px !important;
+  color: var(--teks) !important;
+}
+
+.qc-side-item:hover,
+.qc-side-group-title:hover {
+  background: var(--hijau-lembut) !important;
+  color: var(--hijau-gelap) !important;
+}
+
+.qc-side-item.active {
+  background: var(--hijau-lembut) !important;
+  color: var(--hijau-gelap) !important;
+  border: 1px solid rgba(22, 121, 74, 0.25) !important;
+  font-weight: 700 !important;
+}
+
+.qc-side-item:focus-visible,
+.qc-side-group-title:focus-visible {
+  outline: 2px solid var(--hijau-utama) !important;
+  outline-offset: 2px;
+}
+
+.qc-side-children {
+  border-left-color: var(--garis) !important;
+}
+
+/* Consistent Header & Breadcrumb */
+.qc-sidebar-header {
+  background: var(--permukaan) !important;
+  border-bottom: 1px solid var(--garis) !important;
+  min-height: 64px;
+  flex-wrap: wrap;
+}
+
+.prd-header-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.prd-header-icon-btn {
+  min-width: 44px !important;
+  min-height: 44px !important;
+  border-radius: 12px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 10px !important;
+}
+
+.prd-breadcrumb-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.prd-breadcrumb-parent {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--teks-lembut);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prd-breadcrumb-title {
+  margin: 0 !important;
+  font-size: 18px !important;
+  line-height: 1.25 !important;
+  font-weight: 700 !important;
+  color: var(--teks) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prd-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.prd-conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-chip);
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.prd-conn-pill.is-online {
+  background: var(--hijau-lembut);
+  color: var(--hijau-gelap);
+  border-color: rgba(22, 121, 74, 0.25);
+}
+
+.prd-conn-pill.is-offline {
+  background: var(--kuning-lembut);
+  color: var(--kuning-teks);
+  border-color: rgba(242, 176, 30, 0.55);
+}
+
+.prd-conn-shape {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.prd-conn-pill.is-offline .prd-conn-shape {
+  background: transparent;
+  border: 2px solid currentColor;
+}
+
+/* Primary Buttons & Touch Targets (PRD >= 48px primary, >= 44px secondary/icon) */
+button.primary,
+.ua-primary,
+.ant-btn-primary {
+  background: var(--hijau-utama) !important;
+  border-color: var(--hijau-utama) !important;
+  color: #ffffff !important;
+  border-radius: var(--radius-tombol) !important;
+  min-height: 48px !important;
+  font-weight: 600;
+}
+
+button.primary:hover,
+.ua-primary:hover,
+.ant-btn-primary:hover {
+  background: var(--hijau-gelap) !important;
+  border-color: var(--hijau-gelap) !important;
+}
+
+.panel,
+.unit-card,
+.table-wrap,
+.auth-card {
+  background: var(--permukaan);
+  border-color: var(--garis) !important;
+  border-radius: var(--radius-kartu) !important;
+  box-shadow: var(--bayangan-kartu);
+}
+
+.dashboard-hero,
+.topbar {
+  background: linear-gradient(135deg, var(--hijau-gelap) 0%, var(--hijau-utama) 100%) !important;
+}
+
+.stat:before,
+.progress-fill {
+  background: linear-gradient(180deg, var(--hijau-utama), var(--hijau-gelap)) !important;
+}
+
+.badge,
+.ua-role-label {
+  background: var(--hijau-lembut) !important;
+  color: var(--hijau-gelap) !important;
+  border-color: rgba(22, 121, 74, 0.25) !important;
+  border-radius: var(--radius-chip) !important;
+}
+
+.alert {
+  background: var(--hijau-lembut) !important;
+  border-color: rgba(22, 121, 74, 0.25) !important;
+  color: var(--hijau-gelap) !important;
+  border-radius: 12px !important;
+}
+
+.alert.danger {
+  background: var(--merah-lembut) !important;
+  border-color: rgba(192, 57, 43, 0.35) !important;
+  color: var(--merah) !important;
+}
+
+/* ==========================================================================
+ * Shared PageTabs Component (PRD Fase 1)
+ * ========================================================================== */
+.prd-page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 10px;
+  margin-bottom: 12px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.prd-page-tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--garis);
+  background: var(--permukaan);
+  color: var(--teks);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.prd-page-tab:hover:not(:disabled) {
+  border-color: var(--hijau-utama);
+  background: var(--hijau-lembut);
+  color: var(--hijau-gelap);
+}
+
+.prd-page-tab.is-active {
+  background: var(--hijau-utama);
+  border-color: var(--hijau-utama);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(22, 121, 74, 0.24);
+}
+
+.prd-page-tab:focus-visible {
+  outline: 2px solid var(--hijau-gelap);
+  outline-offset: 2px;
+}
+
+.prd-page-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-chip);
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(27, 42, 34, 0.1);
+}
+
+.prd-page-tab.is-active .prd-page-tab-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+/* ==========================================================================
+ * Beranda Papan Kerja & Penanda Pekerjaan Belum Selesai (PRD Fase 2)
+ * ========================================================================== */
+.prd-home-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: var(--radius-kartu);
+  background: var(--permukaan);
+  border: 1px solid var(--garis);
+  box-shadow: var(--bayangan-kartu);
+  margin-bottom: 14px;
+}
+
+.prd-home-greeting {
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  color: var(--teks) !important;
+  margin: 0 !important;
+}
+
+.prd-home-role-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--radius-chip);
+  background: var(--hijau-lembut);
+  color: var(--hijau-gelap);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.prd-pending-banner {
+  padding: 16px 18px;
+  border-radius: var(--radius-kartu);
+  border: 1px solid var(--garis);
+  box-shadow: var(--bayangan-kartu);
+  margin-bottom: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.prd-pending-banner.has-items {
+  background: var(--kuning-lembut);
+  border-color: var(--kuning-matahari);
+  color: var(--kuning-teks);
+}
+
+.prd-pending-banner.is-calm {
+  background: var(--hijau-lembut);
+  border-color: rgba(22, 121, 74, 0.35);
+  color: var(--hijau-gelap);
+}
+
+.prd-pending-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.prd-pending-total {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.prd-pending-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.prd-pending-chip {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-chip) !important;
+  border: 1px solid rgba(122, 82, 0, 0.35) !important;
+  background: #ffffff !important;
+  color: var(--teks) !important;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.prd-pending-chip:hover {
+  border-color: var(--hijau-utama) !important;
+  color: var(--hijau-gelap) !important;
+}
+
+.prd-pending-timestamps {
+  font-size: 12px;
+  color: var(--teks-lembut);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.prd-qc-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.prd-qc-action-btn {
+  min-height: 68px !important;
+  padding: 14px 16px !important;
+  border-radius: var(--radius-tombol) !important;
+  border: 1px solid var(--hijau-utama) !important;
+  background: var(--hijau-utama) !important;
+  color: #ffffff !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  text-align: left !important;
+  box-shadow: var(--bayangan-kartu) !important;
+}
+
+.prd-qc-action-btn:hover {
+  background: var(--hijau-gelap) !important;
+  border-color: var(--hijau-gelap) !important;
+  color: #ffffff !important;
+}
+
+.prd-qc-action-btn strong {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.prd-qc-action-btn small {
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.prd-today-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.prd-kpi-tile {
+  padding: 12px 14px;
+  border-radius: var(--radius-kartu);
+  background: var(--permukaan);
+  border: 1px solid var(--garis);
+  box-shadow: var(--bayangan-kartu);
+}
+
+.prd-kpi-tile span {
+  display: block;
+  font-size: 13px;
+  color: var(--teks-lembut);
+  font-weight: 500;
+}
+
+.prd-kpi-tile strong {
+  display: block;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--teks);
+  margin-top: 2px;
+}
+
+.prd-queue-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-kartu);
+  background: var(--merah-lembut);
+  border: 1px solid rgba(192, 57, 43, 0.35);
+  color: var(--merah);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+/* ==========================================================================
+ * Calendar Rekap Shape-Distinct Markers & Legend (PRD Fase 4)
+ * ========================================================================== */
+.prd-cal-markers {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+}
+
+.prd-cal-marker-diff {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--kuning-matahari);
+  border: 1px solid var(--kuning-teks);
+}
+
+.prd-cal-marker-incomplete {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: transparent;
+  border: 2px solid var(--merah);
+}
+
+.prd-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--permukaan);
+  border: 1px solid var(--garis);
+  font-size: 13px;
+  color: var(--teks);
+}
+
+.prd-cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ==========================================================================
+ * Master Karyawan — Org Chart Tree (PRD Fase 3)
+ * ========================================================================== */
+.prd-org-tree {
+  display: grid;
+  gap: 10px;
+}
+
+.prd-org-node {
+  border-left: 3px solid var(--hijau-utama);
+  background: var(--permukaan);
+  border-top: 1px solid var(--garis);
+  border-right: 1px solid var(--garis);
+  border-bottom: 1px solid var(--garis);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.prd-org-node-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prd-org-children {
+  margin-top: 10px;
+  margin-left: 14px;
+  padding-left: 12px;
+  border-left: 2px dashed var(--garis);
+  display: grid;
+  gap: 8px;
+}
+
+/* ==========================================================================
+ * Unified Reports Bar (PRD Fase 4)
+ * ========================================================================== */
+.prd-reports-period-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-kartu);
+  background: var(--permukaan);
+  border: 1px solid var(--garis);
+  box-shadow: var(--bayangan-kartu);
+}
+
+.prd-reports-period-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--teks);
+}
+
+.prd-reports-period-bar input[type="month"] {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--garis);
+  background: var(--permukaan);
+  color: var(--teks);
+}
+
+/* ==========================================================================
+ * 360px Mobile Safety (PRD Fase 5)
+ * ========================================================================== */
+@media (max-width: 640px) {
+  .prd-qc-actions-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prd-home-identity {
+    padding: 14px;
+  }
+  .prd-home-greeting {
+    font-size: 21px !important;
+  }
+  .prd-org-children {
+    margin-left: 6px;
+    padding-left: 8px;
+  }
+}

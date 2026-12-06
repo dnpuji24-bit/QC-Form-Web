@@ -1,4 +1,3 @@
-import { Segmented } from 'antd'
 import { useEffect, useState } from 'react'
 import DailyPlanImportPanel from './DailyPlanImportPanel'
 import DailyPlanListPanel from './DailyPlanListPanel'
@@ -10,6 +9,8 @@ import PlanPeriodExcelExport from './PlanPeriodExcelExportPanel'
 import PlanInputScene, { type PlanShiftFilter, type PlanStatusFilter } from './PlanInputScene'
 import DailyActionIcon from './DailyPlanActionIcon'
 import ActualPlanWebEntryPanel from './ActualPlanWebEntryPanel'
+import PageTabs from './components/PageTabs'
+import { witToday } from './witTime'
 
 type Props={user:User;jumpRequest?:DailyPlanJump|null}
 type View='plan'|'import'
@@ -19,7 +20,7 @@ export default function DailyPlanWorkspace({user,jumpRequest}:Props){
   // Mount on first use, then retain the draft when the form is collapsed.
   const[editorOpen,setEditorOpen]=useState<boolean|null>(null)
   const[shift,setShift]=useState<PlanShiftFilter>('all'),[status,setStatus]=useState<PlanStatusFilter>('all')
-  const[selectedDate,setSelectedDate]=useState(jumpRequest?.date||new Date().toISOString().slice(0,10))
+  const[selectedDate,setSelectedDate]=useState(jumpRequest?.date||witToday())
   const[refreshKey,setRefreshKey]=useState(0)
   const[composerRequest,setComposerRequest]=useState<DailyComposerRequest>(null)
   const[monthlyFocus,setMonthlyFocus]=useState(jumpRequest?.monthlyPlanLineId||'')
@@ -46,11 +47,15 @@ export default function DailyPlanWorkspace({user,jumpRequest}:Props){
       selectedDate={selectedDate} draftScope={'daily_'+selectedDate} onSaved={changed}/>
   </section>
   return <section className="plan-subworkspace">
-    <Segmented<View> size="small" className="plan-antd-nav" aria-label="Menu Daily Plan" value={view}
+    <PageTabs<View>
+      ariaLabel="Menu Daily Plan"
+      value={view}
+      onChange={setView}
       options={[
         ...(canPlan ? [{value: 'plan' as const, label: 'Daily per Tanggal'}] : []),
         ...(canImport ? [{value: 'import' as const, label: 'Update / Import Excel'}] : []),
-      ]} onChange={setView} />
+      ]}
+    />
     {view==='plan'?<PlanInputScene kind="daily" date={selectedDate} shift={shift} status={status}
       onDate={date=>{setDailyFocus('');setSelectedDate(date)}} onShift={setShift} onStatus={setStatus}
       showRealization={canViewAccess(user,'data_plan_actual')||canViewAccess(user,'data_plan_summary')}

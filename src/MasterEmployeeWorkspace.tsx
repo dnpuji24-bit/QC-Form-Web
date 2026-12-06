@@ -1,15 +1,67 @@
 import {useEffect,useMemo,useState} from 'react'
-import {collection,getDocs} from 'firebase/firestore'
-import {firestoreDb} from './firebase'
-import {canViewAccess} from './accessControl'
+import {collection,doc,getDocs,serverTimestamp,updateDoc} from 'firebase/firestore'
+import {firebaseAuth,firestoreDb} from './firebase'
+import {canEditAccess,canViewAccess} from './accessControl'
 import type {User} from './types'
 import MasterResourceImportPanel from './MasterResourceImportPanel'
+import PageTabs from './components/PageTabs'
+import PlanOfflineBanner from './PlanOfflineBanner'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_MASTER_KARYAWAN } from './excelExchange'
+import {buildOrgChartTree,validateSupervisorAssignment,type OrgTreeNode} from './orgChart'
 
-type Employee={id:string;employeeId:string;fullName:string;jobTitle:string;joinDate:string;unitCode:string;reserveStatus:string;implement:string;front:string;frontRaw:string;shift:string;shiftRaw:string;supervisorName:string;workGroup:string;needsReview:boolean}
+type Employee={
+  id:string
+  employeeId:string
+  fullName:string
+  jobTitle:string
+  joinDate:string
+  unitCode:string
+  reserveStatus:string
+  implement:string
+  front:string
+  frontRaw:string
+  shift:string
+  shiftRaw:string
+  supervisorEmployeeId:string
+  supervisorName:string
+  workGroup:string
+  needsReview:boolean
+}
+type Tab='list'|'orgchart'
 const txt=(value:unknown)=>String(value??'').trim()
+
+function OrgBranch({node}:{node:OrgTreeNode}){
+  const e=node.employee
+  return <div className="prd-org-node">
+    <div className="prd-org-node-head">
+      <div>
+        <strong>{e.fullName}</strong>{' '}
+        <small className="muted">({e.employeeId||'Tanpa NIK'})</small>
+      </div>
+      <span className="badge">{e.jobTitle||'Jabatan belum diisi'}</span>
+    </div>
+    <div style={{fontSize:12,color:'var(--teks-lembut)',marginTop:4}}>
+      {[e.front?`Front ${e.front}`:'',e.shift?`Shift ${e.shift}`:'',node.children.length?`${node.children.length} bawahan langsung`:''].filter(Boolean).join(' · ')||'—'}
+    </div>
+    {node.children.length>0&&<div className="prd-org-children">
+      {node.children.map(child=><OrgBranch key={child.employee.id} node={child}/>)}
+    </div>}
+  </div>
+}
+
 export default function MasterEmployeeWorkspace({user}:{user:User}){
   const [rows,setRows]=useState<Employee[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const [search,setSearch]=useState(''),[showImport,setShowImport]=useState(false)
+  const [tab,setTab]=useState<Tab>('list')
+  const [editing,setEditing]=useState<Employee|null>(null)
+  const [editJobTitle,setEditJobTitle]=useState('')
+  const [editSupervisorNik,setEditSupervisorNik]=useState('')
+  const [editError,setEditError]=useState('')
+  const [savingOrg,setSavingOrg]=useState(false)
+
+  const canEdit=canEditAccess(user,'data_master_employees')&&(user.role==='owner'||user.role==='asisten')
+
   async function load(){
     if(!firestoreDb)return
     setBusy(true);setMessage('')
@@ -19,54 +71,143 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
         fullName:txt(d.fullName),jobTitle:txt(d.jobTitle),joinDate:txt(d.joinDate),
         unitCode:txt(d.unitCode),reserveStatus:txt(d.sourceReserveStatus),
         implement:txt(d.implement),front:txt(d.front),frontRaw:txt(d.frontRaw),
-        shift:txt(d.shift),shiftRaw:txt(d.shiftRaw),supervisorName:txt(d.supervisorName),
+        shift:txt(d.shift),shiftRaw:txt(d.shiftRaw),
+        supervisorEmployeeId:txt(d.supervisorEmployeeId),
+        supervisorName:txt(d.supervisorName),
         workGroup:txt(d.workGroup),needsReview:d.needsReview===true||!txt(d.employeeId)}})
         .sort((a,b)=>a.fullName.localeCompare(b.fullName,'id',{numeric:true})))
     }catch(e){setMessage(e instanceof Error?e.message:'Master Karyawan gagal dimuat.')}
     finally{setBusy(false)}
   }
   useEffect(()=>{void load()},[])
+
   const filtered=useMemo(()=>{
     const q=search.trim().toLowerCase()
-    return rows.filter(x=>!q||[x.employeeId,x.fullName,x.jobTitle,x.unitCode,x.implement,x.front,x.shift,x.supervisorName].some(v=>v.toLowerCase().includes(q)))
+    return rows.filter(x=>!q||[x.employeeId,x.fullName,x.jobTitle,x.unitCode,x.implement,x.front,x.shift,x.supervisorName,x.supervisorEmployeeId].some(v=>v.toLowerCase().includes(q)))
   },[rows,search])
+
+  const orgRoots=useMemo(()=>buildOrgChartTree(rows),[rows])
+
+  function startEditHierarchy(emp:Employee){
+    setEditing(emp)
+    setEditJobTitle(emp.jobTitle)
+    setEditSupervisorNik(emp.supervisorEmployeeId)
+    setEditError('')
+  }
+
+  async function saveHierarchy(){
+    if(!editing||!firestoreDb||!canEdit)return
+    const check=validateSupervisorAssignment(rows,editing.id,editSupervisorNik)
+    if(!check.ok){setEditError(check.reason);return}
+    const cleanNik=editSupervisorNik.trim()
+    const supEmp=cleanNik?rows.find(r=>r.employeeId.trim().toUpperCase()===cleanNik.toUpperCase()):undefined
+    setSavingOrg(true);setEditError('')
+    try{
+      await updateDoc(doc(firestoreDb,'master_employees',editing.id),{
+        jobTitle:editJobTitle.trim(),
+        supervisorEmployeeId:supEmp?supEmp.employeeId:'',
+        supervisorName:supEmp?supEmp.fullName:'',
+        updatedByUid:firebaseAuth?.currentUser?.uid||user.firebaseUid||'',
+        updatedBy:user.username,
+        updatedAt:serverTimestamp(),
+      })
+      setEditing(null)
+      setMessage(`Struktur pelaporan ${editing.fullName} berhasil diperbarui.`)
+      await load()
+    }catch(e){
+      setEditError(e instanceof Error?e.message:'Gagal menyimpan jabatan/atasan langsung.')
+    }finally{setSavingOrg(false)}
+  }
+
   if(!canViewAccess(user,'data_master_employees'))return <p>Anda belum memiliki akses Master Karyawan.</p>
   return <section className="master-employee-workspace">
+    <PlanOfflineBanner />
     <div className="section-head">
-      <div><div className="eyebrow">DATA UnM / MASTER KARYAWAN</div><h2>Daftar Karyawan</h2>
-        <p className="muted">Identitas, jabatan, Front, Shift, pengawas dan referensi unit. Terpisah dari Unit Management dan belum mengaktifkan penugasan operator atau absensi.</p></div>
+      <div><div className="eyebrow">DATA UnM / MASTER KARYAWAN</div><h2>Master Karyawan &amp; Struktur Organisasi</h2>
+        <p className="muted">Identitas, jabatan, atasan langsung, Front, Shift, dan bagan organisasi pelaporan.</p></div>
       <div className="row-actions">
+        <ExcelExportMenu
+          schema={SCHEMA_MASTER_KARYAWAN}
+          allRows={rows as unknown as Array<Record<string,unknown>>}
+          filteredRows={filtered as unknown as Array<Record<string,unknown>>}
+          user={user}
+          onStatus={setMessage}
+        />
         <button type="button" disabled={busy} onClick={()=>void load()}>↻ Refresh</button>
         <button type="button" onClick={()=>setShowImport(v=>!v)}>{showImport?'Tutup Import':'Import Karyawan'}</button>
       </div>
     </div>
+
+    <PageTabs<Tab>
+      ariaLabel="Tab Master Karyawan"
+      value={tab}
+      onChange={setTab}
+      options={[
+        {value:'list',label:'Daftar Karyawan',badge:rows.length},
+        {value:'orgchart',label:'Bagan Organisasi',badge:orgRoots.length},
+      ]}
+    />
+
     {message&&<p className="alert" role="status">{message}</p>}
     {showImport&&<MasterResourceImportPanel user={user} kind="employee" onImported={()=>void load()}/>}
-    <div className="panel" style={{marginTop:12}}>
+
+    {editing&&<div className="panel form-stack" style={{marginBottom:12}}>
+      <h3>Atur Jabatan &amp; Atasan Langsung — {editing.fullName}</h3>
+      <label>Jabatan
+        <input value={editJobTitle} onChange={e=>setEditJobTitle(e.target.value)} placeholder="Contoh: Mandor Spraying / Asisten Lapangan"/>
+      </label>
+      <label>Atasan Langsung (NIK)
+        <select value={editSupervisorNik} onChange={e=>{setEditSupervisorNik(e.target.value);setEditError('')}}>
+          <option value="">— Tidak ada (Pimpinan puncak / belum ditentukan) —</option>
+          {rows.filter(r=>r.id!==editing.id&&Boolean(r.employeeId)).map(r=>
+            <option key={r.id} value={r.employeeId}>{r.fullName} ({r.employeeId}) — {r.jobTitle||'Tanpa jabatan'}</option>
+          )}
+        </select>
+      </label>
+      {editError&&<div className="alert danger" role="alert">{editError}</div>}
+      <div className="row-actions">
+        <button type="button" className="primary" disabled={savingOrg} onClick={()=>void saveHierarchy()}>{savingOrg?'Menyimpan…':'Simpan Struktur'}</button>
+        <button type="button" disabled={savingOrg} onClick={()=>setEditing(null)}>Batal</button>
+      </div>
+    </div>}
+
+    {tab==='orgchart'?<div className="panel" style={{marginTop:12}}>
+      <div className="section-head">
+        <div><h3>Bagan Organisasi Berdasarkan Jabatan</h3><p className="muted">Dibentuk otomatis dari atasan langsung (NIK/pengawas). Validasi anti-lingkaran mencegah atasan menunjuk diri sendiri atau bawahan.</p></div>
+      </div>
+      {busy&&<p className="muted">Memuat bagan organisasi…</p>}
+      {!busy&&!orgRoots.length&&<p className="muted">Belum ada data karyawan untuk ditampilkan.</p>}
+      <div className="prd-org-tree">
+        {orgRoots.map(root=><OrgBranch key={root.employee.id} node={root}/>)}
+      </div>
+    </div>:<div className="panel" style={{marginTop:12}}>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10}}>
         {[
           {label:'Total Karyawan',value:rows.length},
           {label:'Employee ID Kosong',value:rows.filter(x=>!x.employeeId).length},
           {label:'Status Cadangan',value:rows.filter(x=>x.reserveStatus.toUpperCase()==='CADANGAN').length},
           {label:'Perlu Review',value:rows.filter(x=>x.needsReview).length}
-        ].map(x=><div key={x.label} style={{borderRadius:9,background:'#f3f6fa',padding:12}}><small className="muted">{x.label}</small><strong style={{display:'block',fontSize:23}}>{x.value}</strong></div>)}
+        ].map(x=><div key={x.label} style={{borderRadius:12,background:'var(--hijau-lembut)',padding:12}}><small className="muted">{x.label}</small><strong style={{display:'block',fontSize:23}}>{x.value}</strong></div>)}
       </div>
-      <label style={{display:'grid',gap:5,marginTop:12}}>Cari Employee ID, nama, jabatan, unit, Front, Shift atau pengawas
+      <label style={{display:'grid',gap:5,marginTop:12}}>Cari Employee ID, nama, jabatan, unit, Front, Shift atau atasan
         <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari karyawan…"/>
       </label>
       {busy&&<p className="muted">Memuat Master Karyawan…</p>}
       <div className="table-wrap" style={{marginTop:12,maxHeight:620,overflow:'auto'}}>
-        <table><thead><tr><th>Employee ID</th><th>Nama</th><th>Jabatan</th><th>Join Date</th><th>Unit Code (referensi)</th><th>Front</th><th>Shift sumber</th><th>Pengawas</th><th>Status</th></tr></thead>
+        <table><thead><tr><th>Employee ID</th><th>Nama</th><th>Jabatan</th><th>Atasan Langsung</th><th>Unit Code</th><th>Front</th><th>Shift</th><th>Status</th>{canEdit&&<th>Aksi</th>}</tr></thead>
           <tbody>{filtered.map(x=><tr key={x.id}>
             <td>{x.employeeId||<span style={{color:'#b45309'}}>Belum ada</span>}</td><td><strong>{x.fullName}</strong></td>
-            <td>{x.jobTitle||'—'}</td><td>{x.joinDate||'—'}</td><td>{x.unitCode||'—'}</td>
+            <td>{x.jobTitle||'—'}</td>
+            <td>{x.supervisorName?(x.supervisorEmployeeId?`${x.supervisorName} (${x.supervisorEmployeeId})`:x.supervisorName):'—'}</td>
+            <td>{x.unitCode||'—'}</td>
             <td>{x.front||x.frontRaw||'—'}</td><td>{x.shift||x.shiftRaw||'—'}</td>
-            <td>{x.supervisorName||'—'}</td><td>{x.reserveStatus|| (x.needsReview?'Perlu Review':'Belum ditentukan')}</td>
+            <td>{x.reserveStatus|| (x.needsReview?'Perlu Review':'Belum ditentukan')}</td>
+            {canEdit&&<td><button type="button" onClick={()=>startEditHierarchy(x)}>Atur Atasan</button></td>}
           </tr>)}</tbody>
         </table>
       </div>
       {!filtered.length&&!busy&&<p className="muted">{rows.length?'Tidak ada karyawan yang cocok.':'Belum ada data karyawan. Gunakan Import Karyawan untuk membaca Sheet1.'}</p>}
-      <small className="muted">Menampilkan {filtered.length} dari {rows.length} karyawan. Unit Code dan Shift sumber belum dipakai untuk penjadwalan unit secara otomatis.</small>
-    </div>
+      <small className="muted">Menampilkan {filtered.length} dari {rows.length} karyawan.</small>
+    </div>}
   </section>
 }

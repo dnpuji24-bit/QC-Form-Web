@@ -1,4 +1,4 @@
-import { collection, getDocs, query, where } from 'firebase/firestore'
+import { collection, getDocs, getDocsFromCache, query, where } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
 import {qcWorkOrderPlansByKind,qcSelectedWorkOrder} from './qcWorkOrderSelection.mjs'
 export {qcSearchWorkOrders,qcMergeEligiblePlans} from './qcWorkOrderSelection.mjs'
@@ -85,7 +85,9 @@ export function qcDailyKind(row:QcDailyPlan):'spray'|'fertilizer'|'other'{
 
 export async function loadQcDailyPlans(date:string):Promise<QcDailyPlan[]>{
   if(!firestoreDb||!date)return[]
-  const snap=await getDocs(query(collection(firestoreDb,'daily_plans'),where('date','==',date)))
+  const snap=typeof navigator!=='undefined'&&!navigator.onLine
+    ? await getDocsFromCache(query(collection(firestoreDb,'daily_plans'),where('date','==',date)))
+    : await getDocs(query(collection(firestoreDb,'daily_plans'),where('date','==',date)))
   return snap.docs.map(item=>{
     const row=item.data() as Record<string,unknown>
     return{

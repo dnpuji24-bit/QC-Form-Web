@@ -1,4 +1,3 @@
-import { Segmented } from 'antd'
 import { useEffect, useState } from 'react'
 import ActualPlanImportPanel from './ActualPlanImportPanel'
 import ActualPlanListPanel from './ActualPlanListPanel'
@@ -9,6 +8,8 @@ import { canEditAccess, canViewAccess } from './accessControl'
 import PlanPeriodExcelExport from './PlanPeriodExcelExportPanel'
 import PlanInputScene, { type PlanShiftFilter, type PlanStatusFilter } from './PlanInputScene'
 import DailyActionIcon from './DailyPlanActionIcon'
+import PageTabs from './components/PageTabs'
+import { witToday } from './witTime'
 
 type Props={user:User;prefillDailyPlanIds?:string[];jumpRequest?:{monthlyPlanLineId:string;actualReportIds:string[];label:string}|null}
 type View='plan'|'import'
@@ -18,7 +19,7 @@ export default function ActualPlanWorkspace({user,prefillDailyPlanIds=[],jumpReq
   // Mount on first use, then retain the draft when the form is collapsed.
   const[editorOpen,setEditorOpen]=useState<boolean|null>(null)
   const[shift,setShift]=useState<PlanShiftFilter>('all'),[status,setStatus]=useState<PlanStatusFilter>('all')
-  const[selectedDate,setSelectedDate]=useState(new Date().toISOString().slice(0,10))
+  const[selectedDate,setSelectedDate]=useState(witToday())
   const[refreshKey,setRefreshKey]=useState(0)
   const[composerRequest,setComposerRequest]=useState<ActualComposerRequest>(null)
   useEffect(()=>{if(prefillDailyPlanIds.length||jumpRequest)setView('plan');if(prefillDailyPlanIds.length)setEditorOpen(true)},[prefillDailyPlanIds.join('|'),jumpRequest?.monthlyPlanLineId,jumpRequest?.actualReportIds.join('|')])
@@ -29,11 +30,15 @@ export default function ActualPlanWorkspace({user,prefillDailyPlanIds=[],jumpReq
   if (!canPlan && !canImport) return null
   const view = !canPlan ? 'import' : !canImport ? 'plan' : requestedView
   return <section className="plan-subworkspace">
-    <Segmented<View> size="small" className="plan-antd-nav" aria-label="Menu Actual Plan" value={view}
+    <PageTabs<View>
+      ariaLabel="Menu Actual Plan"
+      value={view}
+      onChange={setView}
       options={[
         ...(canPlan ? [{value: 'plan' as const, label: 'Actual per Tanggal'}] : []),
         ...(canImport ? [{value: 'import' as const, label: 'Update / Import Excel'}] : []),
-      ]} onChange={setView} />
+      ]}
+    />
     {view==='plan'?<PlanInputScene kind="actual" date={selectedDate} shift={shift} status={status}
       onDate={date=>{setSelectedDate(date)}} onShift={setShift} onStatus={setStatus}
 

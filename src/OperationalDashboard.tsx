@@ -3,116 +3,374 @@ import { Button, Card, Form, Input, Select, Statistic, Table, Tag, Typography } 
 import type { TableColumnsType } from 'antd'
 import { onAuthStateChanged } from 'firebase/auth'
 import { firebaseAuth, firestoreDb } from './firebase'
+import { loadCultivatorRecordsWithMeta, type CultivatorRecordDoc } from './cultivatorFirestore'
+import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
+import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
 import type { MasterData, QcRecord } from './types'
 import YinYangRefreshButton from './YinYangRefreshButton'
+import { witToday } from './witTime.mjs'
 
 type RecordPreset = { type?: 'all'|'spray'|'fertilizer'; query?: string; saveType?: string }
 type Props = { records: QcRecord[]; master: MasterData; loading: boolean; onRefresh: () => void; onOpenRecords?: (preset: RecordPreset) => void }
 type ActivityRow = { name: string; records: number; area: number; uploaded: number }
-const num = (v: unknown) => Number(String(v ?? '').replace(',','.')) || 0
+type BlockRow = { block: string; records: number; spray: number; fertilizer: number; cultivator: number; area: number }
+type PeriodPreset = 'all' | 'today' | '7d' | '30d'
+type UnifiedDashboardRecord = {
+  id: string
+  formType: 'spray' | 'fertilizer' | 'cultivator'
+  date: string
+  paddock: string
+  block: string
+  noUnit: string
+  activity: string
+  name: string
+  saveType: string
+  area: number
+  fertKg: number
+}
+
+const num = (v: unknown) => Number(String(v ?? '').replace(',', '.')) || 0
 
 function recordArea(r: QcRecord) {
   if (r.formType === 'spray') return num(r.area || r.resultArea)
-  const fills = Array.isArray(r.pengisianList) ? r.pengisianList as Array<Record<string,unknown>> : []
-  return fills.length ? fills.reduce((a,f) => a + num(f.hasilKerja),0) : num(r.hasilKerja)
+  const fills = Array.isArray(r.pengisianList) ? (r.pengisianList as Array<Record<string, unknown>>) : []
+  return fills.length ? fills.reduce((a, f) => a + num(f.hasilKerja), 0) : num(r.hasilKerja)
+}
+
+function recordFertKg(r: QcRecord) {
+  if (r.formType !== 'fertilizer') return 0
+  const fills = Array.isArray(r.pengisianList) ? (r.pengisianList as Array<Record<string, unknown>>) : []
+  return fills.length ? fills.reduce((a, f) => a + num(f.jumlah), 0) : num(r.jumlah)
+}
+
+function extractBlock(paddock: string): string {
+  const clean = paddock.trim().toUpperCase()
+  if (!clean) return 'Tanpa Blok'
+  const dash = clean.split('-')
+  if (dash.length >= 2) return dash.slice(0, 2).join('-')
+  return clean.slice(0, 3)
+}
+
+function shiftWitDate(baseDate: string, deltaDays: number): string {
+  const [y, m, d] = baseDate.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays))
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
 }
 
 export default function OperationalDashboard({ records, loading, onRefresh, onOpenRecords }: Props) {
-  const [type, setType] = useState<'all'|'spray'|'fertilizer'>('all')
+  const todayWit = witToday()
+  const [type, setType] = useState<'all' | 'spray' | 'fertilizer' | 'cultivator'>('all')
+  const [period, setPeriod] = useState<PeriodPreset>('all')
+  const [blockFilter, setBlockFilter] = useState('ALL')
   const [query, setQuery] = useState('')
-  const [realtimeActive,setRealtimeActive] = useState(Boolean(firebaseAuth?.currentUser && firestoreDb))
-  useEffect(()=>{
-    if(!firebaseAuth||!firestoreDb){setRealtimeActive(false);return}
-    return onAuthStateChanged(firebaseAuth,current=>setRealtimeActive(Boolean(current)))
-  },[])
-  const paddockOptions = useMemo(() => [...new Set(records.map((r) => String(r.paddock || '').trim()).filter(Boolean))].sort(), [records])
-  const filtered = useMemo(() => records.filter((r) => {
+  const [cultivators, setCultivators] = useState<CultivatorRecordDoc[]>([])
+  const [cultFreshness, setCultFreshness] = useState<OfflineFreshnessInfo | null>(null)
+  const [cultPendingCount, setCultPendingCount] = useState(0)
+  const [realtimeActive, setRealtimeActive] = useState(Boolean(firebaseAuth?.currentUser && firestoreDb))
+
+  useEffect(() => {
+    let active = true
+    void loadCultivatorRecordsWithMeta().then(res => {
+      if (!active) return
+      setCultivators(res.items)
+      setCultFreshness(res.freshness)
+      setCultPendingCount(res.pendingCount)
+    })
+    if (!firebaseAuth || !firestoreDb) { setRealtimeActive(false); return () => { active = false } }
+    const stop = onAuthStateChanged(firebaseAuth, current => setRealtimeActive(Boolean(current)))
+    return () => { active = false; stop() }
+  }, [])
+
+  const allRecords = useMemo<UnifiedDashboardRecord[]>(() => {
+    const qcRows: UnifiedDashboardRecord[] = records.map(r => {
+      const paddock = String(r.paddock || '').trim()
+      return {
+        id: r.id,
+        formType: r.formType,
+        date: String(r.date || ''),
+        paddock,
+        block: extractBlock(paddock),
+        noUnit: String(r.noUnit || ''),
+        activity: String(r.activity || r.type || 'Tanpa Activity'),
+        name: String(r.name || r.inputtedBy || ''),
+        saveType: String(r.saveType || ''),
+        area: recordArea(r),
+        fertKg: recordFertKg(r),
+      }
+    })
+    const cultRows: UnifiedDashboardRecord[] = cultivators.map(c => ({
+      id: c.id,
+      formType: 'cultivator',
+      date: c.date,
+      paddock: c.paddock,
+      block: c.blok || extractBlock(c.paddock),
+      noUnit: c.noUnit,
+      activity: 'QC Cultivator',
+      name: c.mandor || c.inputtedBy,
+      saveType: c.saveType,
+      area: c.actualAreaHa || 0,
+      fertKg: 0,
+    }))
+    return [...qcRows, ...cultRows].sort((a, b) => b.date.localeCompare(a.date))
+  }, [records, cultivators])
+
+  const paddockOptions = useMemo(() => [...new Set(allRecords.map(r => r.paddock).filter(Boolean))].sort(), [allRecords])
+  const blockOptions = useMemo(() => [...new Set(allRecords.map(r => r.block).filter(Boolean))].sort(), [allRecords])
+
+  const cutoff7d = useMemo(() => shiftWitDate(todayWit, -6), [todayWit])
+  const cutoff30d = useMemo(() => shiftWitDate(todayWit, -29), [todayWit])
+
+  const filtered = useMemo(() => allRecords.filter(r => {
     if (type !== 'all' && r.formType !== type) return false
-    const hay = `${r.date} ${r.paddock} ${String(r.noUnit || '')} ${String(r.activity || '')} ${String(r.name || '')}`.toLowerCase()
+    if (blockFilter !== 'ALL' && r.block !== blockFilter) return false
+    if (period === 'today' && r.date !== todayWit) return false
+    if (period === '7d' && (r.date < cutoff7d || r.date > todayWit)) return false
+    if (period === '30d' && (r.date < cutoff30d || r.date > todayWit)) return false
+    const hay = `${r.date} ${r.paddock} ${r.block} ${r.noUnit} ${r.activity} ${r.name}`.toLowerCase()
     return hay.includes(query.toLowerCase())
-  }), [records, type, query])
+  }), [allRecords, type, blockFilter, period, query, todayWit, cutoff7d, cutoff30d])
+
+  const todayStats = useMemo(() => {
+    const todayRows = allRecords.filter(r => r.date === todayWit)
+    return {
+      spray: todayRows.filter(r => r.formType === 'spray').length,
+      fert: todayRows.filter(r => r.formType === 'fertilizer').length,
+      cult: todayRows.filter(r => r.formType === 'cultivator').length,
+      draft: todayRows.filter(r => r.saveType === 'draft').length,
+    }
+  }, [allRecords, todayWit])
+
+  const trend7d = useMemo(() => {
+    const days = Array.from({ length: 7 }, (_, i) => shiftWitDate(todayWit, -6 + i))
+    return days.map(date => {
+      const dayRows = allRecords.filter(r => r.date === date && (blockFilter === 'ALL' || r.block === blockFilter))
+      return {
+        date,
+        label: date.slice(5),
+        spray: dayRows.filter(r => r.formType === 'spray').length,
+        fert: dayRows.filter(r => r.formType === 'fertilizer').length,
+        cult: dayRows.filter(r => r.formType === 'cultivator').length,
+        total: dayRows.length,
+      }
+    })
+  }, [allRecords, todayWit, blockFilter])
 
   const stats = useMemo(() => {
-    const spray = filtered.filter((r) => r.formType === 'spray')
-    const fert = filtered.filter((r) => r.formType === 'fertilizer')
-    const uploaded = filtered.filter((r) => r.saveType === 'uploaded')
-    const pending = filtered.filter((r) => r.saveType !== 'uploaded')
-    const sprayArea = spray.reduce((s,r) => s + recordArea(r), 0)
-    const fertArea = fert.reduce((s,r) => s + recordArea(r), 0)
-    const fertKg = fert.reduce((s,r) => {
-      const fills = Array.isArray(r.pengisianList) ? r.pengisianList as Array<Record<string,unknown>> : []
-      return s + (fills.length ? fills.reduce((a,f) => a + num(f.jumlah),0) : num(r.jumlah))
-    }, 0)
-    const units = new Set(fert.map((r) => String(r.noUnit || '')).filter(Boolean)).size
-    return { spray: spray.length, fert: fert.length, uploaded: uploaded.length, pending: pending.length, sprayArea, fertArea, totalArea: sprayArea + fertArea, fertKg, units }
+    const spray = filtered.filter(r => r.formType === 'spray')
+    const fert = filtered.filter(r => r.formType === 'fertilizer')
+    const cult = filtered.filter(r => r.formType === 'cultivator')
+    const uploaded = filtered.filter(r => r.saveType === 'uploaded')
+    const drafts = filtered.filter(r => r.saveType === 'draft')
+    const pending = filtered.filter(r => r.saveType !== 'uploaded')
+    const sprayArea = spray.reduce((s, r) => s + r.area, 0)
+    const fertArea = fert.reduce((s, r) => s + r.area, 0)
+    const fertKg = fert.reduce((s, r) => s + r.fertKg, 0)
+    const units = new Set(filtered.map(r => r.noUnit).filter(Boolean)).size
+    return {
+      spray: spray.length,
+      fert: fert.length,
+      cult: cult.length,
+      uploaded: uploaded.length,
+      drafts: drafts.length,
+      pending: pending.length,
+      sprayArea,
+      fertArea,
+      totalArea: sprayArea + fertArea,
+      fertKg,
+      units,
+    }
   }, [filtered])
 
   const activityRows = useMemo(() => {
-    const map = new Map<string,{records:number,area:number,uploaded:number}>()
-    filtered.forEach((r) => {
-      const key = String(r.activity || r.type || 'Tanpa Activity')
-      const prev = map.get(key) || {records:0,area:0,uploaded:0}
-      map.set(key,{records:prev.records+1,area:prev.area+recordArea(r),uploaded:prev.uploaded+(r.saveType==='uploaded'?1:0)})
+    const map = new Map<string, { records: number; area: number; uploaded: number }>()
+    filtered.forEach(r => {
+      const prev = map.get(r.activity) || { records: 0, area: 0, uploaded: 0 }
+      map.set(r.activity, {
+        records: prev.records + 1,
+        area: prev.area + r.area,
+        uploaded: prev.uploaded + (r.saveType === 'uploaded' ? 1 : 0),
+      })
     })
     return [...map.entries()]
-      .sort((a,b) => b[1].area-a[1].area)
+      .sort((a, b) => b[1].area - a[1].area)
       .map(([name, row]) => ({ name, ...row }))
   }, [filtered])
 
+  const blockRows = useMemo<BlockRow[]>(() => {
+    const map = new Map<string, BlockRow>()
+    filtered.forEach(r => {
+      const prev = map.get(r.block) || { block: r.block, records: 0, spray: 0, fertilizer: 0, cultivator: 0, area: 0 }
+      prev.records += 1
+      if (r.formType === 'spray') prev.spray += 1
+      else if (r.formType === 'fertilizer') prev.fertilizer += 1
+      else prev.cultivator += 1
+      prev.area += r.area
+      map.set(r.block, prev)
+    })
+    return [...map.values()].sort((a, b) => b.records - a.records)
+  }, [filtered])
+
   const open = (preset: RecordPreset) => onOpenRecords?.(preset)
+  const presetType = type === 'cultivator' ? 'all' : type
+
   const columns: TableColumnsType<ActivityRow> = [
     {
-      title: 'Activity', dataIndex: 'name',
-      render: (name: string) => <Button type="link" className="qc-activity-link" onClick={() => open({ type, query: name })}>{name}</Button>,
+      title: 'Activity',
+      dataIndex: 'name',
+      render: (name: string) => <Button type="link" className="qc-activity-link" onClick={() => open({ type: presetType, query: name })}>{name}</Button>,
     },
     { title: 'Luas (Ha)', dataIndex: 'area', align: 'right', render: (area: number) => area.toLocaleString('id-ID') },
     { title: 'Record', dataIndex: 'records', align: 'right' },
-    { title: 'Uploaded', key: 'uploaded', align: 'right', render: (_, row) => `${row.uploaded} (${Math.round(row.uploaded / row.records * 100)}%)` },
+    { title: 'Uploaded', key: 'uploaded', align: 'right', render: (_, row) => `${row.uploaded} (${Math.round((row.uploaded / row.records) * 100)}%)` },
   ]
+
+  const blockColumns: TableColumnsType<BlockRow> = [
+    { title: 'Blok', dataIndex: 'block' },
+    { title: 'Spraying', dataIndex: 'spray', align: 'right' },
+    { title: 'Fertilizer', dataIndex: 'fertilizer', align: 'right' },
+    { title: 'Cultivator', dataIndex: 'cultivator', align: 'right' },
+    { title: 'Total', dataIndex: 'records', align: 'right' },
+    { title: 'Luas (Ha)', dataIndex: 'area', align: 'right', render: (v: number) => v.toLocaleString('id-ID') },
+  ]
+
+  const maxTrend = Math.max(1, ...trend7d.map(d => d.total))
+
   return <section className="qc-antd-dashboard">
     <div className="qc-dashboard-heading qc-dashboard-title">
       <Typography.Title level={2}>Dashboard QC</Typography.Title>
-      {realtimeActive?<Tag color="success">Pembaruan otomatis</Tag>:<YinYangRefreshButton busy={loading} label="Refresh data" onClick={onRefresh}/>}
+      {realtimeActive
+        ? <Tag color="success">Pembaruan otomatis · WIT ({todayWit})</Tag>
+        : <YinYangRefreshButton busy={loading} label="Refresh data" onClick={() => { onRefresh(); void loadCultivatorRecordsWithMeta().then(res => { setCultivators(res.items); setCultFreshness(res.freshness); setCultPendingCount(res.pendingCount) }) }} />}
     </div>
+
+    <OfflineFreshnessNotice info={cultFreshness} pendingCount={cultPendingCount} />
+
+    {/* Hari Ini (WIT) Strip */}
+    <div className="prd-today-strip" aria-label="Ringkasan QC hari ini (WIT)">
+      <div className="prd-kpi-tile"><span>Spraying Hari Ini</span><strong>{todayStats.spray}</strong></div>
+      <div className="prd-kpi-tile"><span>Fertilizer Hari Ini</span><strong>{todayStats.fert}</strong></div>
+      <div className="prd-kpi-tile"><span>Cultivator Hari Ini</span><strong>{todayStats.cult}</strong></div>
+      <div className="prd-kpi-tile"><span>Draft Hari Ini</span><strong>{todayStats.draft}</strong></div>
+    </div>
+
+    {/* Filters: Periode, Blok, Jenis Form, Cari */}
     <Card>
       <Form component="div" layout="vertical" className="qc-dashboard-filters">
-        <Form.Item label="Cari pekerjaan" htmlFor="qc-dashboard-query">
-          <Input id="qc-dashboard-query" list="worked-paddocks" placeholder="Paddock, unit, activity, atau mandor" value={query} onChange={e => setQuery(e.target.value)} />
-          <datalist id="worked-paddocks">{paddockOptions.map(value => <option value={value} key={value} />)}</datalist>
+        <Form.Item label="Periode (WIT)" htmlFor="qc-dashboard-period">
+          <Select id="qc-dashboard-period" value={period} onChange={setPeriod} virtual={false} options={[
+            { value: 'all', label: 'Semua periode' },
+            { value: 'today', label: 'Hari ini (WIT)' },
+            { value: '7d', label: '7 hari terakhir' },
+            { value: '30d', label: '30 hari terakhir' },
+          ]} />
+        </Form.Item>
+        <Form.Item label="Blok" htmlFor="qc-dashboard-block">
+          <Select id="qc-dashboard-block" value={blockFilter} onChange={setBlockFilter} virtual={false} options={[
+            { value: 'ALL', label: 'Semua blok' },
+            ...blockOptions.map(b => ({ value: b, label: b })),
+          ]} />
         </Form.Item>
         <Form.Item label="Jenis form" htmlFor="qc-dashboard-type">
           <Select id="qc-dashboard-type" value={type} onChange={setType} virtual={false} options={[
             { value: 'all', label: 'Semua form' },
             { value: 'spray', label: 'Spraying' },
             { value: 'fertilizer', label: 'Fertilizer' },
+            { value: 'cultivator', label: 'QC Cultivator' },
           ]} />
+        </Form.Item>
+        <Form.Item label="Cari pekerjaan" htmlFor="qc-dashboard-query">
+          <Input id="qc-dashboard-query" list="worked-paddocks" placeholder="Paddock, unit, activity, atau mandor" value={query} onChange={e => setQuery(e.target.value)} />
+          <datalist id="worked-paddocks">{paddockOptions.map(value => <option value={value} key={value} />)}</datalist>
         </Form.Item>
       </Form>
     </Card>
+
     <div className="qc-dashboard-stats">
-      <Stat label="Total record" value={filtered.length} onClick={()=>open({type,query})} hint="Lihat semua data" />
-      <Stat label="Uploaded" value={stats.uploaded} onClick={()=>open({type,query,saveType:'uploaded'})} hint="Lihat yang sudah upload" />
-      <Stat label="Draft / queue" value={stats.pending} onClick={()=>open({type,query,saveType:'pending'})} hint="Lihat yang belum upload" />
-      <Stat label="Total area dikerjakan" value={`${stats.totalArea.toLocaleString('id-ID')} Ha`} onClick={()=>open({type,query})} hint="Akumulasi hasil input" />
-      <Stat label="Spray area" value={`${stats.sprayArea.toLocaleString('id-ID')} Ha`} onClick={()=>open({type:'spray',query})} hint={`${stats.spray} record`} />
-      <Stat label="Fertilizer area" value={`${stats.fertArea.toLocaleString('id-ID')} Ha`} onClick={()=>open({type:'fertilizer',query})} hint={`${stats.fert} record`} />
-      <Stat label="Pupuk tercatat" value={`${stats.fertKg.toLocaleString('id-ID')} Kg`} onClick={()=>open({type:'fertilizer',query})} hint="Dari pengisian fertilizer" />
-      <Stat label="Unit fertilizer" value={stats.units} onClick={()=>open({type:'fertilizer',query})} hint="Unit unik yang tercatat" />
+      <Stat label="Total record" value={filtered.length} onClick={() => open({ type: presetType, query })} hint="Lihat semua data" />
+      <Stat label="Uploaded / Final" value={stats.uploaded} onClick={() => open({ type: presetType, query, saveType: 'uploaded' })} hint="Sudah final" />
+      <Stat label="Draft / Antrean" value={stats.pending} onClick={() => open({ type: presetType, query, saveType: 'pending' })} hint={`${stats.drafts} draft`} />
+      <Stat label="Spray" value={`${stats.sprayArea.toLocaleString('id-ID')} Ha`} onClick={() => open({ type: 'spray', query })} hint={`${stats.spray} record`} />
+      <Stat label="Fertilizer" value={`${stats.fertArea.toLocaleString('id-ID')} Ha`} onClick={() => open({ type: 'fertilizer', query })} hint={`${stats.fert} record · ${stats.fertKg.toLocaleString('id-ID')} Kg`} />
+      <Stat label="QC Cultivator" value={stats.cult} hint="Record server Cultivator" />
+      <Stat label="Unit tercatat" value={stats.units} hint="Unit unik aktif" />
     </div>
+
+    {/* Tren 7 Hari Terakhir (SVG ringan tanpa pustaka tambahan) */}
+    <Card>
+      <div className="qc-dashboard-heading">
+        <h3>Tren 7 Hari Terakhir (WIT)</h3>
+        <Tag color="green">{trend7d.reduce((s, d) => s + d.total, 0)} rekaman</Tag>
+      </div>
+      <div style={{ width: '100%', overflowX: 'auto' }}>
+        <svg viewBox="0 0 560 150" style={{ width: '100%', maxWidth: 560, height: 150 }} role="img" aria-label="Grafik tren 7 hari terakhir rekaman QC">
+          {trend7d.map((day, idx) => {
+            const x = 20 + idx * 76
+            const barH = Math.round((day.total / maxTrend) * 95)
+            const y = 115 - barH
+            return (
+              <g key={day.date}>
+                <rect x={x} y={y} width={44} height={Math.max(2, barH)} rx={6} fill="#16794A" />
+                <text x={x + 22} y={Math.max(14, y - 5)} textAnchor="middle" fontSize="12" fontWeight="700" fill="#1B2A22">{day.total}</text>
+                <text x={x + 22} y={136} textAnchor="middle" fontSize="11" fill="#5C6B62">{day.label}</text>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+    </Card>
+
+    {/* Sebaran per Blok */}
+    <Card>
+      <div className="qc-dashboard-heading">
+        <h3>Sebaran per Blok</h3>
+        <Tag>{blockRows.length} blok</Tag>
+      </div>
+      <Table rowKey="block" columns={blockColumns} dataSource={blockRows} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+        scroll={{ x: 480 }} size="small" locale={{ emptyText: 'Belum ada data blok.' }} />
+    </Card>
+
+    {/* Luas yang Sudah Dikerjakan */}
     <Card>
       <div className="qc-dashboard-heading">
         <h3>Luas yang Sudah Dikerjakan</h3>
-        <Tag color={stats.pending ? 'warning' : 'success'}>{stats.pending ? `${stats.pending} belum uploaded` : 'Semua uploaded'}</Tag>
+        <Tag color={stats.pending ? 'warning' : 'success'}>{stats.pending ? `${stats.pending} belum final` : 'Semua final'}</Tag>
       </div>
-      <Table rowKey="name" columns={columns} dataSource={activityRows} pagination={false}
+      <Table rowKey="name" columns={columns} dataSource={activityRows} pagination={{ pageSize: 15, hideOnSinglePage: true }}
         scroll={{ x: 520 }} size="small" locale={{ emptyText: 'Belum ada data.' }} />
+    </Card>
+
+    {/* Rekaman Terbaru */}
+    <Card>
+      <div className="qc-dashboard-heading">
+        <h3>Rekaman Terbaru</h3>
+        <Button type="link" onClick={() => open({ type: presetType, query })}>Buka Data QC →</Button>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Tanggal (WIT)</th><th>Form</th><th>Paddock</th><th>Unit</th><th>Pelaku</th><th>Status</th></tr></thead>
+          <tbody>
+            {filtered.slice(0, 8).map(r => (
+              <tr key={`${r.formType}:${r.id}`}>
+                <td>{r.date || '—'}</td>
+                <td style={{ textTransform: 'capitalize' }}><strong>{r.formType}</strong></td>
+                <td>{r.paddock || '—'}</td>
+                <td>{r.noUnit || '—'}</td>
+                <td>{r.name || '—'}</td>
+                <td><span className={'status-pill ' + (r.saveType === 'uploaded' ? 'success' : 'warning')}>{r.saveType === 'uploaded' ? 'Final' : r.saveType || 'Draft'}</span></td>
+              </tr>
+            ))}
+            {!filtered.length && <tr><td colSpan={6} className="muted">Belum ada rekaman QC.</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </Card>
   </section>
 }
 
-function Stat({ label, value, hint, onClick }: { label:string; value:number|string; hint?:string; onClick?:()=>void }) {
+function Stat({ label, value, hint, onClick }: { label: string; value: number | string; hint?: string; onClick?: () => void }) {
   return <Card size="small">
     <Statistic title={label} value={value} groupSeparator="." />
-    {hint && <Button type="link" className="qc-activity-link" onClick={onClick} aria-label={`${label}: ${hint}`}>{hint}</Button>}
+    {hint && onClick ? <Button type="link" className="qc-activity-link" onClick={onClick} aria-label={`${label}: ${hint}`}>{hint}</Button>
+      : hint ? <small className="muted">{hint}</small> : null}
   </Card>
 }

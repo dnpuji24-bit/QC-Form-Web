@@ -5,6 +5,9 @@ import { FALLBACK_COMPANIES, companyDocId, normalizeCompanyCode, normalizePrefix
 import type { User } from './types'
 import { canEditAccess } from './accessControl'
 import YinYangRefreshButton from './YinYangRefreshButton'
+import PlanOfflineBanner from './PlanOfflineBanner'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_COMPANY_PREFIX } from './excelExchange'
 
 type Props={user:User}
 type FormState={code:string;name:string;prefixes:string;active:boolean}
@@ -83,6 +86,7 @@ export default function CompanyMasterPanel({user}:Props){
   }
 
   return <section>
+    <PlanOfflineBanner />
     <div className="section-head"><div><div className="eyebrow">MASTER DATA</div><h2>Company & Prefix PID</h2></div><span className="badge">MSG Group</span></div>
     <div className="panel form-stack">
       <h3>{editingId?'Edit Company':'Tambah Company / Prefix'}</h3>
@@ -99,7 +103,7 @@ export default function CompanyMasterPanel({user}:Props){
     </div>
 
     <div className="panel">
-      <div className="section-head"><div><h3>Daftar Company</h3><p className="muted">Nonaktifkan mapping yang tidak lagi dipakai; jangan menghapus histori perusahaan.</p></div><span className="badge">{companies.length} company</span></div>
+      <div className="section-head"><div><h3>Daftar Company</h3><p className="muted">Nonaktifkan mapping yang tidak lagi dipakai; jangan menghapus histori perusahaan.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_COMPANY_PREFIX} allRows={companies.map(c=>({code:c.code,name:c.name,prefixesText:c.prefixes.join(', '),active:c.active}))} user={user} onStatus={setMessage}/><span className="badge">{companies.length} company</span></div></div>
       <div className="table-wrap"><table><thead><tr><th>Code</th><th>Perusahaan</th><th>Prefix PID</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
         {companies.map(company=><tr key={company.id}><td><strong>{company.code}</strong>{company.fallback&&<div className="muted">default sementara</div>}</td><td>{company.name}</td><td>{company.prefixes.join(', ')||'-'}{company.prefixes.some(prefix=>duplicatePrefixes.has(normalizePrefix(prefix)))&&<div className="muted">⚠ prefix duplikat</div>}</td><td>{company.active?'ACTIVE':'INACTIVE'}</td><td><button type="button" disabled={!canEdit||busy} onClick={()=>startEdit(company)}>Edit</button></td></tr>)}
         {!companies.length&&<tr><td colSpan={5} className="empty">Belum ada Master Company.</td></tr>}

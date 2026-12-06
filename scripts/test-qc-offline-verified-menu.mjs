@@ -6,17 +6,22 @@ import {operationalRetryDelay,operationalRetryDue} from '../src/qcOperationalQue
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 const identity={uid:'uid-one',email:'demo@example.test'},project='form-qc-unm',now=1770000000000
 const user={firebaseUid:identity.uid,email:identity.email,role:'owner',status:'approved',username:'owner',fullName:'Demo Owner',permissions:{qc_records:'view',data_plan_daily:'edit'}}
-test('Offline access is scoped to prior server-verified Firebase UID, email, origin/project and time',()=>{
+test('Offline access is scoped to prior server-verified Firebase UID, email, origin/project with no hourly limit',()=>{
  const lease=createOfflineLease(user,identity,project,now)
- assert.equal(lease.expiresAt,now+OFFLINE_LEASE_MS)
- assert.equal(OFFLINE_LEASE_MS,43200000)
+ assert.equal(OFFLINE_LEASE_MS,null)
+ assert.equal(lease.expiresAt,null)
+ assert.equal(lease.verifiedAt,now)
  assert.equal(readOfflineLease(JSON.stringify(lease),identity,project,now+100).user.firebaseUid,identity.uid)
+ // Unlimited offline duration per qc-form-lapangan-revisi-PRD (12h, 48h, 30d remain valid while signed in)
+ assert.equal(readOfflineLease(lease,identity,project,now+12*60*60*1000).user.firebaseUid,identity.uid)
+ assert.equal(readOfflineLease(lease,identity,project,now+48*60*60*1000).user.firebaseUid,identity.uid)
+ assert.equal(readOfflineLease(lease,identity,project,now+30*24*60*60*1000).user.firebaseUid,identity.uid)
+ // Backward compatibility with previously stored profiles that still contain a numeric expiresAt field
+ assert.equal(readOfflineLease({...lease,expiresAt:now+1000},identity,project,now+999999999).user.firebaseUid,identity.uid)
  for(const id of [null,{uid:'uid-two',email:identity.email},{uid:identity.uid,email:'other@example.test'}])
   assert.equal(readOfflineLease(lease,id,project,now+100),null)
  assert.equal(readOfflineLease(lease,identity,'another-project',now+100),null)
- assert.equal(readOfflineLease(lease,identity,project,now+OFFLINE_LEASE_MS),null)
  assert.equal(readOfflineLease(lease,identity,project,now-1),null)
- assert.equal(readOfflineLease({...lease,expiresAt:now+999999999},identity,project,now+100),null)
  assert.equal(readOfflineLease(null,identity,project,now),null)
  assert.equal(createOfflineLease({...user,status:'disabled'},identity,project,now),null)
 })

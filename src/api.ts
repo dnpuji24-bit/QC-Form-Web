@@ -1,7 +1,7 @@
 import {mergeQcAuditLogs} from './qcAuditMerge.mjs'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {loadQcMasterDataFirestore} from './qcMasterDataFirestore'
-import {collection, doc, getDoc, getDocs, getDocsFromServer, query, where, orderBy, limit} from 'firebase/firestore'
+import {collection, doc, getDoc, getDocFromCache, getDocs, getDocsFromCache, getDocsFromServer, query, where, orderBy, limit} from 'firebase/firestore'
 import type {ApiResponse, MasterData, QcRecord} from './types'
 import {firebaseAuth, firestoreDb} from './firebase'
 
@@ -10,11 +10,14 @@ async function records():Promise<ApiResponse<QcRecord[]>>{
   await firebaseAuth.authStateReady()
   const current=firebaseAuth.currentUser
   if(!current)throw Error('Login Firebase diperlukan untuk Data QC.')
-  const profile=await getDoc(doc(firestoreDb,'users',current.uid))
+  const offline=typeof navigator!=='undefined'&&!navigator.onLine
+  const readDoc=offline?getDocFromCache:getDoc
+  const readDocs=offline?getDocsFromCache:getDocs
+  const profile=await readDoc(doc(firestoreDb,'users',current.uid))
   const role=String(profile.data()?.role||'')
   const owner=String(profile.data()?.username||'')
   const source=collection(firestoreDb,'qc_records')
-  const snapshot=await getDocs(role.startsWith('mandor_')?query(source,where('inputtedBy','==',owner)):source)
+  const snapshot=await readDocs(role.startsWith('mandor_')?query(source,where('inputtedBy','==',owner)):source)
   if(firebaseAuth.currentUser?.uid!==current.uid)throw Error('Sesi berubah.')
   const records=snapshot.docs.map(item=>({id:item.id,...item.data()}) as QcRecord)
   records.sort((a,b)=>String(b.createdAt||b.date||'').localeCompare(String(a.createdAt||a.date||'')))

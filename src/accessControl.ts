@@ -29,6 +29,8 @@ export type PermissionKey=
   |'data_company'
   |'data_unit_dispatch'
   |'data_master_employees'
+  |'data_bbm_request'
+  |'ubah_rekaman_final'
 
 export type UserPermissions=Partial<Record<PermissionKey,AccessMode>>
 
@@ -40,6 +42,7 @@ export const PERMISSION_CATALOG:PermissionItem[]=[
   {key:'qc_fertilizer',group:'Form QC',menu:'Input Fertilizer',subMenu:'Input Fertilizer',editable:true},
   {key:'qc_cultivator',group:'Form QC',menu:'QC Cultivator',subMenu:'Input Cultivator',editable:true},
   {key:'qc_records',group:'Form QC',menu:'Data QC',subMenu:'Data QC / laporan',editable:true},
+  {key:'ubah_rekaman_final',group:'Form QC',menu:'Data QC',subMenu:'Ubah / batalkan final rekaman final (khusus izin Owner)',editable:true},
   {key:'qc_spray_report_edit',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Edit laporan',editable:true,reportAction:'edit'},
   {key:'qc_spray_report_delete',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Hapus laporan',editable:true,reportAction:'delete'},
   {key:'qc_fertilizer_report_edit',group:'Form QC',menu:'Data QC',subMenu:'Fertilizer · Edit laporan',editable:true,reportAction:'edit'},
@@ -64,6 +67,7 @@ export const PERMISSION_CATALOG:PermissionItem[]=[
   {key:'data_company',group:'Data UnM',menu:'Company & Prefix',subMenu:'Company & Prefix',editable:true},
   {key:'data_unit_dispatch',group:'Data UnM',menu:'Unit Management',subMenu:'Unit Dispatch, Breakdown, Maintenance & Import Unit',editable:true},
   {key:'data_master_employees',group:'Data UnM',menu:'Master Karyawan',subMenu:'Daftar & Import Karyawan',editable:true},
+  {key:'data_bbm_request',group:'Data UnM',menu:'Permintaan Pengisian BBM',subMenu:'Permintaan & Aktual Pengisian BBM',editable:true},
 ]
 
 const NONE:UserPermissions={}
@@ -78,13 +82,13 @@ export function defaultPermissionsForRole(role:Role):UserPermissions{
     data_plan_actual:'edit',data_plan_actual_import:'edit',data_plan_reconciliation:'view',
     data_master_paddock_list:'view',data_master_paddock_import:'edit',
     data_master_activity_list:'edit',data_master_activity_manage:'edit',data_master_activity_resources:'edit',data_master_activity_import:'edit',
-    data_company:'view',data_unit_dispatch:'edit',data_master_employees:'view',
+    data_company:'view',data_unit_dispatch:'edit',data_master_employees:'view',data_bbm_request:'edit',
   } as UserPermissions)
-  if(role==='manager')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'view',data_unit_dispatch:'view',data_master_employees:'view'} as UserPermissions)
-  if(role==='admin')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'edit'} as UserPermissions)
-  if(role==='mandor_spraying')return merge(setAll('none'),{qc_dashboard:'view',qc_spraying:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view'} as UserPermissions)
-  if(role==='mandor_fertilizer')return merge(setAll('none'),{qc_dashboard:'view',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view'} as UserPermissions)
-  if(role==='pengunjung')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'view'} as UserPermissions)
+  if(role==='manager')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'view',data_unit_dispatch:'view',data_master_employees:'view',data_bbm_request:'edit'} as UserPermissions)
+  if(role==='admin')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'edit',data_bbm_request:'edit'} as UserPermissions)
+  if(role==='mandor_spraying')return merge(setAll('none'),{qc_dashboard:'view',qc_spraying:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit'} as UserPermissions)
+  if(role==='mandor_fertilizer')return merge(setAll('none'),{qc_dashboard:'view',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit'} as UserPermissions)
+  if(role==='pengunjung')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'view',data_bbm_request:'view'} as UserPermissions)
   return NONE
 }
 
@@ -103,6 +107,7 @@ export function accessMode(user:Pick<User,'role'|'permissions'>,key:PermissionKe
 }
 export function canViewAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)!=='none'}
 export function canEditAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)==='edit'}
+export function canEditFinalRecord(user:Pick<User,'role'|'permissions'>){return user.role==='owner'||accessMode(user,'ubah_rekaman_final')==='edit'}
 export function isQcMandor(role:Role){return role==='mandor_spraying'||role==='mandor_fertilizer'}
 export function qcReportPermissionMode(user:Pick<User,'role'|'permissions'>,key:QcReportPermission):AccessMode{
   if(user.role==='owner')return 'edit'

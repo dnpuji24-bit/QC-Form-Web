@@ -6,6 +6,7 @@ import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {listNativeRegistrations,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
 import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
 import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
+import PageTabs from './components/PageTabs'
 import './native-users-access.css'
 
 type Row={uid:string;username:string;fullName:string;email?:string;role:string;active:boolean;status:string}
@@ -131,9 +132,19 @@ export default function NativeUsersAccess(){
  }
  async function review(row:NativeRegistrationRequest,decision:'approve'|'reject'){
    const nextRole=requestRoles[row.uid]||row.requestedRole
-   if(!window.confirm((decision==='approve'?'Setujui':'Tolak')+' registrasi @'+row.username+'? Persetujuan belum mengaktifkan akun Firebase.'))return
-   await run(()=>reviewNativeRegistration(row.uid,decision,nextRole),
-     'Keputusan registrasi disimpan. Persetujuan belum mengaktifkan akun baru.')
+   let rejectionReason=''
+   if(decision==='reject'){
+     const input=window.prompt('Masukkan alasan penolakan registrasi @'+row.username+' (wajib, minimal 3 karakter):','')
+     if(input===null)return
+     rejectionReason=input.trim()
+     if(rejectionReason.length<3){setError(true);setMessage('Alasan penolakan wajib diisi minimal 3 karakter.');return}
+   }else{
+     if(!window.confirm('Setujui registrasi @'+row.username+' sebagai role '+nextRole+'? Persetujuan belum mengaktifkan akun Firebase.'))return
+   }
+   await run(()=>reviewNativeRegistration(row.uid,decision,nextRole,rejectionReason),
+     decision==='approve'
+       ?'Keputusan persetujuan registrasi disimpan. Aktivasi akun baru masih membutuhkan backend administrasi.'
+       :'Registrasi @'+row.username+' ditolak dengan alasan tercatat.')
  }
  const active=users.filter(u=>u.active).length
  const pending=requests.filter(r=>r.status==='pending').length
@@ -145,12 +156,19 @@ export default function NativeUsersAccess(){
    <div className="ua-stats">
      {[{label:'Total Pengguna',value:users.length},{label:'Aktif',value:active},{label:'Nonaktif',value:users.length-active},{label:'Registrasi Pending',value:pending}].map(x=><div key={x.label}><small>{x.label}</small><strong>{x.value}</strong></div>)}
    </div>
-   <div className="ua-info"><strong>Role & permission dapat disimpan sekarang.</strong> Perubahan aktif/nonaktif mengendalikan akses aplikasi melalui Firestore Rules, bukan menghapus/men-disable akun Firebase Authentication. Aktivasi akun pendaftaran baru masih membutuhkan backend administrasi.</div>
+   <div className="ua-info"><strong>Role & permission dapat disimpan sekarang.</strong> Perubahan aktif/nonaktif mengendalikan akses aplikasi melalui Firestore Rules, bukan menghapus/men-disable akun Firebase Authentication. Izin <code>ubah_rekaman_final</code> hanya dapat diberikan oleh Owner dan tidak otomatis aktif untuk Admin.</div>
    {message&&<p role="status" className={'ua-message '+(error?'ua-error':'ua-ok')}>{message}</p>}
-   <div className="ua-tabs" role="tablist" aria-label="Pengelolaan pengguna">
-     {([{key:'users',label:'Pengguna'},{key:'permissions',label:'Hak Akses Role'},{key:'registrations',label:'Registrasi'},{key:'logs',label:'Riwayat'}] as const).map(item=>
-       <button type="button" role="tab" aria-selected={view===item.key} key={item.key} className={view===item.key?'ua-active':''} disabled={busy} onClick={()=>setView(item.key)}>{item.label}</button>)}
-   </div>
+   <PageTabs<'users'|'permissions'|'registrations'|'logs'>
+     ariaLabel="Pengelolaan pengguna"
+     value={view}
+     onChange={setView}
+     options={[
+       {value:'users',label:'Pengguna',badge:users.length,disabled:busy},
+       {value:'permissions',label:'Hak Akses Role',disabled:busy},
+       {value:'registrations',label:'Registrasi',badge:pending||undefined,disabled:busy},
+       {value:'logs',label:'Riwayat',disabled:busy},
+     ]}
+   />
    {view==='users'&&<section className="ua-pane">
      <div className="ua-section-bar"><div><h3>Daftar Pengguna</h3><p>Pilih role baru lalu klik Simpan pada baris yang bersangkutan. Akun Owner terlindungi.</p></div><span>{filtered.length} dari {users.length} pengguna</span></div>
      <div className="ua-filters">
@@ -194,14 +212,14 @@ export default function NativeUsersAccess(){
      <div className="ua-footer"><span>{dirtyPermissions} perubahan belum disimpan</span><button type="button" disabled={busy||!dirtyPermissions} onClick={()=>setDraftTemplates(old=>({...old,[selectedRole]:{...currentServer}}))}>Batalkan Perubahan</button><button className="ua-primary" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan Permission Role</button></div>
    </section>}
    {view==='registrations'&&<section className="ua-pane">
-     <div className="ua-section-bar"><div><h3>Permintaan Registrasi</h3><p>Review registrasi hanya tahap persetujuan. Aktivasi akun Firebase baru membutuhkan backend tepercaya.</p></div><span>{requests.length} permintaan</span></div>
-     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama</th><th>Username / Email</th><th>Role Diminta</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{requests.map(row=><tr key={row.uid}>
+     <div className="ua-section-bar"><div><h3>Permintaan Registrasi</h3><p>Review registrasi hanya tahap persetujuan. Penolakan wajib mencantumkan alasan.</p></div><span>{requests.length} permintaan</span></div>
+     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama</th><th>Username / Email</th><th>Role Diminta</th><th>Status</th><th>Aksi / Catatan</th></tr></thead><tbody>{requests.map(row=><tr key={row.uid}>
        <td>{row.fullName}</td><td>@{row.username}<small>{row.email}</small></td><td>{row.requestedRole}</td><td>{row.status}</td>
        <td>{row.status==='pending'?<div className="ua-actions">
          <select aria-label={'Role persetujuan '+row.username} value={requestRoles[row.uid]||row.requestedRole} disabled={busy} onChange={e=>setRequestRoles(old=>({...old,[row.uid]:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select>
          <button type="button" disabled={busy} className="ua-primary" onClick={()=>void review(row,'approve')}>Setujui</button>
          <button type="button" disabled={busy} onClick={()=>void review(row,'reject')}>Tolak</button>
-       </div>:row.status==='approved_for_provisioning'?<span className="ua-muted">Menunggu aktivasi backend — belum dapat login operasional</span>:'—'}</td>
+       </div>:row.status==='approved_for_provisioning'?<span className="ua-muted">Menunggu aktivasi backend — belum dapat login operasional</span>:row.status==='rejected'&&row.rejectionReason?<span className="ua-muted">Alasan tolak: {row.rejectionReason}</span>:'—'}</td>
      </tr>)}</tbody></table></div>
      {!requests.length&&!busy&&<p className="ua-muted">Belum ada permintaan registrasi.</p>}
      {endpoint?<NativeNameReview review={command}/>:<p className="ua-info">Peninjauan nama dan aktivasi Firebase Authentication masih menunggu layanan backend. Tidak ada akun dibuat atau diaktifkan otomatis dari menu ini.</p>}
