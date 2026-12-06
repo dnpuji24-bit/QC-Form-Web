@@ -38,3 +38,8 @@ verify_jwt = false
 # Scheduled 2-year WIT retention job authenticates via X-Retention-Job-Secret header.
 [functions.qc-storage-retention]
 verify_jwt = false
+
+# Server-side session revocation on logout receives Firebase ID tokens (verified in handler).
+[functions.qc-session-revoke]
+verify_jwt = false
+

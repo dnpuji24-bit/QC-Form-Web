@@ -13,6 +13,7 @@ import OfflinePortal from './OfflinePortal'
 import {NativeOfflineContext,setVerifiedOnlineUid} from './nativeOfflineRuntime'
 import {createOfflineLease,readOfflineLease,isOfflineTransportFailure,OFFLINE_PROFILE_KEY,type OfflineLease} from './qcOfflineLease.mjs'
 import {formatWitTimestamp} from './witTime'
+import {flushPendingSessionRevocation,revokeSessionBestEffort} from './qcSessionRevokeClient'
 
 function forgetOfflineProfile(){try{localStorage.removeItem(OFFLINE_PROFILE_KEY)}catch{}}
 function clearCompatibilitySession(){
@@ -80,6 +81,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
    return true
   }
   const verify=async(force=false)=>{
+   if(navigator.onLine)void flushPendingSessionRevocation()
    const uid=auth.currentUser?.uid
    if(checkingUid===uid&&uid&&navigator.onLine)return
    if(!force&&uid&&(checkingUid===uid||(cooldownUid===uid&&Date.now()<retryAfter)||(verifiedUid===uid&&!degraded&&navigator.onLine&&Date.now()-lastVerifiedAt<300000)))return
@@ -174,7 +176,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
  async function switchAccount(){
   if(!firebaseAuth||busy)return
   setBusy(true)
-  try{await signOut(firebaseAuth);forgetOfflineProfile();setOfflineLease(null);setRetainedOffline(false);setRetryUid('');setMessage('');setRegister(false)}
+  try{await revokeSessionBestEffort(firebaseAuth.currentUser);await signOut(firebaseAuth);forgetOfflineProfile();setOfflineLease(null);setRetainedOffline(false);setRetryUid('');setMessage('');setRegister(false)}
   catch(error){setMessage(safeFirebaseLoginMessage(error))}
   finally{setBusy(false)}
  }

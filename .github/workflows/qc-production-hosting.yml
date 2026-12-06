@@ -29,6 +29,7 @@ jobs:
       VITE_QC_SOURCE_BRANCH: 'feature/firebase-auth-claims-supabase'
       VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: ${{ vars.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY }}
       VITE_QC_EXCEL_SIGN_URL: ${{ vars.VITE_QC_EXCEL_SIGN_URL }}
+      VITE_QC_SESSION_REVOKE_URL: ${{ vars.VITE_QC_SESSION_REVOKE_URL }}
     steps:
       - name: Checkout production application branch
         uses: actions/checkout@v4

@@ -2,16 +2,26 @@
  * Scheduled Supabase Edge Function: Automatic 2-Year WIT Storage Retention & Downscaling Job.
  *
  * Triggered automatically by scheduler (daily cron) with shared job secret header `X-Retention-Job-Secret`.
- * - When `assets` is omitted, automatically queries Firestore `import_batch` for Excel archives
- *   with `berkas_storage_path` not yet downscaled (using `GOOGLE_SERVICE_ACCOUNT_JSON`).
- * - Never touches or deletes numeric Firestore records.
- * - Replaces full-size objects in Supabase Storage with downscaled/compressed copies.
+ * - When `assets` is omitted, automatically queries BOTH:
+ *   1. Firestore `import_batch` for Excel archives (`qc-operational-excel`) with `berkas_storage_path` not yet downscaled.
+ *   2. Firestore `qc_records` for QC proof photos (`qc-photos`) in `operationalPhotoManifest` not yet downscaled.
+ * - Never touches or deletes numeric Firestore records or `operationalPhotoManifest` signatures.
+ * - Replaces full-size objects in Supabase Storage with valid downscaled/compressed copies:
+ *   - Photos (`image/jpeg`, `image/png`): decoded, bilinear-resized to ≤640px & re-encoded as valid smaller images.
+ *   - Excel archives (`.xlsx`): gzip-compressed when smaller.
  * - Updates only file-retention metadata (size, state & downscaled WIT timestamp) in Firestore.
  * - Flags any failed object for automatic retry on the next run and records outcome in `activity_logs`.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.80.0'
+import jpeg from 'npm:jpeg-js@0.4.4'
+import UPNG from 'npm:upng-js@2.1.0'
 import { runStorageRetentionBatch } from '../_shared/qcRetentionRunner.mjs'
 import { EXCEL_STORAGE_BUCKET } from '../_shared/qcExcelStorageAccess.mjs'
+import {
+  PHOTO_DOWNSCALE_MAX_DIM,
+  downscaleRgbaBilinear,
+  extractPhotoRetentionAssetsFromQcDoc,
+} from '../_shared/qcPhotoRetentionDiscovery.mjs'
 
 const projectId = 'form-qc-unm'
 const storageUrl = 'https://mcfwnstdfhhtcbksgrlj.supabase.co'
@@ -29,6 +39,7 @@ type RetentionAsset = {
   nextRetryAtMs?: number | null
   contentType?: string
   firestoreDocPath?: string
+  photoSlot?: string
 }
 
 const json = (status: number, data: unknown) =>
@@ -102,6 +113,13 @@ function encodeFsValue(value: unknown): Record<string, unknown> {
   if (typeof value === 'number') {
     return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value }
   }
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    const fields: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      fields[k] = encodeFsValue(v)
+    }
+    return { mapValue: { fields } }
+  }
   return { stringValue: String(value) }
 }
 
@@ -151,8 +169,32 @@ async function discoverFirestoreExcelAssets(oauth: string): Promise<RetentionAss
   return discovered
 }
 
-async function patchFirestoreRetentionMetadata(oauth: string, docPath: string, patch: Record<string, unknown>) {
-  const fieldMap: Record<string, unknown> = {
+async function discoverFirestorePhotoAssets(oauth: string): Promise<RetentionAsset[]> {
+  const discovered: RetentionAsset[] = []
+  let pageToken = ''
+  const maskParams =
+    'mask.fieldPaths=date&mask.fieldPaths=createdAt&mask.fieldPaths=operationalPhotoManifest&mask.fieldPaths=photo_retention_meta'
+  for (let page = 0; page < 15; page++) {
+    const url = `${fsBaseUrl}/qc_records?pageSize=200&${maskParams}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${oauth}` },
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!res.ok) break
+    const payload = await res.json()
+    const docs = Array.isArray(payload?.documents) ? payload.documents : []
+    for (const docItem of docs) {
+      const items = extractPhotoRetentionAssetsFromQcDoc(docItem) as RetentionAsset[]
+      for (const item of items) discovered.push(item)
+    }
+    pageToken = typeof payload?.nextPageToken === 'string' ? payload.nextPageToken : ''
+    if (!pageToken) break
+  }
+  return discovered
+}
+
+function buildRetentionFieldMap(patch: Record<string, unknown>): Record<string, unknown> {
+  return {
     retention_state: patch.retentionState,
     ...(patch.downscaledAtWit ? { downscaled_at_wit: patch.downscaledAtWit } : {}),
     ...(typeof patch.originalSizeBytes === 'number' ? { original_size_bytes: patch.originalSizeBytes } : {}),
@@ -162,8 +204,40 @@ async function patchFirestoreRetentionMetadata(oauth: string, docPath: string, p
     ...(patch.nextRetryAtMs !== undefined ? { next_retry_at_ms: patch.nextRetryAtMs } : {}),
     ...(patch.lastError ? { retention_last_error: patch.lastError } : {}),
   }
+}
+
+async function patchFirestoreRetentionMetadata(
+  oauth: string,
+  docPath: string,
+  patch: Record<string, unknown>,
+  photoSlot?: string,
+) {
+  const fieldMap = buildRetentionFieldMap(patch)
   const keys = Object.keys(fieldMap)
   if (!keys.length) return
+
+  if (photoSlot) {
+    // Store photo retention metadata under `photo_retention_meta.<slot>` so
+    // `operationalPhotoManifest` and all numeric QC fields remain completely untouched.
+    const fieldPath = `photo_retention_meta.\`${photoSlot}\``
+    const mask = `updateMask.fieldPaths=${encodeURIComponent(fieldPath)}`
+    const fields = {
+      photo_retention_meta: encodeFsValue({
+        [photoSlot]: fieldMap,
+      }),
+    }
+    await fetch(`${fsBaseUrl}/${docPath}?${mask}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${oauth}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => {})
+    return
+  }
+
   const mask = keys.map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&')
   const fields: Record<string, unknown> = {}
   for (const k of keys) fields[k] = encodeFsValue(fieldMap[k])
@@ -209,14 +283,43 @@ async function defaultGzipCompress(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(buf)
 }
 
+function downscalePhotoBytes(bytes: Uint8Array, contentType?: string): Uint8Array {
+  try {
+    if (contentType === 'image/jpeg') {
+      const decoded = jpeg.decode(bytes, { useTArray: true, maxMemoryUsageInMB: 64 })
+      const resized = downscaleRgbaBilinear(decoded.data, decoded.width, decoded.height, PHOTO_DOWNSCALE_MAX_DIM)
+      const q55 = jpeg.encode({ data: resized.data, width: resized.width, height: resized.height }, 55).data
+      if (q55.byteLength < bytes.byteLength) return new Uint8Array(q55)
+      const q40 = jpeg.encode({ data: resized.data, width: resized.width, height: resized.height }, 40).data
+      return q40.byteLength < bytes.byteLength ? new Uint8Array(q40) : bytes
+    }
+    if (contentType === 'image/png') {
+      const decoded = UPNG.decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+      const rgbaFrames = UPNG.toRGBA8(decoded)
+      if (!rgbaFrames?.length) return bytes
+      const rgba = new Uint8Array(rgbaFrames[0])
+      const resized = downscaleRgbaBilinear(rgba, decoded.width, decoded.height, PHOTO_DOWNSCALE_MAX_DIM)
+      const encoded = new Uint8Array(UPNG.encode([resized.data.buffer], resized.width, resized.height, 128))
+      return encoded.byteLength < bytes.byteLength ? encoded : bytes
+    }
+  } catch {
+    // Keep valid original image bytes if decode fails rather than writing corrupted binary.
+  }
+  return bytes
+}
+
 const defaults = {
   createClient,
   googleAccessToken,
   discoverFirestoreExcelAssets,
+  discoverFirestorePhotoAssets,
   patchFirestoreRetentionMetadata,
   appendFirestoreRetentionAudit,
   env: (key: string) => Deno.env.get(key),
-  compressBinary: async (bytes: Uint8Array, _asset: { kind?: string }) => {
+  compressBinary: async (bytes: Uint8Array, asset: { kind?: string; contentType?: string }) => {
+    if (asset?.kind === 'photo') {
+      return downscalePhotoBytes(bytes, asset.contentType)
+    }
     const compressed = await defaultGzipCompress(bytes)
     return compressed.byteLength < bytes.byteLength ? compressed : bytes
   },
@@ -270,8 +373,16 @@ export function createHandler(deps = defaults) {
 
     let assets: RetentionAsset[] = Array.isArray(body?.assets) ? body.assets : []
     let discoveredFromFirestore = false
+    let scannedExcelCount = assets.filter(a => a.kind === 'excel').length
+    let scannedPhotoCount = assets.filter(a => a.kind === 'photo').length
     if (!assets.length && oauth) {
-      assets = await deps.discoverFirestoreExcelAssets(oauth)
+      const [excelAssets, photoAssets] = await Promise.all([
+        deps.discoverFirestoreExcelAssets(oauth),
+        deps.discoverFirestorePhotoAssets(oauth),
+      ])
+      scannedExcelCount = excelAssets.length
+      scannedPhotoCount = photoAssets.length
+      assets = [...excelAssets, ...photoAssets]
       discoveredFromFirestore = true
     }
 
@@ -296,16 +407,21 @@ export function createHandler(deps = defaults) {
       downscaleBinary: async (bytes: Uint8Array, asset: any) => deps.compressBinary(bytes, asset),
       replaceObject: async (asset: any, compressed: Uint8Array) => {
         if (dryRun || !client) return
+        const isGzip = compressed.byteLength >= 2 && compressed[0] === 0x1f && compressed[1] === 0x8b
+        const uploadContentType =
+          asset.kind === 'excel' && isGzip
+            ? 'application/octet-stream'
+            : asset.contentType || 'application/octet-stream'
         const { error } = await client.storage.from(asset.bucket).upload(asset.objectPath, compressed, {
           upsert: true,
-          contentType: asset.contentType || 'application/octet-stream',
+          contentType: uploadContentType,
         })
         if (error) throw new Error('STORAGE_REPLACE_FAILED')
       },
       updateAssetMetadata: async (asset: any, patch: Record<string, unknown>) => {
         metadataUpdates.push({ id: asset.id, patch })
         if (!dryRun && oauth && asset.firestoreDocPath) {
-          await deps.patchFirestoreRetentionMetadata(oauth, asset.firestoreDocPath, patch)
+          await deps.patchFirestoreRetentionMetadata(oauth, asset.firestoreDocPath, patch, asset.photoSlot)
         }
       },
       writeAuditLog: async (entry: Record<string, unknown>) => {
@@ -321,6 +437,8 @@ export function createHandler(deps = defaults) {
       dryRun,
       discoveredFromFirestore,
       scannedAssetsCount: assets.length,
+      scannedExcelCount,
+      scannedPhotoCount,
       ...summary,
       metadataUpdates,
       auditEntry: latestAudit,

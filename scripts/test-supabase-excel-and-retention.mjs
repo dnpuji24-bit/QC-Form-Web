@@ -207,3 +207,117 @@ test('Client bundle under src/ contains zero Supabase secret keys or service_rol
   }
   scanDir(srcRoot)
 })
+
+test('QC photo retention discovery extracts qc-photos assets from qc_records without altering manifest and downscales RGBA cleanly', async () => {
+  const {
+    PHOTO_STORAGE_BUCKET,
+    downscaleRgbaBilinear,
+    extractPhotoRetentionAssetsFromQcDoc,
+  } = await import('../supabase/functions/_shared/qcPhotoRetentionDiscovery.mjs')
+
+  assert.equal(PHOTO_STORAGE_BUCKET, 'qc-photos')
+
+  const doc = {
+    name: 'projects/form-qc-unm/databases/(default)/documents/qc_records/qc-v2-rec1',
+    fields: {
+      date: { stringValue: '2024-01-10' },
+      actualAreaHa: { doubleValue: 4.5 },
+      operationalPhotoManifest: {
+        mapValue: {
+          fields: {
+            main: {
+              mapValue: {
+                fields: {
+                  provider: { stringValue: 'supabase' },
+                  bucket: { stringValue: 'qc-photos' },
+                  objectPath: { stringValue: 'uid1/qc/qc-v2-rec1/p1.jpg' },
+                  contentType: { stringValue: 'image/jpeg' },
+                  size: { integerValue: '512000' },
+                },
+              },
+            },
+            scan: {
+              mapValue: {
+                fields: {
+                  provider: { stringValue: 'supabase' },
+                  bucket: { stringValue: 'qc-photos' },
+                  objectPath: { stringValue: 'uid1/qc/qc-v2-rec1/p2.png' },
+                  contentType: { stringValue: 'image/png' },
+                  size: { integerValue: '256000' },
+                },
+              },
+            },
+          },
+        },
+      },
+      photo_retention_meta: {
+        mapValue: {
+          fields: {
+            scan: {
+              mapValue: {
+                fields: {
+                  retention_state: { stringValue: 'downscaled' },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+
+  const discovered = extractPhotoRetentionAssetsFromQcDoc(doc)
+  assert.equal(discovered.length, 1)
+  assert.equal(discovered[0].id, 'qc-v2-rec1__main')
+  assert.equal(discovered[0].kind, 'photo')
+  assert.equal(discovered[0].bucket, 'qc-photos')
+  assert.equal(discovered[0].objectPath, 'uid1/qc/qc-v2-rec1/p1.jpg')
+  assert.equal(discovered[0].recordDateWit, '2024-01-10')
+  assert.equal(discovered[0].firestoreDocPath, 'qc_records/qc-v2-rec1')
+  assert.equal(discovered[0].photoSlot, 'main')
+
+  // Bilinear downscale shrinks a 1280x960 RGBA buffer to 640x480
+  const srcW = 1280
+  const srcH = 960
+  const rgba = new Uint8Array(srcW * srcH * 4)
+  rgba.fill(180)
+  const scaled = downscaleRgbaBilinear(rgba, srcW, srcH, 640)
+  assert.equal(scaled.width, 640)
+  assert.equal(scaled.height, 480)
+  assert.equal(scaled.data.byteLength, 640 * 480 * 4)
+  assert.equal(scaled.data[0], 180)
+})
+
+test('Server-side session revocation policy, config, Firestore rules, and client wiring are aligned', async () => {
+  const {
+    computeSessionRevokedAtSec,
+    isTokenRevokedBySession,
+  } = await import('../supabase/functions/_shared/qcSessionRevokePolicy.mjs')
+
+  // Logout after login invalidates old token and allows fresh login
+  const revokedAt = computeSessionRevokedAtSec(1750000000, 1750000060)
+  assert.equal(revokedAt, 1750000060)
+  assert.equal(isTokenRevokedBySession(1750000000, revokedAt), true)
+  assert.equal(isTokenRevokedBySession(1750000060, revokedAt), false)
+  assert.equal(isTokenRevokedBySession(1750000061, revokedAt), false)
+
+  // Same-second logout still invalidates the token issued in that second
+  const sameSecRevoked = computeSessionRevokedAtSec(1750000000, 1750000000)
+  assert.equal(sameSecRevoked, 1750000001)
+  assert.equal(isTokenRevokedBySession(1750000000, sameSecRevoked), true)
+
+  const configToml = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8')
+  const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8')
+  const clientSrc = readFileSync(new URL('../src/qcSessionRevokeClient.ts', import.meta.url), 'utf8')
+  const sessionSrc = readFileSync(new URL('../src/qcFirebaseSession.ts', import.meta.url), 'utf8')
+  const hostingYml = readFileSync(new URL('../.github/workflows/qc-production-hosting.yml', import.meta.url), 'utf8')
+
+  assert.match(configToml, /\[functions\.qc-session-revoke\]\s+verify_jwt\s*=\s*false/)
+  assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['session_revoked_at'\]\)/)
+  assert.match(rules, /session_revoked_at >= resource\.data\.get\('session_revoked_at', 0\)/)
+  assert.match(clientSrc, /VITE_QC_SESSION_REVOKE_URL/)
+  assert.match(clientSrc, /qc_pending_session_revoke/)
+  assert.match(sessionSrc, /AUTH_SESSION_REVOKED/)
+  assert.match(hostingYml, /VITE_QC_SESSION_REVOKE_URL/)
+})
+
