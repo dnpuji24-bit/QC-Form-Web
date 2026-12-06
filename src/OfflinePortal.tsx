@@ -18,6 +18,7 @@ const entries=[
  {key:'daily',title:'Daily Plan',permissions:['data_plan_daily','data_plan_daily_import']},
  {key:'actual',title:'Actual Plan',permissions:['data_plan_actual','data_plan_actual_import']},
  {key:'bkm',title:'Rekap BKM',permissions:['data_plan_actual']},
+ {key:'unclear',title:'Pekerjaan Belum Jelas',permissions:['data_plan_reconciliation','data_plan_daily','data_plan_actual']},
  {key:'summary',title:'Laporan (Summary & Calendar)',permissions:['data_plan_summary','data_plan_daily','data_plan_actual']},
  {key:'units',title:'Unit Management',permissions:['data_unit_dispatch']},
  {key:'paddock',title:'Master Paddock',permissions:['data_master_paddock_list']},

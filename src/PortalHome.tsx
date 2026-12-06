@@ -9,16 +9,24 @@ import { planText as text, planNum as number } from './planInputUtils'
 import { operationalQueuedRecords } from './qcOperationalAdapters'
 import DailyActionIcon from './DailyPlanActionIcon'
 import type { User } from './types'
-import { formatWitTimestamp, isPlanOverdueWit, witGreeting, witToday } from './witTime'
+import {
+  detectUnclearWork,
+  loadLocalResolvedIds,
+  UNCLEAR_WORK_EVENT,
+  type UnclearWorkKind,
+} from './unclearWorkModel'
+import { formatWitTimestamp, witGreeting, witToday } from './witTime'
 import './portal-home.css'
 
 type Row = Record<string, unknown> & { id: string }
 type Period = { daily: Row[]; actual: Row[] }
 type MenuGroup = { label: string; items: { id: string; label: string }[] }
+type PendingUrgentItem = { kind: UnclearWorkKind; shortLabel: string; count: number }
 type PendingCache = {
   draftQcCount: number
   draftUpdatedAtMs: number
-  overduePlanCount: number
+  unclearTotal: number
+  unclearUrgent: PendingUrgentItem[]
   planUpdatedAtMs: number
 }
 
@@ -29,7 +37,7 @@ const ha = (area:number) => format.format(area)+' Ha'
 const pct = (ratio:number) => format.format(ratio*100)+'%'
 
 function pendingCacheKey(user: User): string {
-  return 'qc_home_pending_cache_v1:' + (user.firebaseUid || user.username || 'anon')
+  return 'qc_home_pending_cache_v2:' + (user.firebaseUid || user.username || 'anon')
 }
 
 function readPendingCache(user: User): PendingCache | null {
@@ -40,7 +48,8 @@ function readPendingCache(user: User): PendingCache | null {
     return {
       draftQcCount: Number(parsed.draftQcCount) || 0,
       draftUpdatedAtMs: Number(parsed.draftUpdatedAtMs) || 0,
-      overduePlanCount: Number(parsed.overduePlanCount) || 0,
+      unclearTotal: Number(parsed.unclearTotal) || 0,
+      unclearUrgent: Array.isArray(parsed.unclearUrgent) ? parsed.unclearUrgent : [],
       planUpdatedAtMs: Number(parsed.planUpdatedAtMs) || 0,
     }
   } catch {
@@ -165,6 +174,13 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
   const [queueCount,setQueueCount]=useState(0)
   const [hasCultivatorDraft,setHasCultivatorDraft]=useState(false)
   const [pendingCache,setPendingCache]=useState<PendingCache|null>(()=>readPendingCache(user))
+  const [unclearRevision,setUnclearRevision]=useState(0)
+
+  useEffect(()=>{
+    const onUnclearChange=()=>setUnclearRevision(v=>v+1)
+    window.addEventListener(UNCLEAR_WORK_EVENT,onUnclearChange)
+    return()=>window.removeEventListener(UNCLEAR_WORK_EVENT,onUnclearChange)
+  },[])
 
   useEffect(()=>{
     let active=true
@@ -190,7 +206,7 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
     if(showHold)void loadPeriod('qc_records',start,end,user.role.startsWith('mandor_')?user.username:undefined)
       .then(rows=>{if(active)setHold(rows)}).catch(()=>{if(active)setHoldError(true)})
     return()=>{active=false}
-  },[showPlan,showHold,month,user.role,user.username])
+  },[showPlan,showHold,month,user.role,user.username,unclearRevision])
 
   const days = period?daysWithTotals(month,period):[]
   const scheduled = days.filter(day=>day.plan||day.actual)
@@ -198,27 +214,43 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
     id:row.id+'-'+index,date:text(row.date),reason:text(item.reason)||'Hold',closed:Boolean(text(item.end)),pid:text(row.paddock),
   })):[]).sort((a,b)=>b.date.localeCompare(a.date))
 
-  // Shared WIT overdue calculation (same rule as Calendar Rekap).
-  const liveOverduePlanCount=period?days.filter(day=>day.plan>0&&isPlanOverdueWit(day.date,day.actual>0,todayWit)).length:null
+  // Shared Pekerjaan Belum Jelas detection (exact same model & 1-day WIT overdue rule).
+  const userScope=user.firebaseUid||user.username||'default'
+  const liveUnclear=period
+    ? detectUnclearWork({
+        dailyPlans:period.daily,
+        dailyReports:period.actual,
+        qcRecords:hold||[],
+        todayWit,
+        localResolvedIds:loadLocalResolvedIds(userScope),
+      }).summary
+    : null
   const liveDraftQcCount=hold?(hold.filter(r=>text(r.saveType).toLowerCase()==='draft').length+(hasCultivatorDraft?1:0)):(hasCultivatorDraft?1:null)
 
   useEffect(()=>{
-    if(liveOverduePlanCount===null&&liveDraftQcCount===null)return
+    if(liveUnclear===null&&liveDraftQcCount===null)return
     const now=Date.now()
-    const current=readPendingCache(user)||{draftQcCount:0,draftUpdatedAtMs:0,overduePlanCount:0,planUpdatedAtMs:0}
+    const current=readPendingCache(user)||{draftQcCount:0,draftUpdatedAtMs:0,unclearTotal:0,unclearUrgent:[],planUpdatedAtMs:0}
     const next:PendingCache={
       draftQcCount:liveDraftQcCount!==null?liveDraftQcCount:current.draftQcCount,
       draftUpdatedAtMs:liveDraftQcCount!==null?now:current.draftUpdatedAtMs,
-      overduePlanCount:liveOverduePlanCount!==null?liveOverduePlanCount:current.overduePlanCount,
-      planUpdatedAtMs:liveOverduePlanCount!==null?now:current.planUpdatedAtMs,
+      unclearTotal:liveUnclear!==null?liveUnclear.total:current.unclearTotal,
+      unclearUrgent:liveUnclear!==null
+        ? liveUnclear.urgentTop.slice(0,3).map(u=>({kind:u.kind,shortLabel:u.shortLabel,count:u.count}))
+        : current.unclearUrgent,
+      planUpdatedAtMs:liveUnclear!==null?now:current.planUpdatedAtMs,
     }
     writePendingCache(user,next)
     setPendingCache(next)
-  },[liveOverduePlanCount,liveDraftQcCount,user.firebaseUid,user.username])
+  },[liveUnclear?.total,liveDraftQcCount,user.firebaseUid,user.username,unclearRevision])
 
   const draftCount=liveDraftQcCount??pendingCache?.draftQcCount??0
-  const overdueCount=liveOverduePlanCount??pendingCache?.overduePlanCount??0
-  const totalPendingWork=draftCount+overdueCount
+  const unclearTotal=liveUnclear?.total??pendingCache?.unclearTotal??0
+  const unclearUrgent:PendingUrgentItem[]=liveUnclear
+    ? liveUnclear.urgentTop.slice(0,3).map(u=>({kind:u.kind,shortLabel:u.shortLabel,count:u.count}))
+    : (pendingCache?.unclearUrgent||[])
+  const totalPendingWork=draftCount+unclearTotal
+  const canOpenUnclear=canViewAccess(user,'data_plan_reconciliation')||canViewAccess(user,'data_plan_daily')||canViewAccess(user,'data_plan_actual')
 
   // Today's WIT QC summary counts
   const todayRecords=(hold||[]).filter(r=>text(r.date)===todayWit)
@@ -261,7 +293,7 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
       </div>
     </div>
 
-    {/* 2. Penanda Pekerjaan Belum Selesai (PRD Fase 2) */}
+    {/* 2. Penanda Pekerjaan Belum Selesai (PRD Fase 2 — sinkron dengan Pekerjaan Belum Jelas) */}
     <section className={'prd-pending-banner '+(totalPendingWork>0?'has-items':'is-calm')} aria-label="Penanda pekerjaan belum selesai">
       <div className="prd-pending-head">
         <div>
@@ -272,14 +304,22 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
         </div>
         {totalPendingWork>0&&<div className="prd-pending-chips">
           {draftCount>0&&canViewAccess(user,'qc_records')&&<button type="button" className="prd-pending-chip" onClick={()=>open('qc/records')}>{draftCount} draft QC →</button>}
-          {overdueCount>0&&canViewAccess(user,'data_plan_reconciliation')&&<button type="button" className="prd-pending-chip" onClick={()=>open('plan/reconciliation')}>{overdueCount} hari rencana terlewat →</button>}
-          {overdueCount>0&&!canViewAccess(user,'data_plan_reconciliation')&&showPlan&&<button type="button" className="prd-pending-chip" onClick={()=>openCalendar(todayWit,true)}>{overdueCount} hari rencana terlewat →</button>}
+          {unclearUrgent.map(entry=>canOpenUnclear&&(
+            <button key={entry.kind} type="button" className="prd-pending-chip" onClick={()=>open('plan/unclear')}>
+              {entry.count} {entry.shortLabel} →
+            </button>
+          ))}
+          {unclearTotal>0&&unclearUrgent.length===0&&canOpenUnclear&&(
+            <button type="button" className="prd-pending-chip" onClick={()=>open('plan/unclear')}>
+              {unclearTotal} pekerjaan belum jelas →
+            </button>
+          )}
         </div>}
       </div>
       {(offline||pendingCache)&&(
         <div className="prd-pending-timestamps">
           {pendingCache?.draftUpdatedAtMs?<span>Draft QC: {formatWitTimestamp(pendingCache.draftUpdatedAtMs)}</span>:null}
-          {pendingCache?.planUpdatedAtMs?<span>Rencana: {formatWitTimestamp(pendingCache.planUpdatedAtMs)}</span>:null}
+          {pendingCache?.planUpdatedAtMs?<span>Pekerjaan belum jelas: {formatWitTimestamp(pendingCache.planUpdatedAtMs)}</span>:null}
           {offline&&<span>(Data terakhir tersimpan di perangkat)</span>}
         </div>
       )}

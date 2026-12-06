@@ -17,6 +17,7 @@ import MasterEmployeeWorkspace from './MasterEmployeeWorkspace'
 import NozzleCalculatorWorkspace from './NozzleCalculatorWorkspace'
 import MasterPaddockWorkspace from './MasterPaddockWorkspace'
 import BkmWorkspace from './BkmWorkspace'
+import UnclearWorkWorkspace from './UnclearWorkWorkspace'
 import PortalHome from './PortalHome'
 import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 import {
@@ -81,7 +82,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
  const current=selected==='home'||(selected==='users'&&canUsers)||destinations.some(x=>x.id===selected)?selected:'home'
  const cultivatorActive=current==='qc/cultivator'
  const qcActive=current.startsWith('qc/')&&!cultivatorActive
- const planActive=current.startsWith('plan/')&&current!=='plan/bkm'
+ const planActive=current.startsWith('plan/')&&current!=='plan/bkm'&&current!=='plan/unclear'
 
  useEffect(()=>{if(current!==selected)setSelected(current)},[current,selected])
  useEffect(()=>{
@@ -101,7 +102,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
   }
   if(id==='qc/cultivator')setCultivatorOpened(true)
   else if(id.startsWith('qc/')){setQcView(id.slice(3) as QcWorkspaceView);setQcOpened(true)}
-  if(id.startsWith('plan/')&&id!=='plan/bkm'){setPlanView(id.slice(5) as PlanTab);setPlanOpened(true)}
+  if(id.startsWith('plan/')&&id!=='plan/bkm'&&id!=='plan/unclear'){setPlanView(id.slice(5) as PlanTab);setPlanOpened(true)}
   if(rawId!=='calendar')setCalendarAnchor(undefined)
   if(id==='plan/daily')setCalendarJump(null)
   setSelected(id)
@@ -196,6 +197,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
     {cultivatorOpened&&canViewAccess(user,'qc_cultivator')&&<div hidden={!cultivatorActive}><Suspense fallback={<p role="status">Memuat QC Cultivator…</p>}><CultivatorForm user={user}/></Suspense></div>}
     {planOpened&&<div hidden={!planActive}><PlanWorkspace embedded requestedTab={planView} user={user} calendarJump={calendarJump} onTabChange={v=>{setPlanView(v);if(planActive&&destinations.some(d=>d.id==='plan/'+v))setSelected('plan/'+v)}}/></div>}
     {current==='plan/bkm'&&<BkmWorkspace user={user}/>}
+    {current==='plan/unclear'&&<UnclearWorkWorkspace user={user} onOpenDaily={openDailyFromCalendar} onOpenActual={()=>navigate('plan/actual')}/>}
     {current==='paddock'&&<MasterPaddockWorkspace user={user}/>}
     {current==='activity'&&<MasterActivityWorkspace user={user}/>}
     {current==='employees'&&<MasterEmployeeWorkspace user={user}/>}

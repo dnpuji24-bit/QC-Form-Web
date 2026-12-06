@@ -28,6 +28,7 @@ export const NAV_PLAN_ITEMS: NavDestination[] = [
   { id: 'plan/actual', label: 'Actual Plan', group: 'Data UnM', subGroup: 'Plan', keys: ['data_plan_actual', 'data_plan_actual_import'] },
   { id: 'plan/bkm', label: 'Rekap BKM', group: 'Data UnM', subGroup: 'Plan', keys: ['data_plan_actual'] },
   { id: 'plan/reconciliation', label: 'Rekonsiliasi', group: 'Data UnM', subGroup: 'Plan', keys: ['data_plan_reconciliation'] },
+  { id: 'plan/unclear', label: 'Pekerjaan Belum Jelas', group: 'Data UnM', subGroup: 'Plan', keys: ['data_plan_reconciliation', 'data_plan_daily', 'data_plan_actual'] },
 ]
 
 export const NAV_MASTER_ITEMS: NavDestination[] = [
