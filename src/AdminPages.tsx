@@ -4,7 +4,7 @@ import { firestoreDb } from './firebase'
 import { qcApi } from './api'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { canModifyFinalRecord, logFinalRecordChanges, markSoftDeleteRestored } from './finalRecordGovernance'
-import { formatWitTimestamp, toWitDateKey } from './witTime'
+import { formatWitTimestamp, witToday } from './witTime'
 import type { User } from './types'
 
 type SoftDeleteRow = {
@@ -33,7 +33,7 @@ const logDateKeyWit = (value: unknown): string => {
   if (!raw) return ''
   const date = new Date(raw)
   if (Number.isNaN(date.getTime())) return ''
-  return toWitDateKey(date)
+  return witToday(date)
 }
 
 export function ActivityLogs({ user }: { user?: User }) {
@@ -100,7 +100,7 @@ export function ActivityLogs({ user }: { user?: User }) {
       await logFinalRecordChanges(user, {
         tabel: item.tabel,
         idRekaman: item.idRekaman,
-        changes: [{ kolom: 'deleted', nilaiLama: true, nilaiBaru: false }],
+        diffs: [{ kolom: 'deleted', nilai_lama: 'true', nilai_baru: 'false' }],
         alasan: reason.trim(),
       })
       setMessage(`Rekaman ${item.tabel} · ${item.idRekaman} berhasil dipulihkan dan dicatat di Activity Logs.`)

@@ -132,7 +132,7 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
       const{db,username}=await writerContext(user),batch=writeBatch(db)
       batch.set(doc(db,'daily_reports',target.id),{status:'draft',finalized:false,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true})
       await batch.commit()
-      await logFinalRecordChanges(user,{tabel:'daily_reports',idRekaman:target.id,changes:[{kolom:'status',nilaiLama:'final',nilaiBaru:'draft'}],alasan:reason.trim()})
+      await logFinalRecordChanges(user,{tabel:'daily_reports',idRekaman:target.id,diffs:[{kolom:'status',nilai_lama:'final',nilai_baru:'draft'}],alasan:reason.trim()})
       setMessage('Actual '+target.actualReportId+' dikembalikan ke draft dan tercatat di Activity Logs.');await load();onChanged?.()
     }catch(error){setMessage(error instanceof Error?error.message:'Pembatalan finalisasi Actual gagal.')}finally{setBusy(false)}
   }

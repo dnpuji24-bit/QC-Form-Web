@@ -205,7 +205,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
       group.rows.forEach(row=>batch.set(doc(db,'daily_plans',row.id),{status:'draft',finalized:false,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true}))
       await batch.commit()
       for(const row of group.rows){
-        await logFinalRecordChanges(user,{tabel:'daily_plans',idRekaman:row.id,changes:[{kolom:'status',nilaiLama:'final',nilaiBaru:'draft'}],alasan:reason.trim()})
+        await logFinalRecordChanges(user,{tabel:'daily_plans',idRekaman:row.id,diffs:[{kolom:'status',nilai_lama:'final',nilai_baru:'draft'}],alasan:reason.trim()})
       }
       setMessage('Status Daily Plan dikembalikan ke draft dan tercatat di Activity Logs.');await load();onChanged?.()
     }catch(error){setMessage(error instanceof Error?error.message:'Pembatalan finalisasi Daily Plan gagal.')}finally{setBusy(false)}

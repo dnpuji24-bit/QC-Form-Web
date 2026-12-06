@@ -179,7 +179,7 @@ export default function App({user,requestedView,onViewChange}:{user:User;request
       })
       await logFinalRecordChanges(user,{
         tabel:'qc_records',idRekaman:record.id,
-        changes:[{kolom:'saveType',nilaiLama:'uploaded',nilaiBaru:'ready'}],
+        diffs:[{kolom:'saveType',nilai_lama:'uploaded',nilai_baru:'ready'}],
         alasan:reason.trim(),
       })
       setRecords(old=>old.map(item=>item.id===record.id?{...item,saveType:'ready',uploadState:'ready',uploadStateUpdatedAt:nowIso}:item))
