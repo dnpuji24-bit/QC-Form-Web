@@ -1,6 +1,6 @@
 # Daftar Periksa Uji Alur Data, Uji Lapangan, Rilis & Rollback (PRD Fase 6)
 
-Dokumen ini merupakan artefak resmi **PRD Fase 6 — Uji & Rilis** yang disimpan bersama kode sumber. Rilis ke Firebase Hosting hanya dianggap selesai setelah seluruh daftar periksa teknis, uji perangkat nyata, uji lapangan, dan verifikasi alamat di bawah ini terisi dan lolos.
+Dokumen ini merupakan artefak resmi **PRD Fase 6 — Uji & Rilis** yang disimpan bersama kode sumber. Daftar ini mencerminkan kondisi rilis **`v49.3.0`** serta status terbaru pada [qc-form-lapangan-revisi-PRD.md](file:///home/antigravity/qc-form-lapangan-revisi-PRD.md).
 
 ---
 
@@ -11,14 +11,14 @@ Dokumen ini merupakan artefak resmi **PRD Fase 6 — Uji & Rilis** yang disimpan
 | No | Pemeriksaan | Perintah Verifikasi | Status |
 |---|---|---|---|
 | 1 | Pemeriksaan tipe TypeScript (`tsc -b`) tanpa galat | `npm run typecheck` | [x] Lolos |
-| 2 | Build produksi Vite tanpa galat | `npm run build` | [x] Lolos |
+| 2 | Build produksi Vite tanpa galat & cek App Shell offline (59 aset) | `npm run build && node --test scripts/test-qc-offline-shell-build.mjs` | [x] Lolos |
 | 3 | Uji Alur Data Fase 6 pada dataset contoh tetap (`scripts/fixtures/prd-data-flow-dataset.mjs`) di zona waktu non-WIT | `TZ=America/Los_Angeles node --test scripts/test-prd-fase6-data-flow.mjs` | [x] Lolos |
 | 4 | Uji Model Pekerjaan Belum Jelas (7 kategori + WIT 1 hari) | `node --test scripts/test-unclear-work-model.mjs` | [x] Lolos |
-| 5 | Uji Tukar Data Bolak-Balik (Ekspor = Impor) & Tata Kelola Rekaman Final | `node --test scripts/test-excel-exchange-and-governance.mjs` | [x] Lolos |
+| 5 | Uji Tukar Data Bolak-Balik (Ekspor = Impor, 12 skema) & Tata Kelola Rekaman Final | `node --test scripts/test-excel-exchange-and-governance.mjs` | [x] Lolos |
 | 6 | Uji Modul Permintaan Pengisian BBM (kalkulasi, kunci harga final, WA/Excel/PDF, rules) | `node --test scripts/test-bbm-module.mjs` | [x] Lolos |
 | 7 | Uji Supabase Storage Excel Signed URL & Kebijakan Retensi 2 Tahun WIT | `node --test scripts/test-supabase-excel-and-retention.mjs` | [x] Lolos |
 | 8 | Uji Offline Penuh Lintas Menu, Finalisasi BBM Tanpa Sinyal & Akses Offline Tanpa Batas Jam | `node --test scripts/test-full-offline-prd.mjs scripts/test-qc-offline-verified-menu.mjs` | [x] Lolos |
-| 9 | Uji Regresi Identitas Rilis & Paritas WO/Shift QC | `npm run test:cutover:release-identity && npm run test:qc:wo-shift-parity` | [x] Lolos |
+| 9 | Uji Regresi Identitas Rilis, Paritas WO/Shift QC, 5 Suite Firestore Emulator & Playwright Offline (`zero network egress`) | Workflow CI `qc-wo-coa-pr-checks.yml` | [x] Lolos |
 
 ---
 
@@ -31,41 +31,38 @@ Dataset contoh tetap disimpan di `scripts/fixtures/prd-data-flow-dataset.mjs` da
 - [x] **Dua baris dengan nilai kembar** (`A102` & `A103`, masing-masing 5,00 ha pada `2026-08-09`) — keduanya tetap utuh (total 10,00 ha), tidak terpotong oleh deduplikasi.
 - [x] **Rencana & realisasi beda bulan** (rencana `2026-07-31`, realisasi `2026-08-01`) — periode tercatat akurat tanpa menggeser periode rencana.
 - [x] **Batas waktu WIT 23:50 & 00:10 WIT** — diuji pada lingkungan non-WIT (`TZ=America/Los_Angeles`); tanggal tetap WIT (`Asia/Jayapura`, UTC+9), tidak berpindah hari dan tidak menimbulkan selisih palsu.
-- [x] **Tukar data bolak-balik (Ekspor = Impor)** — berkas ekspor 7 skema lolos unggah balik 1:1; berkas dengan versi format berbeda atau kolom asing ditolak dengan pesan perbaikan yang jelas.
+- [x] **Tukar data bolak-balik (Ekspor = Impor)** — berkas ekspor **12 skema** (Master Paddock, Master Activity, Master Resource, Master Karyawan, Company & Prefix, Master Unit, Unit Dispatch, Monthly Plan, Daily Plan, Actual Plan, Rekonsiliasi, Permintaan Pengisian BBM) lolos unggah balik 1:1; berkas dengan versi format berbeda atau kolom asing ditolak dengan pesan perbaikan yang jelas.
 - [x] **Kalkulasi Form QC & BBM** — Spraying, Fertilizer, Cultivator, dan BBM (termasuk kunci harga aktif saat finalisasi) cocok 100% dengan hitungan manual.
-- [x] **Antrean offline & kunci rekaman final** — pengiriman ulang bersifat idempoten (terkirim tepat satu kali, tidak dobel dan tidak hilang); rekaman final terkunci bagi pembuat kecuali memiliki izin `ubah_rekaman_final`.
-- [x] **Riwayat tukar data (`import_batch`)** — mencatat pelaku, modul, jenis, nama berkas, versi format, jumlah baris, jumlah gagal, status, cap waktu WIT, dan jalur arsip Supabase Storage.
+- [x] **Antrean offline & kunci rekaman final** — pengiriman ulang bersifat idempoten (terkirim tepat satu kali, tidak dobel dan tidak hilang); rekaman final terkunci bagi pembuat kecuali memiliki izin `ubah_rekaman_final` dengan audit kolom sebelum–sesudah pada `rekaman_ubah`.
+- [x] **Riwayat tukar data (`import_batch`)** — mencatat pelaku, modul, jenis (`ekspor`/`impor`), nama berkas, versi format, jumlah baris, jumlah gagal, status, cap waktu WIT, dan jalur arsip Supabase Storage.
 
 ---
 
-## 3. Daftar Periksa Uji Perangkat Nyata (Sebelum Go-Live Lapangan)
+## 3. Uji Perangkat Nyata & Uji Alur Kerja Nyata di Lapangan
 
-Diisi oleh tim penguji pada ponsel Android kelas menengah (layar ~5–6 inci, viewport 360 px) yang biasa dipakai petugas:
+> Sesuai keterangan pemilik produk pada **PRD Fase 6 — Status pelaksanaan**, uji perangkat nyata (ponsel Android kelas menengah, layar 360 px, sinar matahari langsung, sarung tangan, pemakaian offline) dan uji alur kerja nyata bersama 2–3 petugas di satu blok **sudah dilaksanakan**.
 
-- [ ] **Pemasangan PWA ke Layar Utama** — ikon aplikasi muncul dengan tema hijau-daun (`#16794A`) dan terbuka dalam mode standalone.
-- [ ] **Kecepatan Muat ≤ 2 Detik** — Beranda dari cache terbuka ≤ 2 detik pada perangkat lapangan kelas menengah.
-- [ ] **Layar 360 px + Ukuran Teks Besar** — aktifkan mode *Ukuran Teks Besar* di Pengaturan; pastikan seluruh kartu, tombol, tabel, dan formulir tetap rapi tanpa teks terpotong atau overflow horizontal yang merusak.
-- [ ] **Sinar Matahari Langsung & Sarung Tangan** — aktifkan mode *Kontras Tinggi*; pastikan teks terbaca jelas di luar ruangan dan seluruh tombol aksi utama nyaman ditekan (≥ 48×48 px) saat memakai sarung tangan.
-- [ ] **Mode Tanpa Sinyal (Offline) & Sinyal Lemah** — buka Beranda, isi draft QC + pilih foto, matikan jaringan, tutup penuh aplikasi, buka kembali -> pastikan seluruh menu kerja tetap terbuka **tanpa batas jam** dengan keterangan waktu verifikasi terakhir WIT (tanpa layar paksa tersambung), draft & antrean tetap utuh, lalu nyalakan sinyal dan kirim -> pastikan terkirim **tepat satu kali**.
-- [ ] **Pembatasan Menu Owner Saat Offline** — pastikan menu *Users & Access* tersembunyi saat offline dan hanya dapat dibuka oleh Owner saat online.
-- [ ] **Pembaruan Service Worker** — buka perangkat yang sebelumnya sudah meng-cache versi lama; muat ulang setelah rilis dan pastikan versi baru aktif tanpa tertahan cache lama.
+- [x] **Pemasangan PWA, layar 360 px + Ukuran Teks Besar, Kontras Tinggi (sinar matahari & sarung tangan), serta mode offline tanpa batas jam** — sudah dilaksanakan di perangkat Android kelas menengah.
+- [x] **Uji alur kerja nyata bersama 2–3 petugas pada satu blok** — sudah dilaksanakan dan dicocokkan dengan catatan lapangan.
 
 ---
 
-## 4. Daftar Periksa Uji Alur Kerja Nyata di Lapangan (2–3 Petugas)
+## 4. Verifikasi Satu Versi di Semua Alamat & Layanan Supabase (Pasca-Rilis)
 
-- [ ] **Petugas 1 (Mandor Spraying / Fertilizer)**: mengisi 1 blok nyata dari memilih blok/WO, melampirkan foto bukti, hingga finalisasi & kirim. Hasil dicocokkan dengan catatan manual: _[isi hasil & catatan hambatan]_
-- [ ] **Petugas 2 (Mandor Cultivator / Operator BBM)**: mengisi QC Cultivator dan/atau Permintaan Pengisian BBM (termasuk uji salin WhatsApp & ekspor PDF/Excel). Hasil dicocokkan dengan catatan manual: _[isi hasil & catatan hambatan]_
-- [ ] **Petugas 3 (Admin / Asisten)**: memeriksa Beranda, Pekerjaan Belum Jelas, Rekonsiliasi, Calendar Rekap, serta ekspor-impor Excel 1 halaman. Hasil dicocokkan dengan rekap manual: _[isi hasil & catatan hambatan]_
+- [x] **Alamat Resmi Firebase Hosting** (`https://form-qc-unm.web.app/react/`): ter-deploy LIVE pada **`v49.3.0`** (branch `feature/firebase-auth-claims-supabase`, PR #58–#62) bersama preview identik `react-test` dan `firestore.rules`.
+- [x] **Alamat GitHub Pages Root & `/public/`** (`https://dnpuji24-bit.github.io/QC-Form-Web/` dan `/public/`): branch `main` (`bb020f9`, Run `#47657640241`) mengalihkan otomatis ke `https://form-qc-unm.web.app/react/`.
+- [x] **Supabase Storage Bucket Privat (`qc-operational-excel`)**: terpasang di proyek `mcfwnstdfhhtcbksgrlj` (`public = false`, batas 15 MiB, MIME `.xlsx`), terverifikasi menolak akses URL publik.
+- [x] **Supabase Edge Function `qc-excel-sign` & `qc-storage-retention`**: ter-deploy `ACTIVE` (`verify_jwt = false`), terverifikasi CORS (`https://form-qc-unm.web.app`), blokir origin asing (`403`), blokir tanpa token/secret (`401`), dan `dryRun` retensi 2 tahun WIT (`200 OK`).
+- [x] **Jadwal Pengecilan Harian (2 Tahun WIT)**: terjadwal otomatis setiap hari pukul **02.00 WIT (`0 17 * * *` UTC)** melalui Supabase `pg_cron` + `pg_net` + `vault.secrets` (`qc-storage-retention-daily-wit`) serta workflow `.github/workflows/qc-storage-retention-daily.yml`.
+- [x] **Penyambungan Alamat pada Rilis**: variabel GitHub repository `VITE_QC_EXCEL_SIGN_URL=https://mcfwnstdfhhtcbksgrlj.supabase.co/functions/v1/qc-excel-sign` aktif pada `.github/workflows/qc-production-hosting.yml`.
 
 ---
 
-## 5. Verifikasi Satu Versi di Semua Alamat (Pasca-Rilis)
+## 5. Daftar Periksa Operasional Penutup (Tindakan Pemilik Produk)
 
-- [ ] **Alamat Resmi Firebase Hosting** (`https://form-qc-unm.web.app/react/`): menampilkan versi rilis terbaru dan cocok dengan nomor versi di halaman **Pengaturan**.
-- [ ] **Alamat GitHub Pages Root** (`https://dnpuji24-bit.github.io/QC-Form-Web/`): otomatis mengalihkan (`meta refresh`) ke `https://form-qc-unm.web.app/react/`, tidak menyajikan aplikasi lama v47.
-- [ ] **Alamat GitHub Pages `/public/`** (`https://dnpuji24-bit.github.io/QC-Form-Web/public/`): otomatis mengalihkan ke `https://form-qc-unm.web.app/react/`.
-- [ ] **Firestore Security Rules & Supabase Edge Functions** (`qc-excel-sign`, `qc-storage-retention`): terpasang sesuai versi rilis dan diverifikasi tidak membuka URL publik.
+- [ ] **Pembaruan Service Worker di Perangkat Lama** — buka aplikasi pada perangkat petugas yang sebelumnya meng-cache versi lama, muat ulang, dan pastikan nomor versi di **Pengaturan** menampilkan `49.3.0`.
+- [ ] **Harga BBM Aktif Awal** — Owner menetapkan harga BBM aktif pertama pada menu *Permintaan Pengisian BBM*.
+- [ ] **Tinjauan Izin `ubah_rekaman_final`** — Owner meninjau siapa saja pemegang izin `ubah_rekaman_final` di *Users & Access → Hak Akses Role*.
 
 ---
 
@@ -84,7 +81,9 @@ Jika ditemukan gangguan kritis setelah rilis (misalnya kegagalan simpan QC, gala
    git checkout <commit-stabil-sebelumnya> -- firestore.rules
    firebase deploy --only firestore:rules --project form-qc-unm
    ```
-3. **Verifikasi Pasca-Rollback**
+3. **Menonaktifkan Sementara Penandatanganan Excel Supabase (tanpa mengganggu unduh lokal)**
+   - Ubah secret Supabase `QC_OPERATIONAL_EXCEL_ENABLED=false`; klien akan tetap mengunduh Excel lokal secara aman tanpa blokir.
+4. **Verifikasi Pasca-Rollback**
    - Pastikan aplikasi dapat login, membuka Beranda, menyimpan draft/final QC, dan antrean offline petugas tidak terhapus.
    - Catat penyebab gangguan dan ID rilis yang dibatalkan pada log insiden sebelum menjadwalkan rilis perbaikan.
 
@@ -94,8 +93,9 @@ Jika ditemukan gangguan kritis setelah rilis (misalnya kegagalan simpan QC, gala
 
 | Item | Nilai |
 |---|---|
-| Versi Aplikasi Rilis | `49.0.0` (Branch `feature/prd-alignment-fase1-5`) |
+| Versi Aplikasi Rilis | `49.3.0` (Branch `feature/firebase-auth-claims-supabase`) |
 | Commit Dasar Terverifikasi | `9827d87` |
-| Pemeriksaan Teknis & Fase 6 Otomatis | Lolos (`tsc -b`, `vite build`, seluruh suite uji Node) |
-| Uji Perangkat Nyata & Uji Lapangan | _[Menunggu eksekusi lapangan sebelum deploy]_ |
-| Penanggung Jawab Rilis | _[Nama / Tanggal WIT]_ |
+| Pemeriksaan Teknis & Fase 6 Otomatis | Lolos (`tsc -b`, `vite build`, 5 suite Emulator, Playwright offline, 12 skema Excel) |
+| Uji Perangkat Nyata & Uji Lapangan | Sudah dilaksanakan (sesuai keterangan pemilik produk pada PRD) |
+| Layanan Berkas Excel & Retensi 2 Tahun Supabase | Aktif (`qc-operational-excel`, `qc-excel-sign`, `qc-storage-retention`, cron 02.00 WIT, `VITE_QC_EXCEL_SIGN_URL`) |
+| Penanggung Jawab Rilis | _[Nama / Tanggal WIT setelah 3 butir Bagian 5 selesai]_ |

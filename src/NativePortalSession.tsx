@@ -1,7 +1,7 @@
 import type {legacyQueueInventory} from './offline'
 import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
 import {onIdTokenChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth'
-import {doc,updateDoc} from 'firebase/firestore'
+import {disableNetwork,doc,enableNetwork,updateDoc} from 'firebase/firestore'
 import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb} from './firebase'
 import {isProfileQuotaError,safeFirebaseLoginMessage,safeFirebaseProfileMessage} from './qcNativeLoginDiagnostics.mjs'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
@@ -88,6 +88,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
    if(uid!==verifiedUid){setVerifiedOnlineUid('');clearCompatibilitySession();setUser(null);setReady(!uid);verifiedUid='';setRetainedOffline(false);setOfflineLease(null)}
    if(!uid){forgetOfflineProfile();degraded=false;cooldownUid='';lastVerifiedAt=0;checkingUid='';setRetryUid('');setReady(true);return}
    if(!navigator.onLine){
+    if(firestoreDb)void disableNetwork(firestoreDb).catch(()=>{})
     setVerifiedOnlineUid('');checkingUid=''
     if(allowOffline(uid))return
     verifiedUid='';degraded=false;clearCompatibilitySession();setUser(null);setRetainedOffline(false);setOfflineLease(null)
@@ -95,6 +96,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
     return
    }
    try{
+    if(firestoreDb)await enableNetwork(firestoreDb).catch(()=>{})
     const next=await readApprovedFirebaseSession()
     if(stopped||attempt!==generation||auth.currentUser?.uid!==uid)return
     storeVerifiedQueueUser(next);setVerifiedOnlineUid(uid);verifiedUid=uid;lastVerifiedAt=Date.now();cooldownUid='';degraded=false
@@ -120,11 +122,12 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
     verifiedUid='';clearCompatibilitySession();setUser(null);setReady(true);setMessage(safeFirebaseProfileMessage(error))
    }finally{if(attempt===generation)checkingUid=''}
   }
+  if(!navigator.onLine&&firestoreDb)void disableNetwork(firestoreDb).catch(()=>{})
   retryProfile.current=()=>verify(true)
   const stop=onIdTokenChanged(auth,()=>{void verify(true)})
   const refresh=()=>{if(document.visibilityState==='visible')void verify()}
   const reconnect=()=>{void verify(true)}
-  const disconnect=()=>{void verify(true)}
+  const disconnect=()=>{if(firestoreDb)void disableNetwork(firestoreDb).catch(()=>{});void verify(true)}
   window.addEventListener('focus',refresh);window.addEventListener('online',reconnect);window.addEventListener('offline',disconnect)
   document.addEventListener('visibilitychange',refresh)
   // Explicit retry remains available at all times. Avoid repeated server reads

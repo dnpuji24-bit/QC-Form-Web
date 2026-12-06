@@ -66,6 +66,16 @@ test('mayAccessOperationalExcel enforces fail-closed role & status checks', () =
 
   const editorUser = { role: 'admin', active: true, approvalStatus: 'approved' }
   assert.equal(mayAccessOperationalExcel(editorUser, adminRole, { pageKey: 'master_paddock', action: 'upload', direction: 'import' }), true)
+
+  // Live client pageKeys must all resolve cleanly
+  for (const key of ['monthly_plan', 'daily_plan', 'actual_plan', 'rekap_bkm', 'data_qc', 'permintaan_bbm']) {
+    assert.equal(mayAccessOperationalExcel(owner, null, { pageKey: key, action: 'upload', direction: 'export' }), true, `Owner export failed for ${key}`)
+    assert.ok(buildExcelStoragePath({ direction: 'export', pageKey: key, formatVersion: 'v1', yearMonth: '2026-12', fileName: `${key}.xlsx` }), `Path build failed for ${key}`)
+  }
+
+  const configToml = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8')
+  assert.match(configToml, /\[functions\.qc-excel-sign\]\s+verify_jwt\s*=\s*false/)
+  assert.match(configToml, /\[functions\.qc-storage-retention\]\s+verify_jwt\s*=\s*false/)
 })
 
 test('2-year WIT retention policy computes exact WIT cutoff including 23:50 WIT and leap year boundaries', () => {
