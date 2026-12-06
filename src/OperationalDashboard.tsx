@@ -3,7 +3,9 @@ import { Button, Card, Form, Input, Select, Statistic, Table, Tag, Typography } 
 import type { TableColumnsType } from 'antd'
 import { onAuthStateChanged } from 'firebase/auth'
 import { firebaseAuth, firestoreDb } from './firebase'
-import { loadCultivatorRecords, type CultivatorRecordDoc } from './cultivatorFirestore'
+import { loadCultivatorRecordsWithMeta, type CultivatorRecordDoc } from './cultivatorFirestore'
+import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
+import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
 import type { MasterData, QcRecord } from './types'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { witToday } from './witTime.mjs'
@@ -62,11 +64,18 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
   const [blockFilter, setBlockFilter] = useState('ALL')
   const [query, setQuery] = useState('')
   const [cultivators, setCultivators] = useState<CultivatorRecordDoc[]>([])
+  const [cultFreshness, setCultFreshness] = useState<OfflineFreshnessInfo | null>(null)
+  const [cultPendingCount, setCultPendingCount] = useState(0)
   const [realtimeActive, setRealtimeActive] = useState(Boolean(firebaseAuth?.currentUser && firestoreDb))
 
   useEffect(() => {
     let active = true
-    void loadCultivatorRecords().then(rows => { if (active) setCultivators(rows) })
+    void loadCultivatorRecordsWithMeta().then(res => {
+      if (!active) return
+      setCultivators(res.items)
+      setCultFreshness(res.freshness)
+      setCultPendingCount(res.pendingCount)
+    })
     if (!firebaseAuth || !firestoreDb) { setRealtimeActive(false); return () => { active = false } }
     const stop = onAuthStateChanged(firebaseAuth, current => setRealtimeActive(Boolean(current)))
     return () => { active = false; stop() }
@@ -231,8 +240,10 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
       <Typography.Title level={2}>Dashboard QC</Typography.Title>
       {realtimeActive
         ? <Tag color="success">Pembaruan otomatis · WIT ({todayWit})</Tag>
-        : <YinYangRefreshButton busy={loading} label="Refresh data" onClick={() => { onRefresh(); void loadCultivatorRecords().then(setCultivators) }} />}
+        : <YinYangRefreshButton busy={loading} label="Refresh data" onClick={() => { onRefresh(); void loadCultivatorRecordsWithMeta().then(res => { setCultivators(res.items); setCultFreshness(res.freshness); setCultPendingCount(res.pendingCount) }) }} />}
     </div>
+
+    <OfflineFreshnessNotice info={cultFreshness} pendingCount={cultPendingCount} />
 
     {/* Hari Ini (WIT) Strip */}
     <div className="prd-today-strip" aria-label="Ringkasan QC hari ini (WIT)">

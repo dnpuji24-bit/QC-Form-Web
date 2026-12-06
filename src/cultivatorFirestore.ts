@@ -1,11 +1,21 @@
 /**
- * Firestore persistence for QC Cultivator (`record_cultivator` / RECORD_CULTIVATOR).
- * Supports saving draft, finalizing (locks for creator), unfinalizing (requires Owner / ubah_rekaman_final),
- * and soft-deleting via REKAMAN_HAPUS so Cultivator joins Data QC & Dashboard QC cleanly.
+ * Firestore + Offline Queue persistence for QC Cultivator (`record_cultivator` / RECORD_CULTIVATOR).
+ * Supports saving draft, finalizing (locks for creator, works offline via idempotent outbox),
+ * unfinalizing (requires Owner / ubah_rekaman_final), and soft-deleting via REKAMAN_HAPUS.
  */
-import { collection, doc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
+import { collection, doc, orderBy, query, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
+import { isOfflineError, loadCollectionOfflineAware } from './firestoreOfflineRead'
 import { canModifyFinalRecord, logFinalRecordChanges, recordSoftDelete } from './finalRecordGovernance'
+import {
+  describeOfflineFreshness,
+  enqueueOfflineMutation,
+  flushOfflineMutations,
+  listOfflineMutations,
+  readOfflineCache,
+  writeOfflineCache,
+  type OfflineFreshnessInfo,
+} from './offlineCacheAndQueue.mjs'
 import { reportRows, type CultivatorDraft } from './qcCultivator'
 import type { User } from './types'
 import { witToday } from './witTime.mjs'
@@ -31,9 +41,53 @@ export type CultivatorRecordDoc = {
   rowsCount: number
   draftSnapshot: CultivatorDraft
   updatedAt?: string
+  pendingSync?: boolean
 }
 
 export const CULTIVATOR_COLLECTION = 'record_cultivator'
+export const CULTIVATOR_CACHE_KEY = 'record_cultivator'
+
+type QueuedCultivatorPayload = {
+  record: CultivatorRecordDoc
+  editReason: string
+  existingSnapshot?: CultivatorRecordDoc | null
+}
+
+async function commitCultivatorToFirestore(
+  user: User,
+  payload: CultivatorRecordDoc,
+  editReason = '',
+  existingRecord?: CultivatorRecordDoc | null,
+): Promise<void> {
+  const db = firestoreDb
+  if (!db) throw new Error('Firestore belum tersedia.')
+
+  const isEditingFinal = existingRecord && existingRecord.saveType === 'uploaded'
+  if (isEditingFinal && existingRecord) {
+    await logFinalRecordChanges(user, {
+      tabel: CULTIVATOR_COLLECTION,
+      idRekaman: payload.id,
+      alasan: editReason || 'Perubahan rekaman final QC Cultivator',
+      diffs: [
+        ...(existingRecord.paddock !== payload.paddock ? [{ kolom: 'paddock', nilai_lama: existingRecord.paddock, nilai_baru: payload.paddock }] : []),
+        ...(existingRecord.noUnit !== payload.noUnit ? [{ kolom: 'unit_alat', nilai_lama: existingRecord.noUnit, nilai_baru: payload.noUnit }] : []),
+        ...(existingRecord.rowsCount !== payload.rowsCount ? [{ kolom: 'jumlah_pemeriksaan', nilai_lama: String(existingRecord.rowsCount), nilai_baru: String(payload.rowsCount) }] : []),
+        ...(existingRecord.saveType !== payload.saveType ? [{ kolom: 'status', nilai_lama: existingRecord.saveType, nilai_baru: payload.saveType }] : []),
+      ],
+    })
+  }
+
+  const { pendingSync: _omit, updatedAt: _u, ...firestoreDoc } = payload
+  await setDoc(
+    doc(db, CULTIVATOR_COLLECTION, payload.id),
+    {
+      ...firestoreDoc,
+      updatedBy: user.username || user.fullName,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  )
+}
 
 export async function saveCultivatorToFirestore(
   user: User,
@@ -42,9 +96,8 @@ export async function saveCultivatorToFirestore(
   editReason = '',
   existingRecord?: CultivatorRecordDoc | null,
 ): Promise<CultivatorRecordDoc> {
-  const db = firestoreDb
   const uid = firebaseAuth?.currentUser?.uid || user.firebaseUid || ''
-  if (!db || !uid) throw new Error('Koneksi dan sesi Firebase diperlukan untuk menyimpan ke server.')
+  if (!uid) throw new Error('Sesi akun aktif diperlukan untuk menyimpan QC Cultivator.')
 
   const isEditingFinal = existingRecord && existingRecord.saveType === 'uploaded'
   if (isEditingFinal && !canModifyFinalRecord(user)) {
@@ -65,9 +118,9 @@ export async function saveCultivatorToFirestore(
     photos: draft.photos.map(p => ({ ...p, data: '' })),
   }
 
-  const payload = {
+  const payload: CultivatorRecordDoc = {
     id: recordId,
-    formType: 'cultivator' as const,
+    formType: 'cultivator',
     date,
     paddock,
     blok,
@@ -85,26 +138,63 @@ export async function saveCultivatorToFirestore(
     inputtedBy: existingRecord?.inputtedBy || user.username || user.fullName,
     rowsCount: rows.length,
     draftSnapshot: safeSnapshot,
-    updatedBy: user.username || user.fullName,
-    updatedAt: serverTimestamp(),
+    updatedAt: new Date().toISOString(),
   }
 
-  if (isEditingFinal && existingRecord) {
-    await logFinalRecordChanges(user, {
-      tabel: CULTIVATOR_COLLECTION,
-      idRekaman: recordId,
-      alasan: editReason || 'Perubahan rekaman final QC Cultivator',
-      diffs: [
-        ...(existingRecord.paddock !== paddock ? [{ kolom: 'paddock', nilai_lama: existingRecord.paddock, nilai_baru: paddock }] : []),
-        ...(existingRecord.noUnit !== noUnit ? [{ kolom: 'unit_alat', nilai_lama: existingRecord.noUnit, nilai_baru: noUnit }] : []),
-        ...(existingRecord.rowsCount !== rows.length ? [{ kolom: 'jumlah_pemeriksaan', nilai_lama: String(existingRecord.rowsCount), nilai_baru: String(rows.length) }] : []),
-        ...(existingRecord.saveType !== mode ? [{ kolom: 'status', nilai_lama: existingRecord.saveType, nilai_baru: mode }] : []),
-      ],
-    })
+  const online = typeof navigator === 'undefined' ? true : navigator.onLine
+  if (online && firestoreDb) {
+    try {
+      await commitCultivatorToFirestore(user, payload, editReason, existingRecord)
+      const cached = readOfflineCache<CultivatorRecordDoc[]>(CULTIVATOR_CACHE_KEY)?.data || []
+      writeOfflineCache(CULTIVATOR_CACHE_KEY, [payload, ...cached.filter(r => r.id !== payload.id)])
+      return payload
+    } catch (error) {
+      if (!isOfflineError(error)) throw error
+    }
   }
 
-  await setDoc(doc(db, CULTIVATOR_COLLECTION, recordId), payload, { merge: true })
-  return { ...payload, updatedAt: new Date().toISOString() }
+  // Offline path: enqueue into idempotent outbox; finalized records stay locked for creator.
+  enqueueOfflineMutation<QueuedCultivatorPayload>({
+    kind: 'cultivator_record',
+    ownerUid: uid,
+    recordId: payload.id,
+    revision: mode === 'uploaded' ? 'final' : 'draft',
+    status: mode,
+    lockedForCreator: mode === 'uploaded',
+    allowOverwriteFinal: canModifyFinalRecord(user),
+    label: `QC Cultivator ${payload.date} · ${payload.paddock || payload.bkm || payload.id}`,
+    dateWit: payload.date,
+    payload: {
+      record: payload,
+      editReason,
+      existingSnapshot: existingRecord || null,
+    },
+  })
+
+  return { ...payload, pendingSync: true }
+}
+
+export async function flushCultivatorOfflineQueue(user: User): Promise<{
+  sent: number
+  left: number
+  failures: Array<{ key: string; recordId: string; error: string }>
+}> {
+  const uid = firebaseAuth?.currentUser?.uid || user.firebaseUid || ''
+  if (!uid || !firestoreDb || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    return { sent: 0, left: uid ? listOfflineMutations(uid, { kind: 'cultivator_record' }).length : 0, failures: [] }
+  }
+  return flushOfflineMutations<QueuedCultivatorPayload>(
+    uid,
+    async entry => {
+      await commitCultivatorToFirestore(
+        user,
+        entry.payload.record,
+        entry.payload.editReason,
+        entry.payload.existingSnapshot,
+      )
+    },
+    { kind: 'cultivator_record' },
+  )
 }
 
 export async function unfinalizeCultivatorRecord(
@@ -154,15 +244,54 @@ export async function softDeleteCultivatorRecord(
   })
 }
 
-export async function loadCultivatorRecords(): Promise<CultivatorRecordDoc[]> {
-  const db = firestoreDb
-  if (!db) return []
-  try {
-    const snap = await getDocs(query(collection(db, CULTIVATOR_COLLECTION), orderBy('date', 'desc')))
-    return snap.docs
-      .map(d => ({ ...(d.data() as CultivatorRecordDoc), id: d.id, formType: 'cultivator' as const }))
-      .filter(r => r.deleted !== true)
-  } catch {
-    return []
+function mergeQueuedCultivator(serverItems: CultivatorRecordDoc[], ownerUid: string): CultivatorRecordDoc[] {
+  if (!ownerUid) return serverItems
+  const queued = listOfflineMutations<QueuedCultivatorPayload>(ownerUid, { kind: 'cultivator_record' })
+  if (!queued.length) return serverItems
+  const byId = new Map<string, CultivatorRecordDoc>()
+  for (const item of serverItems) byId.set(item.id, item)
+  for (const entry of queued) {
+    if (entry.payload?.record) byId.set(entry.payload.record.id, { ...entry.payload.record, pendingSync: true })
   }
+  return [...byId.values()].sort((a, b) => b.date.localeCompare(a.date))
+}
+
+export async function loadCultivatorRecordsWithMeta(ownerUid = ''): Promise<{
+  items: CultivatorRecordDoc[]
+  freshness: OfflineFreshnessInfo
+  pendingCount: number
+}> {
+  const uid = ownerUid || firebaseAuth?.currentUser?.uid || ''
+  const pendingCount = uid ? listOfflineMutations(uid, { kind: 'cultivator_record' }).length : 0
+  const db = firestoreDb
+  if (!db) {
+    const cached = readOfflineCache<CultivatorRecordDoc[]>(CULTIVATOR_CACHE_KEY)
+    const items = mergeQueuedCultivator(Array.isArray(cached?.data) ? cached.data : [], uid)
+    return {
+      items,
+      freshness: describeOfflineFreshness({ online: false, hasData: items.length > 0, savedAtWit: cached?.savedAtWit }),
+      pendingCount,
+    }
+  }
+  const res = await loadCollectionOfflineAware<CultivatorRecordDoc>(
+    query(collection(db, CULTIVATOR_COLLECTION), orderBy('date', 'desc')),
+    CULTIVATOR_CACHE_KEY,
+    (id, raw) => {
+      if (raw.deleted === true) return null
+      return {
+        ...(raw as unknown as CultivatorRecordDoc),
+        id,
+      }
+    },
+  )
+  return {
+    items: mergeQueuedCultivator(res.items, uid),
+    freshness: res.freshness,
+    pendingCount,
+  }
+}
+
+export async function loadCultivatorRecords(ownerUid = ''): Promise<CultivatorRecordDoc[]> {
+  const { items } = await loadCultivatorRecordsWithMeta(ownerUid)
+  return items
 }

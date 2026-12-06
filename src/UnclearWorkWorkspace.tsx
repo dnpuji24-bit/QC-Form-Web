@@ -8,11 +8,13 @@ import { collection, query, where } from 'firebase/firestore'
 import { Alert, Input, Modal } from 'antd'
 import { canEditAccess, canViewAccess } from './accessControl'
 import { firestoreDb } from './firebase'
-import { getPlanDocsWithCache } from './planOfflineReads'
+import { loadCollectionOfflineAware } from './firestoreOfflineRead'
 import { monthDays } from './planWeek'
+import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
 import PageTabs from './components/PageTabs'
 import PlanOfflineBanner from './PlanOfflineBanner'
 import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
+import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
 import type { User } from './types'
 import {
   ALL_UNCLEAR_KINDS,
@@ -46,12 +48,22 @@ type Props = {
 const fmtHa = (value: number) =>
   new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' Ha'
 
-async function loadRange(collectionName: string, start: string, end: string): Promise<RawRow[]> {
-  if (!firestoreDb) return []
-  const snap = await getPlanDocsWithCache(
+async function loadRange(
+  collectionName: string,
+  start: string,
+  end: string,
+): Promise<{ items: RawRow[]; freshness: OfflineFreshnessInfo }> {
+  if (!firestoreDb) {
+    return {
+      items: [],
+      freshness: { state: 'unloaded', label: 'Data belum tersegarkan (offline).', savedAtWit: '' },
+    }
+  }
+  return loadCollectionOfflineAware<RawRow>(
     query(collection(firestoreDb, collectionName), where('date', '>=', start), where('date', '<=', end)),
+    `unclear_${collectionName}_${start.slice(0, 7)}`,
+    (id, data) => ({ ...data, id }),
   )
-  return snap.docs.map(item => ({ ...item.data(), id: item.id }))
 }
 
 export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }: Props) {
@@ -62,6 +74,7 @@ export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }
   const [dailyPlans, setDailyPlans] = useState<RawRow[]>([])
   const [dailyReports, setDailyReports] = useState<RawRow[]>([])
   const [qcRecords, setQcRecords] = useState<RawRow[]>([])
+  const [freshness, setFreshness] = useState<OfflineFreshnessInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -78,10 +91,6 @@ export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }
   const canViewActual = canViewAccess(user, 'data_plan_actual')
 
   async function load() {
-    if (!firestoreDb) {
-      setError('Firestore belum tersedia.')
-      return
-    }
     const days = monthDays(month)
     if (!days.length) return
     const start = days[0]
@@ -89,14 +98,24 @@ export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }
     setBusy(true)
     setError('')
     try {
-      const [plans, reports, qcs] = await Promise.all([
+      const [plansRes, reportsRes, qcsRes] = await Promise.all([
         loadRange('daily_plans', start, end),
         loadRange('daily_reports', start, end),
-        loadRange('qc_records', start, end).catch(() => [] as RawRow[]),
+        loadRange('qc_records', start, end).catch(() => ({
+          items: [] as RawRow[],
+          freshness: { state: 'online' as const, label: '', savedAtWit: '' },
+        })),
       ])
-      setDailyPlans(plans)
-      setDailyReports(reports)
-      setQcRecords(qcs)
+      setDailyPlans(plansRes.items)
+      setDailyReports(reportsRes.items)
+      setQcRecords(qcsRes.items)
+      const combined =
+        plansRes.freshness.state === 'unloaded' && reportsRes.freshness.state === 'unloaded'
+          ? plansRes.freshness
+          : plansRes.freshness.state !== 'online'
+            ? plansRes.freshness
+            : reportsRes.freshness
+      setFreshness(combined)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Data Pekerjaan Belum Jelas gagal dimuat.')
     } finally {
@@ -228,6 +247,7 @@ export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }
   return (
     <section className="unclear-work-workspace">
       <PlanOfflineBanner />
+      <OfflineFreshnessNotice info={freshness} />
       <div className="section-head">
         <div>
           <div className="eyebrow">DATA UnM / PLAN</div>

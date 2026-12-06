@@ -6,20 +6,24 @@
  * - Ekspor Excel & PDF mengikuti kolom yang tampil, plus Salin Teks WhatsApp rapi.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
+import { collection, query } from 'firebase/firestore'
 import { canEditAccess } from './accessControl'
 import { firestoreDb } from './firebase'
+import { loadCollectionOfflineAware } from './firestoreOfflineRead'
 import { canModifyFinalRecord } from './finalRecordGovernance'
+import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
 import PageTabs from './components/PageTabs'
 import { exportBbmExcel, exportBbmPdf } from './bbmExport'
 import {
   canManageBbmPrice,
-  loadBbmPrices,
-  loadBbmRequests,
+  flushBbmOfflineQueue,
+  loadBbmPricesWithMeta,
+  loadBbmRequestsWithMeta,
   saveBbmRequest,
   setActiveBbmPrice,
   softDeleteBbmRequest,
   unfinalizeBbmRequest,
+  type BbmRequestViewDoc,
 } from './bbmFirestore'
 import {
   BBM_DEFAULT_COLUMNS,
@@ -34,6 +38,7 @@ import {
   type BbmRequestDoc,
   type BbmRequestItem,
 } from './bbmModel.mjs'
+import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
 import type { User } from './types'
 import { witNowParts, witToday } from './witTime.mjs'
 
@@ -74,10 +79,14 @@ function createEmptyDraft(user: User, activePrice: number): BbmRequestDoc {
 export default function BbmRequestWorkspace({ user }: { user: User }) {
   const canEdit = canEditAccess(user, 'data_bbm_request')
   const isPriceAdmin = canManageBbmPrice(user)
+  const ownerUid = user.firebaseUid || ''
 
   const [tab, setTab] = useState<Tab>('form')
   const [prices, setPrices] = useState<BbmHargaDoc[]>([])
-  const [requests, setRequests] = useState<BbmRequestDoc[]>([])
+  const [requests, setRequests] = useState<BbmRequestViewDoc[]>([])
+  const [freshness, setFreshness] = useState<OfflineFreshnessInfo | null>(null)
+  const [pendingQueueCount, setPendingQueueCount] = useState(0)
+  const [syncing, setSyncing] = useState(false)
   const [paddockOptions, setPaddockOptions] = useState<string[]>([])
   const [unitOptions, setUnitOptions] = useState<string[]>([])
   const [visibleColumns, setVisibleColumns] = useState<BbmColumnKey[]>(
@@ -88,7 +97,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
   const activePrice = activePriceDoc?.harga_per_liter || 0
 
   const [draft, setDraft] = useState<BbmRequestDoc>(() => createEmptyDraft(user, 0))
-  const [editingDoc, setEditingDoc] = useState<BbmRequestDoc | null>(null)
+  const [editingDoc, setEditingDoc] = useState<BbmRequestViewDoc | null>(null)
   const [newPriceInput, setNewPriceInput] = useState('')
   const [newPriceDate, setNewPriceDate] = useState(() => witToday())
   const [filterMonth, setFilterMonth] = useState(() => witToday().slice(0, 7))
@@ -102,30 +111,40 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
     setBusy(true)
     setError('')
     try {
-      const [priceList, reqList] = await Promise.all([loadBbmPrices(), loadBbmRequests()])
-      setPrices(priceList)
-      setRequests(reqList)
+      const [priceRes, reqRes] = await Promise.all([
+        loadBbmPricesWithMeta(),
+        loadBbmRequestsWithMeta(ownerUid),
+      ])
+      setPrices(priceRes.items)
+      setRequests(reqRes.items)
+      setPendingQueueCount(reqRes.pendingCount)
+      // Prefer the stricter offline freshness state so unloaded/cached status is always visible.
+      const combinedFreshness =
+        priceRes.freshness.state === 'unloaded' || reqRes.freshness.state === 'unloaded'
+          ? (priceRes.freshness.state === 'unloaded' ? priceRes.freshness : reqRes.freshness)
+          : priceRes.freshness.state === 'cached' || reqRes.freshness.state === 'cached'
+            ? (reqRes.freshness.state === 'cached' ? reqRes.freshness : priceRes.freshness)
+            : reqRes.freshness
+      setFreshness(combinedFreshness)
+
       if (firestoreDb) {
-        const [padSnap, unitSnap] = await Promise.all([
-          getDocs(collection(firestoreDb, 'master_paddocks')).catch(() => null),
-          getDocs(collection(firestoreDb, 'master_unit_numbers')).catch(() => null),
+        const [padRes, unitRes] = await Promise.all([
+          loadCollectionOfflineAware<string>(
+            query(collection(firestoreDb, 'master_paddocks')),
+            'bbm_master_paddocks',
+            (id, raw) => String(raw.pid || id).trim().toUpperCase() || null,
+          ).catch(() => null),
+          loadCollectionOfflineAware<string>(
+            query(collection(firestoreDb, 'master_unit_numbers')),
+            'bbm_master_units',
+            (id, raw) => String(raw.name || raw.code || id).trim() || null,
+          ).catch(() => null),
         ])
-        if (padSnap) {
-          const pids = padSnap.docs
-            .map(d => String((d.data() as Record<string, unknown>).pid || d.id).trim().toUpperCase())
-            .filter(Boolean)
-            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-          setPaddockOptions([...new Set(pids)])
+        if (padRes) {
+          setPaddockOptions([...new Set(padRes.items)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
         }
-        if (unitSnap) {
-          const codes = unitSnap.docs
-            .map(d => {
-              const raw = d.data() as Record<string, unknown>
-              return String(raw.name || raw.code || d.id).trim()
-            })
-            .filter(Boolean)
-            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-          setUnitOptions([...new Set(codes)])
+        if (unitRes) {
+          setUnitOptions([...new Set(unitRes.items)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
         }
       }
     } catch (cause) {
@@ -135,9 +154,36 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
     }
   }
 
+  async function handleSyncQueue() {
+    if (syncing || (typeof navigator !== 'undefined' && !navigator.onLine)) return
+    setSyncing(true)
+    try {
+      const res = await flushBbmOfflineQueue(user)
+      if (res.sent > 0) {
+        setMessage(`${res.sent} permintaan BBM dari antrean offline berhasil dikirim ke server.`)
+      }
+      if (res.failures.length > 0) {
+        setError(`Sebagian antrean BBM belum terkirim: ${res.failures[0].error}`)
+      }
+      await loadAll()
+    } finally {
+      setSyncing(false)
+    }
+  }
+
   useEffect(() => {
     void loadAll()
-  }, [])
+    const onOnline = () => {
+      void handleSyncQueue()
+    }
+    window.addEventListener('online', onOnline)
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      void flushBbmOfflineQueue(user).then(res => {
+        if (res.sent > 0) void loadAll()
+      })
+    }
+    return () => window.removeEventListener('online', onOnline)
+  }, [ownerUid])
 
   const effectivePrice =
     editingDoc?.status === 'final' && editingDoc.harga_saat_itu > 0
@@ -212,12 +258,18 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
       const saved = await saveBbmRequest(user, draft, mode, activePrice, editReason, editingDoc)
       if (mode === 'final') {
         setMessage(
-          `Permintaan BBM (${saved.tanggal}) difinalisasi dengan harga terkunci ${formatRupiah(saved.harga_saat_itu)}/L.`,
+          saved.pendingSync
+            ? `Permintaan BBM (${saved.tanggal}) difinalisasi OFFLINE memakai harga terakhir ${formatRupiah(saved.harga_saat_itu)}/L (perkiraan) dan masuk antrean kirim.`
+            : `Permintaan BBM (${saved.tanggal}) difinalisasi dengan harga terkunci ${formatRupiah(saved.harga_saat_itu)}/L.`,
         )
         setEditingDoc(null)
         setDraft(createEmptyDraft(user, activePrice))
       } else {
-        setMessage(`Draft Permintaan BBM (${saved.tanggal}) berhasil disimpan.`)
+        setMessage(
+          saved.pendingSync
+            ? `Draft Permintaan BBM (${saved.tanggal}) tersimpan di antrean offline dan akan disinkronkan saat sinyal kembali.`
+            : `Draft Permintaan BBM (${saved.tanggal}) berhasil disimpan.`,
+        )
         setEditingDoc(saved)
         setDraft(saved)
       }
@@ -267,7 +319,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
           <div className="eyebrow">DATA UnM / LOGISTIK</div>
           <h2>Permintaan &amp; Aktual Pengisian BBM</h2>
           <p className="muted">
-            Formulir multi-unit per tanggal terbuka untuk semua petugas. Biaya dihitung otomatis dari satu harga BBM aktif dan dikunci saat finalisasi.
+            Formulir multi-unit per tanggal terbuka untuk semua petugas. Biaya dihitung otomatis dari satu harga BBM aktif dan dikunci saat finalisasi (tetap dapat difinalisasi tanpa sinyal memakai harga terakhir di perangkat).
           </p>
         </div>
         <div className="row-actions">
@@ -277,6 +329,13 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
         </div>
       </div>
 
+      <OfflineFreshnessNotice
+        info={freshness}
+        pendingCount={pendingQueueCount}
+        onSync={() => void handleSyncQueue()}
+        syncing={syncing}
+      />
+
       {/* Active Price Banner (read-only for petugas) */}
       <div className={'prd-pending-banner ' + (activePrice > 0 ? 'is-calm' : 'has-items')}>
         <div className="prd-pending-head">
@@ -285,9 +344,14 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             {activePrice > 0 ? (
               <strong>
                 {formatRupiah(activePrice)} / Liter · berlaku sejak {activePriceDoc?.berlaku_mulai || '—'} WIT
+                {freshness?.state === 'cached' ? ' (harga terakhir tersimpan di perangkat)' : ''}
               </strong>
             ) : (
-              <strong>Harga BBM aktif belum ditetapkan. Hubungi Admin atau Owner terlebih dahulu.</strong>
+              <strong>
+                {freshness?.state === 'unloaded'
+                  ? 'Harga BBM aktif belum tersegarkan di perangkat ini. Sambungkan internet sekali untuk memuat harga aktif.'
+                  : 'Harga BBM aktif belum ditetapkan. Hubungi Admin atau Owner terlebih dahulu.'}
+              </strong>
             )}
           </div>
           {isPriceAdmin && (
@@ -660,6 +724,14 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                           <span className={'status-pill ' + (isFinal ? 'success' : 'warning')}>
                             {isFinal ? 'Final (Terkunci)' : 'Draft'}
                           </span>
+                          {req.pendingSync && (
+                            <span className="badge" style={{ marginLeft: 6, background: '#fff3cd', color: '#7a4b00' }}>
+                              Antrean Offline
+                            </span>
+                          )}
+                          {req.offlineFinalized && (
+                            <div><small className="muted">Harga perkiraan offline</small></div>
+                          )}
                         </td>
                         <td>
                           <div className="row-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

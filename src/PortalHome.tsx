@@ -7,6 +7,9 @@ import { getPlanDocsWithCache } from './planOfflineReads'
 import { monthDays, weekFromDate } from './planWeek'
 import { planText as text, planNum as number } from './planInputUtils'
 import { operationalQueuedRecords } from './qcOperationalAdapters'
+import { flushBbmOfflineQueue } from './bbmFirestore'
+import { flushCultivatorOfflineQueue } from './cultivatorFirestore'
+import { countPendingOfflineMutations } from './offlineCacheAndQueue.mjs'
 import DailyActionIcon from './DailyPlanActionIcon'
 import type { User } from './types'
 import {
@@ -184,17 +187,31 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
 
   useEffect(()=>{
     let active=true
-    void operationalQueuedRecords().then(jobs=>{
-      if(!active)return
-      const own=jobs.filter(j=>!user.firebaseUid||j.uploaderUid===user.firebaseUid)
-      setQueueCount(own.length)
-    }).catch(()=>{})
+    const refreshQueues=()=>{
+      void operationalQueuedRecords().then(jobs=>{
+        if(!active)return
+        const own=jobs.filter(j=>!user.firebaseUid||j.uploaderUid===user.firebaseUid)
+        const outboxCount=user.firebaseUid?countPendingOfflineMutations(user.firebaseUid):0
+        setQueueCount(own.length+outboxCount)
+      }).catch(()=>{
+        if(!active)return
+        setQueueCount(user.firebaseUid?countPendingOfflineMutations(user.firebaseUid):0)
+      })
+    }
+    refreshQueues()
+    const syncOutbox=()=>{
+      if(typeof navigator!=='undefined'&&navigator.onLine){
+        void Promise.all([flushBbmOfflineQueue(user),flushCultivatorOfflineQueue(user)]).finally(refreshQueues)
+      }
+    }
+    syncOutbox()
+    window.addEventListener('online',syncOutbox)
     const cultKey='cultivator:'+(user.firebaseUid||user.username||'local')
     void loadDraft<{rows?:unknown[]}>(cultKey).then(saved=>{
       if(!active)return
       setHasCultivatorDraft(Boolean(saved&&Array.isArray(saved.rows)&&saved.rows.length>0))
     }).catch(()=>{})
-    return()=>{active=false}
+    return()=>{active=false;window.removeEventListener('online',syncOutbox)}
   },[user.firebaseUid,user.username])
 
   useEffect(()=>{

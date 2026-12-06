@@ -11,13 +11,16 @@ import {
 } from './qcCultivator'
 import type {CultivatorDraft, CultivatorMeta, CultivatorPhoto, CultivatorRow} from './qcCultivator'
 import {
-  loadCultivatorRecords,
+  flushCultivatorOfflineQueue,
+  loadCultivatorRecordsWithMeta,
   saveCultivatorToFirestore,
   softDeleteCultivatorRecord,
   unfinalizeCultivatorRecord,
   type CultivatorRecordDoc,
 } from './cultivatorFirestore'
 import {canModifyFinalRecord} from './finalRecordGovernance'
+import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
+import type {OfflineFreshnessInfo} from './offlineCacheAndQueue.mjs'
 import './cultivator-form.css'
 
 export default function CultivatorForm({user}: {user: User}) {
@@ -30,6 +33,9 @@ function CultivatorDraftForm({user, draftKey, editable}: {user: User; draftKey: 
   const [draft, setDraft] = useState<CultivatorDraft | null>(null)
   const [editingServerDoc, setEditingServerDoc] = useState<CultivatorRecordDoc | null>(null)
   const [serverRecords, setServerRecords] = useState<CultivatorRecordDoc[]>([])
+  const [freshness, setFreshness] = useState<OfflineFreshnessInfo | null>(null)
+  const [pendingQueueCount, setPendingQueueCount] = useState(0)
+  const [syncing, setSyncing] = useState(false)
   const [message, setMessage] = useState('')
   const [photoMessage, setPhotoMessage] = useState('')
   const [addingPhotos, setAddingPhotos] = useState(false)
@@ -41,8 +47,22 @@ function CultivatorDraftForm({user, draftKey, editable}: {user: User; draftKey: 
   const [masterUnavailable, setMasterUnavailable] = useState(false)
 
   async function refreshServerRecords() {
-    const rows = await loadCultivatorRecords()
-    setServerRecords(rows)
+    const res = await loadCultivatorRecordsWithMeta(user.firebaseUid || '')
+    setServerRecords(res.items)
+    setFreshness(res.freshness)
+    setPendingQueueCount(res.pendingCount)
+  }
+
+  async function syncOfflineQueue() {
+    if (syncing || (typeof navigator !== 'undefined' && !navigator.onLine)) return
+    setSyncing(true)
+    try {
+      const res = await flushCultivatorOfflineQueue(user)
+      if (res.sent > 0) setMessage(`${res.sent} rekaman QC Cultivator dari antrean offline berhasil dikirim.`)
+      await refreshServerRecords()
+    } finally {
+      setSyncing(false)
+    }
   }
 
   useEffect(() => {
@@ -52,10 +72,18 @@ function CultivatorDraftForm({user, draftKey, editable}: {user: User; draftKey: 
       setDraft(saved ?? newCultivatorDraft())
       setMessage(saved ? 'Draft tersimpan dibuka kembali.' : '')
     })
-    void loadCultivatorRecords().then(rows => {
-      if (active) setServerRecords(rows)
+    void loadCultivatorRecordsWithMeta(user.firebaseUid || '').then(res => {
+      if (!active) return
+      setServerRecords(res.items)
+      setFreshness(res.freshness)
+      setPendingQueueCount(res.pendingCount)
     })
-    return () => { active = false }
+    const onOnline = () => { void syncOfflineQueue() }
+    window.addEventListener('online', onOnline)
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      void flushCultivatorOfflineQueue(user).then(res => { if (res.sent > 0 && active) void refreshServerRecords() })
+    }
+    return () => { active = false; window.removeEventListener('online', onOnline) }
   }, [draftKey])
 
   useEffect(() => {
@@ -201,6 +229,7 @@ function CultivatorDraftForm({user, draftKey, editable}: {user: User; draftKey: 
         <button type="button" disabled={actionDisabled} onClick={() => void run('excel')}>Ekspor Excel</button>
       </div>
     </div>
+    <OfflineFreshnessNotice info={freshness} pendingCount={pendingQueueCount} onSync={() => void syncOfflineQueue()} syncing={syncing}/>
     {!editable && <p role="status">Akses lihat. Isian draft hanya bisa dibaca.</p>}
     <fieldset className="cultivator-panel" disabled={editingDisabled}>
       <legend>Identitas pemeriksaan</legend>
