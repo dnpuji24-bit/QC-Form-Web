@@ -8,6 +8,7 @@ import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 import { formatWitTimestamp, witToday } from './witTime.mjs'
 import { buildPageWorkbook, type ExcelPageSchema } from './excelExchangeCore.mjs'
+import { archiveExcelToPrivateStorage } from './qcExcelStorageClient'
 
 export {
   buildPageWorkbook,
@@ -37,6 +38,8 @@ export async function logExcelExchangeAudit(input: {
   jumlahBaris: number
   jumlahGagal: number
   status: 'BERHASIL' | 'SEBAGIAN' | 'GAGAL'
+  berkasStoragePath?: string
+  storageBucket?: string
 }): Promise<void> {
   const db = firestoreDb
   if (!db || !firebaseAuth?.currentUser) return
@@ -51,6 +54,9 @@ export async function logExcelExchangeAudit(input: {
       jumlah_baris: input.jumlahBaris,
       jumlah_gagal: input.jumlahGagal,
       status: input.status,
+      ...(input.berkasStoragePath ? { berkas_storage_path: input.berkasStoragePath } : {}),
+      ...(input.storageBucket ? { storage_bucket: input.storageBucket } : {}),
+      retention_state: 'full',
       waktu_wit: formatWitTimestamp(Date.now()),
       tanggal_wit: witToday(),
       waktu: serverTimestamp(),
@@ -72,6 +78,14 @@ export async function exportPageExcel(
   const suffix = options.scope === 'filtered' ? 'tersaring' : 'semua'
   const fileName = `${schema.filePrefix}_${suffix}_${witToday()}.xlsx`
   XLSX.writeFile(wb, fileName)
+  const workbookBytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+  const archived = await archiveExcelToPrivateStorage({
+    direction: 'export',
+    pageKey: schema.pageKey,
+    formatVersion: schema.formatVersion,
+    fileName,
+    bytes: workbookBytes,
+  })
   await logExcelExchangeAudit({
     user: options.user,
     modul: schema.pageKey,
@@ -81,6 +95,8 @@ export async function exportPageExcel(
     jumlahBaris: rows.length,
     jumlahGagal: 0,
     status: 'BERHASIL',
+    berkasStoragePath: archived?.objectPath,
+    storageBucket: archived?.bucket,
   })
   return fileName
 }

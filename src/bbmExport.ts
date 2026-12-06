@@ -4,6 +4,7 @@
  */
 import * as XLSX from 'xlsx'
 import { logExcelExchangeAudit } from './excelExchange'
+import { archiveExcelToPrivateStorage } from './qcExcelStorageClient'
 import {
   BBM_DEFAULT_COLUMNS,
   calculateBbmItemCost,
@@ -69,6 +70,14 @@ export async function exportBbmExcel(
 
   const fileName = `Permintaan_BBM_${witToday()}.xlsx`
   XLSX.writeFile(wb, fileName)
+  const workbookBytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+  const archived = await archiveExcelToPrivateStorage({
+    direction: 'export',
+    pageKey: 'permintaan_bbm',
+    formatVersion: 'v1',
+    fileName,
+    bytes: workbookBytes,
+  })
   await logExcelExchangeAudit({
     user,
     modul: 'permintaan_bbm',
@@ -78,6 +87,8 @@ export async function exportBbmExcel(
     jumlahBaris: rows.length,
     jumlahGagal: 0,
     status: 'BERHASIL',
+    berkasStoragePath: archived?.objectPath,
+    storageBucket: archived?.bucket,
   })
   return fileName
 }
