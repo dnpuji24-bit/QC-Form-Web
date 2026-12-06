@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react'
-import {collection,doc,getDocs,serverTimestamp,updateDoc} from 'firebase/firestore'
+import {collection,doc,getDocs,serverTimestamp,setDoc,updateDoc} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {canEditAccess,canViewAccess} from './accessControl'
 import type {User} from './types'
@@ -119,6 +119,48 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
     }finally{setSavingOrg(false)}
   }
 
+  async function importEmployeesFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!canEdit)throw new Error('Hak akses Edit Master Karyawan belum diberikan.')
+    if(!firestoreDb||!firebaseAuth?.currentUser)throw new Error('Firebase belum siap.')
+    const working:Employee[]=[...rows]
+    const byNik=new Map<string,Employee>()
+    for(const e of working)if(e.employeeId)byNik.set(e.employeeId.toUpperCase(),e)
+    let applied=0,skipped=0
+    for(const item of importedRows){
+      const nik=txt(item.employeeId).toUpperCase()
+      const fullName=txt(item.fullName)
+      if(!nik||!fullName){skipped++;continue}
+      const existing=byNik.get(nik)
+      const docId=existing?.id||('emp_'+nik.toLowerCase().replace(/[^a-z0-9]+/g,'-'))
+      const supNik=txt(item.supervisorEmployeeId).toUpperCase()
+      const candidate:Employee={
+        id:docId,employeeId:nik,fullName,jobTitle:txt(item.jobTitle),joinDate:existing?.joinDate||'',
+        unitCode:txt(item.unitCode),reserveStatus:existing?.reserveStatus||'',
+        implement:existing?.implement||'',front:txt(item.front),frontRaw:txt(item.front),
+        shift:txt(item.shift),shiftRaw:txt(item.shift),
+        supervisorEmployeeId:supNik,supervisorName:txt(item.supervisorName),
+        workGroup:existing?.workGroup||'',needsReview:false,
+      }
+      if(!existing)working.push(candidate)
+      else Object.assign(existing,candidate)
+      byNik.set(nik,candidate)
+      if(supNik){
+        const check=validateSupervisorAssignment(working,docId,supNik)
+        if(!check.ok){skipped++;continue}
+      }
+      const supEmp=supNik?byNik.get(supNik):undefined
+      await setDoc(doc(firestoreDb,'master_employees',docId),{
+        employeeId:nik,fullName,jobTitle:candidate.jobTitle,
+        supervisorEmployeeId:supNik,supervisorName:supEmp?.fullName||candidate.supervisorName,
+        front:candidate.front,shift:candidate.shift,unitCode:candidate.unitCode,
+        updatedByUid:firebaseAuth.currentUser.uid,updatedBy:user.username,updatedAt:serverTimestamp(),
+      },{merge:true})
+      applied++
+    }
+    await load()
+    return {applied,skipped,message:`Impor Master Karyawan selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati (tidak valid/siklus atasan)`:''}.`}
+  }
+
   if(!canViewAccess(user,'data_master_employees'))return <p>Anda belum memiliki akses Master Karyawan.</p>
   return <section className="master-employee-workspace">
     <PlanOfflineBanner />
@@ -132,6 +174,7 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
           filteredRows={filtered as unknown as Array<Record<string,unknown>>}
           user={user}
           onStatus={setMessage}
+          onImportRows={canEdit?importEmployeesFromExcel:undefined}
         />
         <button type="button" disabled={busy} onClick={()=>void load()}>↻ Refresh</button>
         <button type="button" onClick={()=>setShowImport(v=>!v)}>{showImport?'Tutup Import':'Import Karyawan'}</button>

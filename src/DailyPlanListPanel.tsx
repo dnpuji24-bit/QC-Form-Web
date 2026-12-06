@@ -368,11 +368,44 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
     cancelReason:row.cancellation?.reason||'',notes:row.notes,
   })
   const canUnfinalize=canModifyFinalRecord(user)
+  const canImportDaily=!readOnly&&canEditAccess(user,'data_plan_daily_import')
+
+  async function importDailyFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!canImportDaily)throw new Error('Hak akses Impor Daily Plan belum diberikan.')
+    const{db,username}=await writerContext(user)
+    let applied=0,skipped=0
+    for(let i=0;i<importedRows.length;i+=400){
+      const batch=writeBatch(db)
+      let ops=0
+      for(const item of importedRows.slice(i,i+400)){
+        const rowDate=text(item.date),pid=text(item.pid).toUpperCase(),activity=text(item.activity)
+        if(!rowDate||!pid||!activity){skipped++;continue}
+        const dailyPlanId=text(item.dailyPlanId)||`DP-${rowDate.replaceAll('-','')}-RT-${Date.now().toString(36)}-${applied+1}`
+        const statusKerja=text(item.statusKerja).toLowerCase()
+        batch.set(doc(db,'daily_plans',dailyPlanId),{
+          dailyPlanId,date:rowDate,monthKey:rowDate.slice(0,7),year:Number(rowDate.slice(0,4))||0,
+          shift:text(item.shift)||'1',companyCode:text(item.companyCode).toUpperCase(),farm:text(item.farm),
+          pid,paddockRaw:pid,woNumber:text(item.woNumber),operationCode:text(item.operationCode),
+          activity,description:text(item.description)||activity,
+          areaHa:num(item.areaHa),areaUnit:'Ha',manpower:num(item.manpower),
+          unitName:text(item.unitName),foreman:text(item.foreman),notes:text(item.notes),
+          status_kerja:statusKerja||'rencana',
+          ...(statusKerja==='batal'?{cancelled:true,cancelReason:text(item.cancelReason)}:{cancelled:false}),
+          deleted:false,sourceOrigin:'EXCEL_ROUNDTRIP',lastModifiedSource:'EXCEL_ROUNDTRIP',
+          updatedAt:serverTimestamp(),updatedBy:username,
+        },{merge:true})
+        ops++;applied++
+      }
+      if(ops)await batch.commit()
+    }
+    await load();onChanged?.()
+    return {applied,skipped,message:`Impor Daily Plan selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
+  }
 
   return <section className="daily-period-saved">
     {cancelTarget&&<DailyPlanCancellationDialog user={user} target={cancelTarget} onClose={()=>setCancelTarget(null)}
       onSaved={()=>{void load()}}/>}
-    <div className="section-head compact-saved-head"><strong>{visibleGroups.length} kegiatan · {scopedRows.length} PID</strong><div className="row-actions"><ExcelExportMenu schema={SCHEMA_DAILY_PLAN} allRows={rows.map(mapDailyExport)} filteredRows={scopedRows.map(mapDailyExport)} user={user} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div></div>
+    <div className="section-head compact-saved-head"><strong>{visibleGroups.length} kegiatan · {scopedRows.length} PID</strong><div className="row-actions"><ExcelExportMenu schema={SCHEMA_DAILY_PLAN} allRows={rows.map(mapDailyExport)} filteredRows={scopedRows.map(mapDailyExport)} user={user} onStatus={setMessage} onImportRows={canImportDaily?importDailyFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div></div>
     {message&&<div className="alert">{message}</div>}
     {(focusMonthlyPlanLineId||focusDailyPlanId)&&<div className="alert daily-monthly-focus"><div><strong>{focusDailyPlanId?'Dibuka dari Kalender Rekap':'Dibuka dari Monthly Plan'}</strong><span>{focusPid||'-'} · {focusDailyPlanId||focusMonthlyPlanLineId} · tanggal {selectedDate||'-'}</span></div><button type="button" onClick={onClearMonthlyFocus}>Tampilkan Semua Daily</button></div>}
     {actualReadFailed&&<div className="alert" role="status">Status aktual belum dapat dimuat.</div>}

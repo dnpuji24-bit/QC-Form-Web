@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
-import { firestoreDb } from './firebase'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { firebaseAuth, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import ExcelExportMenu from './components/ExcelExportMenu'
 import { SCHEMA_MASTER_PADDOCK } from './excelExchange'
+import { canEditAccess } from './accessControl'
+import type { User } from './types'
 
 type ProgressEntry={date:string;areaHa:number;stage?:string}
 type VarietyArea={variety:string;areaHa:number}
@@ -83,7 +85,7 @@ function formatHa(value:number,digits=2){return `${new Intl.NumberFormat('id-ID'
 function inRange(date:string,from:string,to:string){if(!date)return false;return(!from||date>=from)&&(!to||date<=to)}
 function progressInRange(events:ProgressEntry[],from:string,to:string){return events.reduce((sum,item)=>sum+(inRange(item.date,from,to)?item.areaHa:0),0)}
 
-export default function MasterPaddockListPanel(){
+export default function MasterPaddockListPanel({user}:{user?:User}={}){
   const[rows,setRows]=useState<PaddockRow[]>([])
   const[companies,setCompanies]=useState<CompanyRecord[]>(FALLBACK_COMPANIES)
   const[logs,setLogs]=useState<ImportLog[]>([])
@@ -138,8 +140,41 @@ export default function MasterPaddockListPanel(){
   function chooseCompany(value:string){setCompany(value);setFarm('ALL')}
   function reset(){setQuery('');setCompany('ALL');setFarm('ALL');setStage('ALL');setDateFrom('');setDateTo('')}
 
+  const canImportPaddock=Boolean(user&&canEditAccess(user,'data_master_paddock_import'))
+
+  async function importPaddocksFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!canImportPaddock||!user)throw new Error('Hak akses Impor Master Paddock belum diberikan.')
+    if(!firestoreDb||!firebaseAuth?.currentUser)throw new Error('Firebase belum siap.')
+    let applied=0,skipped=0
+    for(let i=0;i<importedRows.length;i+=400){
+      const batch=writeBatch(firestoreDb)
+      let ops=0
+      for(const item of importedRows.slice(i,i+400)){
+        const pid=String(item.pid||'').trim().toUpperCase()
+        if(!pid){skipped++;continue}
+        batch.set(doc(firestoreDb,'master_paddocks',pid),{
+          pid,
+          companyCode:String(item.companyCode||'').trim().toUpperCase(),
+          farm:String(item.farm||'').trim(),
+          block:String(item.block||'').trim(),
+          paddock:String(item.paddock||pid).trim(),
+          variety:String(item.variety||'').trim(),
+          areaPlantedHa:Number(item.areaPlantedHa||0)||0,
+          currentStage:String(item.currentStage||'PC').trim().toUpperCase(),
+          active:item.active!==false,
+          updatedAt:serverTimestamp(),
+          updatedBy:user.username,
+        },{merge:true})
+        ops++;applied++
+      }
+      if(ops)await batch.commit()
+    }
+    await load()
+    return {applied,skipped,message:`Impor Master Paddock selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
+  }
+
   return <section>
-    <div className="section-head"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Paddock</h2><p className="muted">Rekapan Master Paddock yang sudah benar-benar tersimpan di Firestore. Area Plan mengambil <strong>jumlah Progres (Ha) by PID</strong> pada crop cycle aktif. Area Paddock (Ha) hanya disimpan sebagai referensi sumber.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_PADDOCK} allRows={rows as unknown as Array<Record<string,unknown>>} filteredRows={filtered as unknown as Array<Record<string,unknown>>} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
+    <div className="section-head"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Paddock</h2><p className="muted">Rekapan Master Paddock yang sudah benar-benar tersimpan di Firestore. Area Plan mengambil <strong>jumlah Progres (Ha) by PID</strong> pada crop cycle aktif. Area Paddock (Ha) hanya disimpan sebagai referensi sumber.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_PADDOCK} allRows={rows as unknown as Array<Record<string,unknown>>} filteredRows={filtered as unknown as Array<Record<string,unknown>>} user={user} onStatus={setMessage} onImportRows={canImportPaddock?importPaddocksFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
     {message&&<div className="alert">{message}</div>}
     <div className="panel premium-filter-panel master-filter-panel">
       <div className="record-filters premium-record-filters">

@@ -128,6 +128,41 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
       onSaved()
     }catch(e){setMessage(e instanceof Error?e.message:'Unit gagal ditambahkan.')}finally{setBusy(false)}
   }
+  async function importUnitsFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!editor)throw new Error('Hak akses Edit Master Unit belum diberikan.')
+    const{db,uid,name}=await actor()
+    let applied=0,skipped=0
+    for(let i=0;i<importedRows.length;i+=400){
+      const batch=writeBatch(db)
+      let ops=0
+      for(const item of importedRows.slice(i,i+400)){
+        const code=String(item.code||'').trim().toUpperCase()
+        const kindName=String(item.kind||'').trim()
+        if(!code||!kindName){skipped++;continue}
+        const matchedKind=kinds.find(k=>key(k.name)===key(kindName))
+        const existing=units.find(u=>key(u.code)===key(code))
+        const docId=existing?.id||((matchedKind?.name||kindName)+'-'+code).toLowerCase().replace(/[^a-z0-9]+/g,'-')
+        batch.set(doc(db,'master_unit_numbers',docId),{
+          name:code,
+          parentUnitId:matchedKind?.id||existing?.parentUnitId||'',
+          parentUnitName:matchedKind?.name||kindName,
+          implement:String(item.implement||'').trim(),
+          brand:String(item.brand||'').trim(),
+          model:String(item.model||'').trim(),
+          year:String(item.year||'').trim(),
+          serialNo:String(item.serialNo||'').trim(),
+          notes:String(item.notes||'').trim(),
+          active:true,importNeedsInspection:false,
+          updatedByUid:uid,updatedBy:name,updatedAt:serverTimestamp(),
+        },{merge:true})
+        ops++;applied++
+      }
+      if(ops)await batch.commit()
+    }
+    onSaved()
+    return {applied,skipped,message:`Impor Master Unit selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
+  }
+
   return <section className="panel unit-master-sheet" style={{marginTop:12}}>
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
       <div><h3>Master Unit — Tabel Edit Cepat</h3>
@@ -139,6 +174,7 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
           filteredRows={filtered.map(u=>{const r=draftsFor(u);return{code:u.code,kind:u.kind,implement:r.implement,brand:r.brand,model:r.model,year:r.year,serialNo:r.serialNo,status:r.status,notes:r.notes}})}
           user={user}
           onStatus={setMessage}
+          onImportRows={editor?importUnitsFromExcel:undefined}
         />
         {editor&&<>
           <button type="button" onClick={()=>setNewOpen(v=>!v)} disabled={busy}>＋ Tambah Unit</button>

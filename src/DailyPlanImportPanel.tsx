@@ -4,6 +4,7 @@ import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, writeBatch }
 import { firebaseAuth, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import type { User } from './types'
+import { logExcelExchangeAudit } from './excelExchange'
 
 type Props={user:User}
 type SheetRow=Record<string,unknown>
@@ -174,6 +175,7 @@ export default function DailyPlanImportPanel({user}:Props){
       const{db,username}=await writerContext(user),batchId='DP-'+Date.now()
       for(const part of chunks(writable,400)){const batch=writeBatch(db);part.forEach(row=>{const existing=row.previous||{},payload:Record<string,unknown>={...importedShape(row),sourceRow:row.sourceRow,sourceOrigin:text(existing.sourceOrigin)||'EXCEL',lastModifiedSource:'EXCEL',monthlyCandidates:row.monthlyCandidates,masterActivityId:row.masterActivityId,activityCode:row.activityCode,type:row.type,activityCategory:row.activityCategory,componentsSnapshot:row.componentsSnapshot,materials:row.materials,sourceFileName:parsed.fileName,lastImportBatchId:batchId,importedAt:serverTimestamp(),updatedAt:serverTimestamp(),updatedBy:username};if(row.importStatus==='CREATE'){payload.createdAt=serverTimestamp();payload.createdBy=username}batch.set(doc(db,'daily_plans',row.docId),payload,{merge:true})});await batch.commit()}
       await setDoc(doc(db,'daily_plan_import_logs',batchId),{batchId,sourceFileName:parsed.fileName,total:preview.length,sourceRows:parsed.plans.length,created:counts.create,updated:counts.update,unchanged:counts.unchanged,protected:counts.protected,monthly:counts.monthly,adhoc:counts.adhoc,support:counts.support,linked:counts.linked,masterPending:counts.pending,withMaterials:counts.withMaterials,info:counts.info,warnings:counts.warnings,errors:counts.errors,importedBy:username,importedAt:serverTimestamp()})
+      await logExcelExchangeAudit({user,modul:'daily_plan',jenis:'impor',berkas:parsed.fileName,versiFormat:'v1',jumlahBaris:preview.length,jumlahGagal:counts.errors,status:counts.errors?'SEBAGIAN':'BERHASIL'})
       const next=await compareFirestore(parsed);setPreview(next);const remaining=next.filter(x=>x.importStatus==='CREATE'||x.importStatus==='UPDATE').length
       setMessage('Import selesai. Ditulis '+writable.length+' Daily Plan ('+counts.create+' CREATE / '+counts.update+' UPDATE). Verifikasi: '+next.filter(x=>x.importStatus==='NO_CHANGE').length+' NO CHANGE, '+next.filter(x=>x.importStatus==='PROTECTED').length+' PROTECTED'+(remaining?', '+remaining+' masih berbeda':'. Firestore sinkron dengan file untuk record yang tidak dilindungi.'))
     }catch(error){setMessage(error instanceof Error?error.message:'Import Daily Plan gagal.')}finally{setBusy(false)}

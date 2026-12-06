@@ -3,6 +3,7 @@ import { collection, doc, getDoc, getDocsFromServer, runTransaction, serverTimes
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import { canEditAccess } from './accessControl'
 import type { User } from './types'
+import { logExcelExchangeAudit } from './excelExchange'
 import { employeeDocId, identityKey, parseResourceRows, unitDocId, unitKindName, type EmployeeImportRow, type ImportKind, type ParsedImport, type UnitImportRow } from './resourceMasterImport'
 
 type Row=EmployeeImportRow|UnitImportRow
@@ -168,6 +169,7 @@ export default function MasterResourceImportPanel({user,kind,onImported}:Props){
         createdCount:created,existingSkipped:counts.skip,invalidCount:counts.invalid,
         reviewCount:counts.review,createdByUid:uid,createdBy:name,createdAt:serverTimestamp()
       })
+      await logExcelExchangeAudit({user,modul:kind==='employee'?'master_karyawan':'master_unit',jenis:'impor',berkas:fileName,versiFormat:'v1',jumlahBaris:rows.length,jumlahGagal:counts.invalid,status:counts.invalid?'SEBAGIAN':'BERHASIL'})
       setMessage('Import selesai: '+created+' record baru disimpan; '+counts.skip+' sudah ada; '+counts.invalid+' baris bermasalah dilewati. Refresh halaman untuk melihat daftar terbaru.')
       await existingState();onImported?.()
     }catch(e){

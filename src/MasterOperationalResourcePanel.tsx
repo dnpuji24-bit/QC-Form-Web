@@ -197,7 +197,35 @@ export default function MasterOperationalResourcePanel({user}:Props){
 
     {kind==='nozzle'&&<NozzleSpecificationImportPanel user={user} onImported={()=>load('Spesifikasi nozzle berhasil diunggah dan Master Nozzle diperbarui.')} />}
     <div className="panel resource-table-panel">
-      <div className="section-head"><div><h3>{meta.title}</h3>{kind==='nozzle'&&<p className="muted">Nozzle INACTIVE tetap tersimpan dan dapat mempunyai spesifikasi Excel. Klik Aktifkan untuk menggunakannya; data spesifikasi tidak dihapus ketika status diubah.</p>}</div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_RESOURCE} allRows={rows.map(r=>({kind,name:r.name,parentUnitName:r.parentUnitName||'',brand:'',model:'',implement:'',active:r.active}))} user={user} onStatus={setMessage}/>{kind==='nozzle'&&inactiveWithSpecs.length>0&&canEditAccess(user,'data_master_activity_resources')&&<button type="button" className="nozzle-reactivate-action" disabled={busy} onClick={()=>void activateImportedNozzles()}>Aktifkan {inactiveWithSpecs.length} nozzle dari Excel</button>}<span className="badge">{rows.length} data</span></div></div>
+      <div className="section-head"><div><h3>{meta.title}</h3>{kind==='nozzle'&&<p className="muted">Nozzle INACTIVE tetap tersimpan dan dapat mempunyai spesifikasi Excel. Klik Aktifkan untuk menggunakannya; data spesifikasi tidak dihapus ketika status diubah.</p>}</div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_RESOURCE} allRows={rows.map(r=>({kind,name:r.name,parentUnitName:r.parentUnitName||'',brand:'',model:'',implement:'',active:r.active}))} user={user} onStatus={setMessage} onImportRows={canEditAccess(user,'data_master_activity_resources')?async(importedRows)=>{
+        const ctx=await writerContext(user)
+        let applied=0,skipped=0
+        for(let i=0;i<importedRows.length;i+=400){
+          const batch=writeBatch(ctx.db)
+          let ops=0
+          for(const item of importedRows.slice(i,i+400)){
+            const itemKind=text(item.kind) as OperationalResourceKind
+            const targetCol=OPERATIONAL_RESOURCE_COLLECTIONS[itemKind]||collectionName
+            const itemName=text(item.name)
+            if(!itemName){skipped++;continue}
+            const parentName=text(item.parentUnitName)
+            const matchedParent=unitRows.find(u=>u.name.toLowerCase()===parentName.toLowerCase())
+            const docId=itemKind==='activity_type'||itemKind==='activity_category'?classificationId(itemName):slug(parentName?`${parentName}-${itemName}`:itemName)
+            batch.set(doc(ctx.db,targetCol,docId),{
+              name:itemName,active:item.active!==false,
+              ...(matchedParent?{parentUnitId:matchedParent.id,parentUnitName:matchedParent.name}:parentName?{parentUnitName:parentName}:{}),
+              ...(text(item.brand)?{brand:text(item.brand)}:{}),
+              ...(text(item.model)?{model:text(item.model)}:{}),
+              ...(text(item.implement)?{implement:text(item.implement)}:{}),
+              updatedAt:serverTimestamp(),updatedBy:ctx.username,
+            },{merge:true})
+            ops++;applied++
+          }
+          if(ops)await batch.commit()
+        }
+        await load(`Impor Master Resource selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`)
+        return {applied,skipped}
+      }:undefined}/>{kind==='nozzle'&&inactiveWithSpecs.length>0&&canEditAccess(user,'data_master_activity_resources')&&<button type="button" className="nozzle-reactivate-action" disabled={busy} onClick={()=>void activateImportedNozzles()}>Aktifkan {inactiveWithSpecs.length} nozzle dari Excel</button>}<span className="badge">{rows.length} data</span></div></div>
       <div className="table-wrap"><table><thead><tr><th>{meta.singular}</th>{kind==='unit_number'&&<th>Jenis Unit / Equipment</th>}{kind==='nozzle'&&<th>Spesifikasi Excel</th>}<th>Status</th><th>Aksi</th></tr></thead><tbody>
         {rows.map(row=><tr key={row.id}><td><strong>{row.name}</strong></td>{kind==='unit_number'&&<td>{row.parentUnitName||'-'}</td>}{kind==='nozzle'&&<td>{(()=>{const spec=nozzleSpecs.find(item=>matchingNozzleCode(row.name,item.code));const aliases=rows.filter(item=>matchingNozzleCode(item.name,row.name));return <div className="nozzle-resource-spec-status">{spec?<span className="nozzle-spec-exists">✓ {spec.points.length} tekanan · {spec.code}</span>:<span className="muted">Belum ada data</span>}{aliases.length>1&&<small className="nozzle-spec-duplicate">{aliases.length} nama untuk model sama</small>}</div>})()}</td>}<td><span className="badge">{row.active?'ACTIVE':'INACTIVE'}</span>{kind==='nozzle'&&!row.active&&nozzleSpecs.some(item=>matchingNozzleCode(row.name,item.code))&&<small className="nozzle-inactive-note">Spesifikasi tersedia, tetapi nozzle dinonaktifkan.</small>}</td><td><div className="row-actions"><button type="button" disabled={isClassification} title={isClassification?'Buat nilai baru lalu nonaktifkan nilai lama untuk menjaga histori':'Edit'} onClick={()=>startEdit(row)}>Edit</button><button type="button" onClick={()=>void toggle(row)}>{row.active?'Nonaktifkan':'Aktifkan'}</button><button type="button" className="danger" disabled={user.role!=='owner'||isClassification} onClick={()=>void remove(row)}>Hapus</button></div></td></tr>)}
         {!rows.length&&<tr><td colSpan={kind==='unit_number'||kind==='nozzle'?4:3} className="empty">Belum ada data {meta.singular}.</td></tr>}
