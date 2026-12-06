@@ -1141,6 +1141,45 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Active fuel price master (BBM_HARGA): only Admin/Owner may manage, never deleted.
+    match /bbm_harga/{hargaId} {
+      allow read: if activeUser();
+      allow create, update: if activeUser() && role() in ['owner','admin']
+        && request.resource.data.harga_per_liter is number
+        && request.resource.data.harga_per_liter > 0
+        && request.resource.data.status in ['aktif','nonaktif'];
+      allow delete: if false;
+    }
+
+    // Fuel request headers (BBM_REQUEST): open to all staff; finalized locked for creator
+    // unless Owner or role explicitly granted `ubah_rekaman_final`. Soft-delete only.
+    match /bbm_requests/{reqId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && (resource.data.status != 'final'
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
+      allow delete: if false;
+    }
+
+    // Fuel request line items (BBM_REQUEST_ITEM): mirrors parent final-record lock.
+    match /bbm_request_items/{itemId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if activeUser()
+        && canEditKey('data_bbm_request',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && (resource.data.status != 'final'
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
+      allow delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

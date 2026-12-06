@@ -21,6 +21,7 @@ const entries=[
  {key:'unclear',title:'Pekerjaan Belum Jelas',permissions:['data_plan_reconciliation','data_plan_daily','data_plan_actual']},
  {key:'summary',title:'Laporan (Summary & Calendar)',permissions:['data_plan_summary','data_plan_daily','data_plan_actual']},
  {key:'units',title:'Unit Management',permissions:['data_unit_dispatch']},
+ {key:'bbm',title:'Permintaan Pengisian BBM',permissions:['data_bbm_request']},
  {key:'paddock',title:'Master Paddock',permissions:['data_master_paddock_list']},
  {key:'activity',title:'Master Activity',permissions:['data_master_activity_list','data_master_activity_manage','data_master_activity_resources']},
  {key:'employees',title:'Master Karyawan',permissions:['data_master_employees']},

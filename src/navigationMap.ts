@@ -41,6 +41,7 @@ export const NAV_MASTER_ITEMS: NavDestination[] = [
 export const NAV_OPERATIONS_ITEMS: NavDestination[] = [
   { id: 'units', label: 'Unit Management', group: 'Data UnM', keys: ['data_unit_dispatch'] },
   { id: 'nozzle', label: 'Kalkulator Nozzle', group: 'Data UnM', keys: ['data_master_activity_resources'] },
+  { id: 'bbm', label: 'Permintaan Pengisian BBM', group: 'Data UnM', keys: ['data_bbm_request'] },
 ]
 
 export const NAV_REPORT_ITEM: NavDestination = {
