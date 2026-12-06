@@ -1,4 +1,4 @@
-import { collection, getDocs, getDocsFromServer } from 'firebase/firestore'
+import { collection, getDocs, getDocsFromCache, getDocsFromServer } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
 import { key, normalizeUnitNumber } from './unitDispatchModel'
 
@@ -41,7 +41,9 @@ function text(value:unknown){return value===null||value===undefined?'':String(va
 
 export async function loadOperationalResources(kind:OperationalResourceKind,serverOnly=false):Promise<OperationalResource[]>{
   if(!firestoreDb){if(serverOnly)throw Error('Firestore belum tersedia.');return[]}
-  const snap=await (serverOnly?getDocsFromServer:getDocs)(collection(firestoreDb,OPERATIONAL_RESOURCE_COLLECTIONS[kind]))
+  const offline=typeof navigator!=='undefined'&&!navigator.onLine
+  const reader=serverOnly?getDocsFromServer:offline?getDocsFromCache:getDocs
+  const snap=await reader(collection(firestoreDb,OPERATIONAL_RESOURCE_COLLECTIONS[kind]))
   return snap.docs.map(item=>{
     const row=item.data() as Record<string,unknown>
     return{

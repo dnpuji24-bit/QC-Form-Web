@@ -83,7 +83,7 @@ export default function App({user,requestedView,onViewChange}:{user:User;request
   const stopAuth=onAuthStateChanged(firebaseAuth,fbUser=>{
    stopRecords();stopRecords=()=>{}
    if(fbUser?.uid!==user.firebaseUid)return
-   stopRecords=subscribeQcRecords(next=>{setRecords(oldRecords=>mergeRealtimeRecords(oldRecords,next));setBusy(false)},state=>{if(!state.connected)void refreshRecords()})
+   stopRecords=subscribeQcRecords(next=>{setRecords(oldRecords=>mergeRealtimeRecords(oldRecords,next));setBusy(false)},state=>{if(!state.connected&&navigator.onLine)void refreshRecords()})
   })
   return()=>{stopRecords();stopAuth()}
  },[user.firebaseUid])
