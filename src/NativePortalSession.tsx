@@ -1,7 +1,7 @@
 import type {legacyQueueInventory} from './offline'
 import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
 import {onIdTokenChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth'
-import {doc,updateDoc} from 'firebase/firestore'
+import {disableNetwork,doc,enableNetwork,updateDoc} from 'firebase/firestore'
 import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb} from './firebase'
 import {isProfileQuotaError,safeFirebaseLoginMessage,safeFirebaseProfileMessage} from './qcNativeLoginDiagnostics.mjs'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
@@ -120,11 +120,12 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
     verifiedUid='';clearCompatibilitySession();setUser(null);setReady(true);setMessage(safeFirebaseProfileMessage(error))
    }finally{if(attempt===generation)checkingUid=''}
   }
-  retryProfile.current=()=>verify(true)
+  if(!navigator.onLine&&firestoreDb)void disableNetwork(firestoreDb).catch(()=>{})
+  retryProfile.current=async()=>{if(navigator.onLine&&firestoreDb)await enableNetwork(firestoreDb).catch(()=>{});await verify(true)}
   const stop=onIdTokenChanged(auth,()=>{void verify(true)})
   const refresh=()=>{if(document.visibilityState==='visible')void verify()}
-  const reconnect=()=>{void verify(true)}
-  const disconnect=()=>{void verify(true)}
+  const reconnect=()=>{void (firestoreDb?enableNetwork(firestoreDb).catch(()=>{}):Promise.resolve()).then(()=>verify(true))}
+  const disconnect=()=>{if(firestoreDb)void disableNetwork(firestoreDb).catch(()=>{});void verify(true)}
   window.addEventListener('focus',refresh);window.addEventListener('online',reconnect);window.addEventListener('offline',disconnect)
   document.addEventListener('visibilitychange',refresh)
   // Explicit retry remains available at all times. Avoid repeated server reads
