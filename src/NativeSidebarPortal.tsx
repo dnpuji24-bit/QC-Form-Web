@@ -6,7 +6,7 @@ import {NativeOfflineContext} from './nativeOfflineRuntime'
 import {OFFLINE_PROFILE_KEY,readOfflineLease} from './qcOfflineLease.mjs'
 import {canViewAccess} from './accessControl'
 import type {User} from './types'
-import App,{type QcWorkspaceView} from './App'
+import App,{type QcWorkspaceView,type RecordPreset} from './App'
 import PlanWorkspace,{type PlanTab} from './PlanWorkspace'
 import ReportsWorkspace,{type ReportTab} from './ReportsWorkspace'
 import NativeUsersAccess from './NativeUsersAccess'
@@ -54,6 +54,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
  const [calendarJump,setCalendarJump]=useState<DailyPlanJump|null>(null)
  const [offlineAgeLabel,setOfflineAgeLabel]=useState('')
  const [offlineVerifiedTitle,setOfflineVerifiedTitle]=useState('')
+ const [qcRecordPreset,setQcRecordPreset]=useState<RecordPreset>({})
  const content=useRef<HTMLElement>(null)
  const offline=useContext(NativeOfflineContext)
 
@@ -104,12 +105,23 @@ export default function NativeSidebarPortal({user}:{user:User}){
   if(recordHistory&&id!==current){
    setHistory(prev=>[...prev.slice(-19),current])
   }
+  if(id==='qc/records')setQcRecordPreset({})
   if(id==='qc/cultivator')setCultivatorOpened(true)
   else if(id.startsWith('qc/')){setQcView(id.slice(3) as QcWorkspaceView);setQcOpened(true)}
   if(id.startsWith('plan/')&&id!=='plan/bkm'&&id!=='plan/unclear'){setPlanView(id.slice(5) as PlanTab);setPlanOpened(true)}
   if(rawId!=='calendar')setCalendarAnchor(undefined)
   if(id==='plan/daily')setCalendarJump(null)
   setSelected(id)
+  if(window.innerWidth<800)setCollapsed(true)
+ }
+
+ function openQcDrafts(){
+  if(!destinations.some(x=>x.id==='qc/records'))return
+  if(current!=='qc/records')setHistory(prev=>[...prev.slice(-19),current])
+  setQcRecordPreset({saveType:'pending'})
+  setQcView('records')
+  setQcOpened(true)
+  setSelected('qc/records')
   if(window.innerWidth<800)setCollapsed(true)
  }
 
@@ -206,8 +218,8 @@ export default function NativeSidebarPortal({user}:{user:User}){
         ...(canUsers?[{id:'users',label:'Users & Access'}]:[]),
       ]}
     ]} showPlan={canReport} showHabits={canViewAccess(user,'data_plan_summary')||canViewAccess(user,'data_plan_actual')}
-      showHold={canViewAccess(user,'qc_records')} open={navigate} openCalendar={openCalendar}/>}
-    {qcOpened&&<div hidden={!qcActive}><App user={user} requestedView={qcView} onViewChange={v=>{setQcView(v);if(qcActive&&destinations.some(d=>d.id==='qc/'+v))setSelected('qc/'+v)}}/></div>}
+      showHold={canViewAccess(user,'qc_records')} open={navigate} openCalendar={openCalendar} openQcDrafts={openQcDrafts}/>}
+    {qcOpened&&<div hidden={!qcActive}><App user={user} requestedView={qcView} externalRecordPreset={qcRecordPreset} onViewChange={v=>{setQcView(v);if(qcActive&&destinations.some(d=>d.id==='qc/'+v))setSelected('qc/'+v)}}/></div>}
     {cultivatorOpened&&canViewAccess(user,'qc_cultivator')&&<div hidden={!cultivatorActive}><Suspense fallback={<p role="status">Memuat QC Cultivator…</p>}><CultivatorForm user={user}/></Suspense></div>}
     {planOpened&&<div hidden={!planActive}><PlanWorkspace embedded requestedTab={planView} user={user} calendarJump={calendarJump} onTabChange={v=>{setPlanView(v);if(planActive&&destinations.some(d=>d.id==='plan/'+v))setSelected('plan/'+v)}}/></div>}
     {current==='plan/bkm'&&<BkmWorkspace user={user}/>}

@@ -13,6 +13,8 @@ import { loadCollectionOfflineAware } from './firestoreOfflineRead'
 import { canModifyFinalRecord } from './finalRecordGovernance'
 import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
 import PageTabs from './components/PageTabs'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_BBM_REQUEST } from './excelExchange'
 import { exportBbmExcel, exportBbmPdf } from './bbmExport'
 import {
   canManageBbmPrice,
@@ -693,7 +695,115 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
               <h3>Riwayat Permintaan &amp; Aktual BBM ({filteredRequests.length})</h3>
               <p className="muted">Rekaman final mengunci harga BBM saat finalisasi dan hanya dapat diubah oleh Owner atau peran berizin Ubah Rekaman Final.</p>
             </div>
-            <div className="row-actions">
+            <div className="row-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <ExcelExportMenu
+                schema={SCHEMA_BBM_REQUEST}
+                allRows={requests.flatMap(req => (req.items || []).map(it => ({
+                  tanggal: req.tanggal,
+                  kode_paddock: req.kode_paddock || '',
+                  lokasi_lain: req.lokasi_lain || '',
+                  pengisian_luar: Boolean(req.pengisian_luar),
+                  kode_unit: it.kode_unit,
+                  jam: it.jam,
+                  liter_diminta: it.liter_diminta,
+                  liter_aktual: it.liter_aktual,
+                  harga_saat_itu: it.harga_saat_itu > 0 ? it.harga_saat_itu : req.harga_saat_itu,
+                  biaya: calculateBbmItemCost(it, it.harga_saat_itu > 0 ? it.harga_saat_itu : req.harga_saat_itu),
+                  keterangan: it.keterangan || '',
+                  catatan: req.catatan || '',
+                })))}
+                filteredRows={filteredRequests.flatMap(req => (req.items || []).map(it => ({
+                  tanggal: req.tanggal,
+                  kode_paddock: req.kode_paddock || '',
+                  lokasi_lain: req.lokasi_lain || '',
+                  pengisian_luar: Boolean(req.pengisian_luar),
+                  kode_unit: it.kode_unit,
+                  jam: it.jam,
+                  liter_diminta: it.liter_diminta,
+                  liter_aktual: it.liter_aktual,
+                  harga_saat_itu: it.harga_saat_itu > 0 ? it.harga_saat_itu : req.harga_saat_itu,
+                  biaya: calculateBbmItemCost(it, it.harga_saat_itu > 0 ? it.harga_saat_itu : req.harga_saat_itu),
+                  keterangan: it.keterangan || '',
+                  catatan: req.catatan || '',
+                })))}
+                user={user}
+                onStatus={setMessage}
+                onImportRows={canEdit ? async (importedRows) => {
+                  const groups = new Map<string, {
+                    tanggal: string
+                    kode_paddock: string
+                    lokasi_lain: string
+                    pengisian_luar: boolean
+                    catatan: string
+                    items: BbmRequestItem[]
+                  }>()
+                  let skipped = 0
+                  for (const row of importedRows) {
+                    const tanggal = String(row.tanggal || '').trim()
+                    const kodeUnit = String(row.kode_unit || '').trim().toUpperCase()
+                    const literDiminta = Number(row.liter_diminta) || 0
+                    const literAktual = Number(row.liter_aktual) || 0
+                    const pengisianLuar = Boolean(row.pengisian_luar)
+                    const kodePaddock = pengisianLuar ? '' : String(row.kode_paddock || '').trim().toUpperCase()
+                    const lokasiLain = pengisianLuar ? String(row.lokasi_lain || '').trim() : ''
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || !kodeUnit || (!kodePaddock && !lokasiLain)) {
+                      skipped++
+                      continue
+                    }
+                    const gKey = `${tanggal}|${pengisianLuar ? '1' : '0'}|${kodePaddock}|${lokasiLain}`
+                    const group = groups.get(gKey) || {
+                      tanggal,
+                      kode_paddock: kodePaddock,
+                      lokasi_lain: lokasiLain,
+                      pengisian_luar: pengisianLuar,
+                      catatan: String(row.catatan || '').trim(),
+                      items: [],
+                    }
+                    const unitPrice = Number(row.harga_saat_itu) > 0 ? Number(row.harga_saat_itu) : activePrice
+                    const item: BbmRequestItem = {
+                      id_item: `item_${group.items.length + 1}`,
+                      kode_unit: kodeUnit,
+                      jam: String(row.jam || witNowParts().time).trim(),
+                      liter_diminta: literDiminta,
+                      liter_aktual: literAktual,
+                      harga_saat_itu: unitPrice,
+                      biaya: calculateBbmItemCost({ liter_diminta: literDiminta, liter_aktual: literAktual }, unitPrice),
+                      keterangan: String(row.keterangan || '').trim(),
+                    }
+                    group.items.push(item)
+                    groups.set(gKey, group)
+                  }
+                  let applied = 0
+                  for (const g of groups.values()) {
+                    const effectiveUnitPrice = activePrice || g.items[0]?.harga_saat_itu || 0
+                    const totals = calculateBbmTotals(g.items, effectiveUnitPrice)
+                    const docDraft: BbmRequestDoc = {
+                      id_permintaan: `bbm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                      tanggal: g.tanggal,
+                      kode_paddock: g.kode_paddock,
+                      lokasi_lain: g.lokasi_lain,
+                      pengisian_luar: g.pengisian_luar,
+                      username: user.username || user.fullName || 'petugas',
+                      ownerUid: user.firebaseUid || '',
+                      status: 'draft',
+                      harga_saat_itu: effectiveUnitPrice,
+                      total_liter_diminta: totals.totalLiterDiminta,
+                      total_liter_aktual: totals.totalLiterAktual,
+                      total_biaya: totals.totalBiaya,
+                      catatan: g.catatan || 'Diimpor dari Excel BBM',
+                      items: g.items,
+                    }
+                    await saveBbmRequest(user, docDraft, 'draft', effectiveUnitPrice)
+                    applied += g.items.length
+                  }
+                  await loadAll()
+                  return {
+                    applied,
+                    skipped,
+                    message: `Impor Permintaan BBM selesai: ${applied} baris (${groups.size} formulir draft) diterapkan${skipped ? `, ${skipped} dilewati` : ''}.`,
+                  }
+                } : undefined}
+              />
               <button
                 type="button"
                 disabled={busy || !filteredRequests.length}
