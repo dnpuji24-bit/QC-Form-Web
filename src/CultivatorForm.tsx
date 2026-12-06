@@ -3,32 +3,47 @@ import type {ChangeEvent} from 'react'
 import {AutoComplete, Input} from 'antd'
 import type {User} from './types'
 import {canEditAccess, canViewAccess} from './accessControl'
-import {loadDraft, saveDraft} from './draftStore'
+import {clearDraft, loadDraft, saveDraft} from './draftStore'
 import {loadOperationalResources, loadUnitNumbersForEquipment, mergeResourceNames} from './masterOperationalResources'
 import {
   blankCultivatorRow, checkSymbols, CULTIVATOR_INTERVAL, CULTIVATOR_TITLE, cultivatorChecks,
   newCultivatorDraft, readCultivatorPhoto,
 } from './qcCultivator'
 import type {CultivatorDraft, CultivatorMeta, CultivatorPhoto, CultivatorRow} from './qcCultivator'
+import {
+  loadCultivatorRecords,
+  saveCultivatorToFirestore,
+  softDeleteCultivatorRecord,
+  unfinalizeCultivatorRecord,
+  type CultivatorRecordDoc,
+} from './cultivatorFirestore'
+import {canModifyFinalRecord} from './finalRecordGovernance'
 import './cultivator-form.css'
 
 export default function CultivatorForm({user}: {user: User}) {
   const uid = user.firebaseUid || ''
   if (!uid || !canViewAccess(user, 'qc_cultivator')) return null
-  return <CultivatorDraftForm key={uid} draftKey={'cultivator:' + uid} editable={canEditAccess(user, 'qc_cultivator')}/>
+  return <CultivatorDraftForm key={uid} user={user} draftKey={'cultivator:' + uid} editable={canEditAccess(user, 'qc_cultivator')}/>
 }
 
-function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: boolean}) {
+function CultivatorDraftForm({user, draftKey, editable}: {user: User; draftKey: string; editable: boolean}) {
   const [draft, setDraft] = useState<CultivatorDraft | null>(null)
+  const [editingServerDoc, setEditingServerDoc] = useState<CultivatorRecordDoc | null>(null)
+  const [serverRecords, setServerRecords] = useState<CultivatorRecordDoc[]>([])
   const [message, setMessage] = useState('')
   const [photoMessage, setPhotoMessage] = useState('')
   const [addingPhotos, setAddingPhotos] = useState(false)
-  const [action, setAction] = useState<'save' | 'print' | 'excel'>()
+  const [action, setAction] = useState<'save' | 'server_draft' | 'finalize' | 'print' | 'excel'>()
   const photoInput = useRef<HTMLInputElement>(null)
   const [names, setNames] = useState({mandor: searchOptions([]), asisten: searchOptions([])})
   const [unitOptions, setUnitOptions] = useState<SearchOption[]>([])
   const [unitMasterMessage, setUnitMasterMessage] = useState('')
   const [masterUnavailable, setMasterUnavailable] = useState(false)
+
+  async function refreshServerRecords() {
+    const rows = await loadCultivatorRecords()
+    setServerRecords(rows)
+  }
 
   useEffect(() => {
     let active = true
@@ -36,6 +51,9 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
       if (!active) return
       setDraft(saved ?? newCultivatorDraft())
       setMessage(saved ? 'Draft tersimpan dibuka kembali.' : '')
+    })
+    void loadCultivatorRecords().then(rows => {
+      if (active) setServerRecords(rows)
     })
     return () => { active = false }
   }, [draftKey])
@@ -124,13 +142,38 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
   }
 
   async function run(next: NonNullable<typeof action>) {
-    if (actionDisabled || next === 'save' && !editable) return
+    if (actionDisabled || ((next === 'save' || next === 'server_draft' || next === 'finalize') && !editable)) return
     setMessage('')
     setAction(next)
     try {
       if (next === 'save') {
         await saveDraft(draftKey, report)
         setMessage('Draft tersimpan di browser ini.')
+      } else if (next === 'server_draft' || next === 'finalize') {
+        let editReason = ''
+        if (editingServerDoc && editingServerDoc.saveType === 'uploaded') {
+          if (!canModifyFinalRecord(user)) {
+            setMessage('Rekaman final terkunci bagi pembuatnya. Diperlukan izin Ubah Rekaman Final.')
+            return
+          }
+          const input = window.prompt('Alasan perubahan rekaman final QC Cultivator (wajib):', '')
+          if (!input || input.trim().length < 3) {
+            setMessage('Alasan perubahan minimal 3 karakter wajib diisi.')
+            return
+          }
+          editReason = input.trim()
+        }
+        const mode = next === 'finalize' ? 'uploaded' : 'draft'
+        await saveCultivatorToFirestore(user, report, mode, editReason, editingServerDoc)
+        if (mode === 'uploaded') {
+          await clearDraft(draftKey).catch(() => {})
+          setDraft(newCultivatorDraft())
+          setEditingServerDoc(null)
+          setMessage('QC Cultivator berhasil difinalisasi ke server Firestore dan terkunci bagi pembuatnya.')
+        } else {
+          setMessage('Draft QC Cultivator tersimpan ke server Firestore.')
+        }
+        await refreshServerRecords()
       } else if (next === 'print') {
         const {printCultivator} = await import('./qcCultivatorPrint')
         await printCultivator(report)
@@ -139,10 +182,12 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
         await exportCultivator(report)
         setMessage('File Excel selesai dibuat.')
       }
-    } catch {
-      setMessage(next === 'save' ? 'Draft gagal disimpan. Isian masih terbuka.'
+    } catch (cause) {
+      setMessage(cause instanceof Error && cause.message
+        ? cause.message
+        : next === 'save' ? 'Draft gagal disimpan. Isian masih terbuka.'
         : next === 'print' ? 'Pratinjau cetak belum bisa disiapkan. Periksa foto dan coba lagi.'
-        : 'File Excel gagal dibuat. Coba ulangi.')
+        : 'Aksi belum berhasil. Coba ulangi.')
     } finally {
       setAction(undefined)
     }
@@ -150,7 +195,7 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
 
   return <section className="cultivator-form" aria-labelledby="cultivator-title">
     <div className="cultivator-heading">
-      <div><h2 id="cultivator-title">{CULTIVATOR_TITLE}</h2><p>ID input {report.id}</p></div>
+      <div><h2 id="cultivator-title">{CULTIVATOR_TITLE}</h2><p>ID input {report.id}{editingServerDoc ? ` · Mengedit (${editingServerDoc.saveType === 'uploaded' ? 'FINAL' : 'DRAFT'})` : ''}</p></div>
       <div className="cultivator-actions">
         <button type="button" disabled={actionDisabled} onClick={() => void run('print')}>Cetak A4</button>
         <button type="button" disabled={actionDisabled} onClick={() => void run('excel')}>Ekspor Excel</button>
@@ -241,9 +286,48 @@ function CultivatorDraftForm({draftKey, editable}: {draftKey: string; editable: 
         </figure>)}
       </div>}
     </fieldset>
-    <div className="cultivator-actions">
+    <div className="cultivator-actions" style={{flexWrap:'wrap',gap:8}}>
       {editable && <button className="cultivator-save" type="button" disabled={actionDisabled} onClick={() => void run('save')}>Simpan draft lokal</button>}
+      {editable && <button type="button" disabled={actionDisabled} onClick={() => void run('server_draft')}>Simpan draft server</button>}
+      {editable && <button className="primary" type="button" disabled={actionDisabled} onClick={() => void run('finalize')}>Finalisasi ke Server</button>}
+      {editingServerDoc && <button type="button" disabled={actionDisabled} onClick={() => { setEditingServerDoc(null); setDraft(newCultivatorDraft()) }}>Buat Form Baru</button>}
       {message && <p role="status">{message}</p>}
+    </div>
+    <div className="panel" style={{marginTop:16}}>
+      <div className="section-head">
+        <div><h3>Rekaman QC Cultivator Tersimpan ({serverRecords.length})</h3><p className="muted">Rekaman final terkunci bagi pembuatnya; hanya Owner atau peran berizin Ubah Rekaman Final yang dapat menyunting atau membatalkan finalisasi.</p></div>
+        <button type="button" onClick={() => void refreshServerRecords()}>↻ Refresh</button>
+      </div>
+      {!serverRecords.length ? <p className="muted">Belum ada rekaman QC Cultivator di server Firestore.</p> :
+        <div className="table-wrap"><table><thead><tr><th>Tanggal</th><th>Paddock</th><th>Unit</th><th>Pemeriksaan</th><th>Pelaku</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+          {serverRecords.map(rec => {
+            const isFinal = rec.saveType === 'uploaded'
+            const canEditThis = editable && (!isFinal || canModifyFinalRecord(user))
+            return <tr key={rec.id}>
+              <td>{rec.date || '—'}</td>
+              <td><strong>{rec.paddock || '—'}</strong></td>
+              <td>{rec.noUnit || '—'}</td>
+              <td>{rec.rowsCount} titik</td>
+              <td>{rec.inputtedBy || '—'}</td>
+              <td><span className={'status-pill ' + (isFinal ? 'success' : 'warning')}>{isFinal ? 'Final (Terkunci)' : 'Draft'}</span></td>
+              <td><div className="row-actions" style={{display:'flex',flexWrap:'wrap',gap:6}}>
+                {canEditThis && <button type="button" onClick={() => { setEditingServerDoc(rec); setDraft(rec.draftSnapshot); setMessage('Rekaman dimuat ke form.') }}>{isFinal ? 'Ubah Final' : 'Sunting'}</button>}
+                {isFinal && canModifyFinalRecord(user) && <button type="button" onClick={async () => {
+                  const reason = window.prompt('Alasan membatalkan finalisasi (kembali ke draft):', '')
+                  if (!reason || reason.trim().length < 3) return
+                  try { await unfinalizeCultivatorRecord(user, rec, reason); setMessage('Rekaman dikembalikan ke draft.'); await refreshServerRecords() }
+                  catch (e) { setMessage(e instanceof Error ? e.message : 'Gagal membatalkan finalisasi.') }
+                }}>Batal Final</button>}
+                {canEditThis && <button type="button" onClick={async () => {
+                  const reason = window.prompt('Alasan hapus (soft delete, dapat dipulihkan):', '')
+                  if (!reason || reason.trim().length < 3) return
+                  try { await softDeleteCultivatorRecord(user, rec, reason); setMessage('Rekaman ditandai terhapus (soft delete).'); await refreshServerRecords() }
+                  catch (e) { setMessage(e instanceof Error ? e.message : 'Gagal menghapus.') }
+                }}>Hapus</button>}
+              </div></td>
+            </tr>
+          })}
+        </tbody></table></div>}
     </div>
   </section>
 }

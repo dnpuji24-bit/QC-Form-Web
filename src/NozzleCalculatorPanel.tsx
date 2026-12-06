@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   calculationsForNozzle,DROPLET_LABELS,manualPressureCalculation,findNozzleSpec,
   type NozzleSpec,type DropletClass,
@@ -7,6 +7,7 @@ import {
   deleteNozzleHistoryEntry,
   loadNozzleHistory,
   saveNozzleHistoryEntry,
+  syncNozzleHistoryFromFirestore,
   type NozzleCalcHistoryEntry,
 } from './nozzleHistory'
 
@@ -31,6 +32,11 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
   const[historyLabel,setHistoryLabel]=useState('')
   const[history,setHistory]=useState<NozzleCalcHistoryEntry[]>(()=>loadNozzleHistory())
   const[historyNote,setHistoryNote]=useState('')
+  useEffect(()=>{
+    let active=true
+    void syncNozzleHistoryFromFirestore().then(merged=>{if(active)setHistory(merged)})
+    return()=>{active=false}
+  },[])
 
   const activeResources=useMemo(()=>resources.filter(row=>row.active&&row.name.trim().toLowerCase()!=='none'),[resources])
   const availableMaster=activeResources.filter(row=>Boolean(findNozzleSpec(row.name,specs)))

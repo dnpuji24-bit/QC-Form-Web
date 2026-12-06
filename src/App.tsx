@@ -19,6 +19,7 @@ import SprayForm from './SprayForm'
 import FertilizerForm from './FertilizerForm'
 import { ActivityLogs } from './AdminPages'
 import { canActOnQcReport, canEditAccess, canViewAccess } from './accessControl'
+import { canModifyFinalRecord } from './finalRecordGovernance'
 import { UploadStatusPill, uploadStatusInfo } from './UploadStatus'
 import type { MasterData, QcRecord, User } from './types'
 import YinYangRefreshButton from './YinYangRefreshButton'
@@ -35,6 +36,8 @@ function networkFailure(error:unknown){return !navigator.onLine||/failed to fetc
 function canSpray(user:User){return canViewAccess(user,'qc_spraying')}function canFertilizer(user:User){return canViewAccess(user,'qc_fertilizer')}function canLogs(user:User){return canViewAccess(user,'qc_logs')}
 function canEditOwnQcForm(user:User,record:QcRecord,formType:QcRecord['formType']){
   if(record.formType!==formType||record.saveType==='upload_queued')return false
+  // PRD: Finalized records are locked for their creator unless Owner or explicitly granted `ubah_rekaman_final`.
+  if(record.saveType==='uploaded'&&!canModifyFinalRecord(user))return false
   if(!canEditAccess(user,formType==='spray'?'qc_spraying':'qc_fertilizer'))return false
   if(!isOperationalQcId(record.id))return false
   return operationalSaveEnabled&&Boolean(firebaseAuth?.currentUser)

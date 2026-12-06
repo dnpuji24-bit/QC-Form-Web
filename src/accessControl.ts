@@ -29,6 +29,7 @@ export type PermissionKey=
   |'data_company'
   |'data_unit_dispatch'
   |'data_master_employees'
+  |'ubah_rekaman_final'
 
 export type UserPermissions=Partial<Record<PermissionKey,AccessMode>>
 
@@ -40,6 +41,7 @@ export const PERMISSION_CATALOG:PermissionItem[]=[
   {key:'qc_fertilizer',group:'Form QC',menu:'Input Fertilizer',subMenu:'Input Fertilizer',editable:true},
   {key:'qc_cultivator',group:'Form QC',menu:'QC Cultivator',subMenu:'Input Cultivator',editable:true},
   {key:'qc_records',group:'Form QC',menu:'Data QC',subMenu:'Data QC / laporan',editable:true},
+  {key:'ubah_rekaman_final',group:'Form QC',menu:'Data QC',subMenu:'Ubah / batalkan final rekaman final (khusus izin Owner)',editable:true},
   {key:'qc_spray_report_edit',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Edit laporan',editable:true,reportAction:'edit'},
   {key:'qc_spray_report_delete',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Hapus laporan',editable:true,reportAction:'delete'},
   {key:'qc_fertilizer_report_edit',group:'Form QC',menu:'Data QC',subMenu:'Fertilizer · Edit laporan',editable:true,reportAction:'edit'},
@@ -103,6 +105,7 @@ export function accessMode(user:Pick<User,'role'|'permissions'>,key:PermissionKe
 }
 export function canViewAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)!=='none'}
 export function canEditAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)==='edit'}
+export function canEditFinalRecord(user:Pick<User,'role'|'permissions'>){return user.role==='owner'||accessMode(user,'ubah_rekaman_final')==='edit'}
 export function isQcMandor(role:Role){return role==='mandor_spraying'||role==='mandor_fertilizer'}
 export function qcReportPermissionMode(user:Pick<User,'role'|'permissions'>,key:QcReportPermission):AccessMode{
   if(user.role==='owner')return 'edit'

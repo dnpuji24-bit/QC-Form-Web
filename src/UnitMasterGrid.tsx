@@ -4,6 +4,8 @@ import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb} from './firebase'
 import {canEditAccess} from './accessControl'
 import type {User} from './types'
 import {conditionAt,dateMinute,key,normalizeEvent,type UnitCondition,type UnitEvent,type UnitNumber} from './unitDispatchModel'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import {SCHEMA_MASTER_UNIT} from './excelExchange'
 
 type Kind={id:string;name:string}
 type Status='READY'|'BREAKDOWN'|'MAINTENANCE'|'OUT_OF_SERVICE'
@@ -130,10 +132,19 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
       <div><h3>Master Unit — Tabel Edit Cepat</h3>
       <p className="muted">Semua unit dapat dipakai di Shift 1 maupun Shift 2. Klik sel untuk mengedit. Status langsung berlaku tanpa approval; penugasan tetap mencegah jam bertabrakan.</p></div>
-      {editor&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-        <button type="button" onClick={()=>setNewOpen(v=>!v)} disabled={busy}>＋ Tambah Unit</button>
-        <button type="button" className="primary" disabled={busy||!changed.length} onClick={()=>void saveRows(changed)}>Simpan Semua Perubahan ({changed.length})</button>
-      </div>}
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+        <ExcelExportMenu
+          schema={SCHEMA_MASTER_UNIT}
+          allRows={units.map(u=>{const r=draftsFor(u);return{code:u.code,kind:u.kind,implement:r.implement,brand:r.brand,model:r.model,year:r.year,serialNo:r.serialNo,status:r.status,notes:r.notes}})}
+          filteredRows={filtered.map(u=>{const r=draftsFor(u);return{code:u.code,kind:u.kind,implement:r.implement,brand:r.brand,model:r.model,year:r.year,serialNo:r.serialNo,status:r.status,notes:r.notes}})}
+          user={user}
+          onStatus={setMessage}
+        />
+        {editor&&<>
+          <button type="button" onClick={()=>setNewOpen(v=>!v)} disabled={busy}>＋ Tambah Unit</button>
+          <button type="button" className="primary" disabled={busy||!changed.length} onClick={()=>void saveRows(changed)}>Simpan Semua Perubahan ({changed.length})</button>
+        </>}
+      </div>
     </div>
     {message&&<p role="status" className="alert">{message}</p>}
     <div style={{display:'flex',gap:10,flexWrap:'wrap',margin:'12px 0'}}>

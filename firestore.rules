@@ -223,13 +223,17 @@ service cloud.firestore {
         && request.resource.data.source == 'firebase_native';
       allow update: if nativeRegistrationOwner() && request.auth.uid != uid
         && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedRole','reviewedBy','reviewedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedRole','rejectionReason','reviewedBy','reviewedAt'])
         && request.resource.data.keys().hasAll(['status','approvedRole','reviewedBy','reviewedAt'])
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt == request.time
         && ((request.resource.data.status == 'approved_for_provisioning'
           && request.resource.data.approvedRole in ['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung'])
-          || (request.resource.data.status == 'rejected' && request.resource.data.approvedRole == ''));
+          || (request.resource.data.status == 'rejected'
+            && request.resource.data.approvedRole == ''
+            && request.resource.data.get('rejectionReason','') is string
+            && request.resource.data.get('rejectionReason','').size() >= 3
+            && request.resource.data.get('rejectionReason','').size() <= 500));
       allow delete: if false;
     }
 
@@ -1071,6 +1075,70 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.revision == resource.data.revision + 1;
       allow delete: if false;
+    }
+
+    // QC Cultivator records (RECORD_CULTIVATOR): finalized records locked for creator
+    // unless Owner or role explicitly granted `ubah_rekaman_final`.
+    match /record_cultivator/{recordId} {
+      allow read: if activeUser() && (canSeeAll() || resource.data.ownerUid == request.auth.uid);
+      allow create: if activeUser() && canEditKey('qc_cultivator',['owner','asisten','mandor_spraying','mandor_fertilizer'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.formType == 'cultivator';
+      allow update: if activeUser()
+        && canEditKey('qc_cultivator',['owner','asisten','mandor_spraying','mandor_fertilizer'])
+        && (resource.data.saveType != 'uploaded'
+          || role() == 'owner'
+          || permission('ubah_rekaman_final') == 'edit');
+      allow delete: if false;
+    }
+
+    // Immutable audit trail for final-record changes (REKAMAN_UBAH): append-only, nobody can edit or delete.
+    match /rekaman_ubah/{auditId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
+        && request.resource.data.diubah_oleh_uid == request.auth.uid
+        && request.resource.data.alasan is string
+        && request.resource.data.alasan.size() >= 3
+        && request.resource.data.waktu == request.time;
+      allow update, delete: if false;
+    }
+
+    // Soft-delete ledger (REKAMAN_HAPUS): append + authorized restore only, never hard-deleted.
+    match /rekaman_hapus/{hapusId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && request.resource.data.dihapus_oleh_uid == request.auth.uid
+        && request.resource.data.alasan is string
+        && request.resource.data.alasan.size() >= 3
+        && request.resource.data.waktu == request.time;
+      allow update: if activeUser()
+        && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dipulihkan_oleh','waktu_pulih','waktu_pulih_wit']);
+      allow delete: if false;
+    }
+
+    // Per-user display & accessibility preferences (USER_PREFERENCES).
+    match /user_preferences/{uid} {
+      allow read, write: if activeUser() && request.auth.uid == uid;
+    }
+
+    // Saved Nozzle Calculator history (NOZZLE_CALC).
+    match /nozzle_calc/{calcId} {
+      allow read: if activeUser() && (role() == 'owner' || resource.data.uid == request.auth.uid);
+      allow create: if activeUser() && request.resource.data.uid == request.auth.uid;
+      allow delete: if activeUser() && (role() == 'owner' || resource.data.uid == request.auth.uid);
+      allow update: if false;
+    }
+
+    // Two-way Excel import/export audit log (IMPORT_BATCH): append-only.
+    match /import_batch/{batchId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.jenis in ['impor','ekspor']
+        && request.resource.data.waktu == request.time;
+      allow update, delete: if false;
     }
 
     match /{document=**} {

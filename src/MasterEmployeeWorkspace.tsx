@@ -5,6 +5,8 @@ import {canEditAccess,canViewAccess} from './accessControl'
 import type {User} from './types'
 import MasterResourceImportPanel from './MasterResourceImportPanel'
 import PageTabs from './components/PageTabs'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { SCHEMA_MASTER_KARYAWAN } from './excelExchange'
 import {buildOrgChartTree,validateSupervisorAssignment,type OrgTreeNode} from './orgChart'
 
 type Employee={
@@ -122,6 +124,13 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
       <div><div className="eyebrow">DATA UnM / MASTER KARYAWAN</div><h2>Master Karyawan &amp; Struktur Organisasi</h2>
         <p className="muted">Identitas, jabatan, atasan langsung, Front, Shift, dan bagan organisasi pelaporan.</p></div>
       <div className="row-actions">
+        <ExcelExportMenu
+          schema={SCHEMA_MASTER_KARYAWAN}
+          allRows={rows as unknown as Array<Record<string,unknown>>}
+          filteredRows={filtered as unknown as Array<Record<string,unknown>>}
+          user={user}
+          onStatus={setMessage}
+        />
         <button type="button" disabled={busy} onClick={()=>void load()}>↻ Refresh</button>
         <button type="button" onClick={()=>setShowImport(v=>!v)}>{showImport?'Tutup Import':'Import Karyawan'}</button>
       </div>

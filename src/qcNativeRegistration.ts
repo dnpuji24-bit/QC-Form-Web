@@ -6,7 +6,7 @@ import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {qcLocalUat} from './qcLocalUat'
 export const nativeRegistrationRoles=['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung'] as const
 export type NativeRegistrationRole=typeof nativeRegistrationRoles[number]
-export type NativeRegistrationRequest={uid:string;username:string;fullName:string;email:string;requestedRole:NativeRegistrationRole;status:string}
+export type NativeRegistrationRequest={uid:string;username:string;fullName:string;email:string;requestedRole:NativeRegistrationRole;status:string;rejectionReason?:string}
 function enabled(){if(import.meta.env.VITE_QC_NATIVE_REGISTRATION!=='true')throw Error('Registrasi baru belum diaktifkan.')}
 export async function submitNativeRegistration(input:{username:string;fullName:string;email:string;password:string;requestedRole:NativeRegistrationRole},resume=false){
   enabled()
@@ -44,12 +44,20 @@ export async function listNativeRegistrations():Promise<NativeRegistrationReques
   if(firebaseAuth?.currentUser?.uid!==uid)throw Error('Sesi berubah.')
   return result.docs.map(d=>({...d.data(),uid:d.id} as NativeRegistrationRequest))
 }
-export async function reviewNativeRegistration(targetUid:string,decision:'approve'|'reject',role:NativeRegistrationRole){
+export async function reviewNativeRegistration(targetUid:string,decision:'approve'|'reject',role:NativeRegistrationRole,rejectionReason=''){
   const {db,uid}=await ownerSession()
   if(targetUid===uid||!nativeRegistrationRoles.includes(role))throw Error('Keputusan tidak valid.')
+  const reason=rejectionReason.trim()
+  if(decision==='reject'&&(reason.length<3||reason.length>500))throw Error('Alasan penolakan registrasi wajib diisi (3–500 karakter).')
   await runTransaction(db,async tx=>{
     const ref=doc(db,'firebase_registration_requests',targetUid),snap=await tx.get(ref)
     if(firebaseAuth?.currentUser?.uid!==uid||!snap.exists()||snap.data().status!=='pending')throw Error('Permintaan tidak lagi pending.')
-    tx.update(ref,{status:decision==='approve'?'approved_for_provisioning':'rejected',approvedRole:decision==='approve'?role:'',reviewedBy:uid,reviewedAt:serverTimestamp()})
+    tx.update(ref,{
+      status:decision==='approve'?'approved_for_provisioning':'rejected',
+      approvedRole:decision==='approve'?role:'',
+      ...(decision==='reject'?{rejectionReason:reason}:{}),
+      reviewedBy:uid,
+      reviewedAt:serverTimestamp(),
+    })
   })
 }

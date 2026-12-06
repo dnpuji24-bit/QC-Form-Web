@@ -30,7 +30,7 @@ import {
   getBreadcrumb,
   type NavDestination,
 } from './navigationMap'
-import { applyUserPreferences, loadUserPreferences, subscribeUserPreferences } from './userPreferences'
+import { applyUserPreferences, hydrateUserPreferencesFromFirestore, loadUserPreferences, subscribeUserPreferences } from './userPreferences'
 import { formatOfflineLeaseRemaining } from './witTime'
 import './native-sidebar.css'
 
@@ -58,8 +58,9 @@ export default function NativeSidebarPortal({user}:{user:User}){
  const prefKey=user.firebaseUid||user.username
  useEffect(()=>{
   applyUserPreferences(loadUserPreferences(prefKey))
+  if(user.firebaseUid&&navigator.onLine)void hydrateUserPreferencesFromFirestore(user.firebaseUid)
   return subscribeUserPreferences(prefKey,applyUserPreferences)
- },[prefKey])
+ },[prefKey,user.firebaseUid])
 
  useEffect(()=>{
   const updateRemaining=()=>{
@@ -134,7 +135,17 @@ export default function NativeSidebarPortal({user}:{user:User}){
  async function logout(){
   if(logoutBusy||!firebaseAuth||!window.confirm('Keluar? Antrean lokal yang sudah tersimpan tetap dipertahankan.'))return
   setLogoutBusy(true);setError('')
-  try{await signOut(firebaseAuth);try{localStorage.removeItem(OFFLINE_PROFILE_KEY)}catch{}}
+  try{
+   // Best-effort server-side session revocation when admin endpoint is configured & online.
+   const revokeEndpoint=String(import.meta.env.VITE_QC_NATIVE_ADMIN_URL||'').trim()
+   if(revokeEndpoint&&navigator.onLine&&firebaseAuth.currentUser){
+    try{
+     const token=await firebaseAuth.currentUser.getIdToken()
+     await fetch(revokeEndpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({action:'revokeSession'})})
+    }catch{ /* Continue local signOut even if server revocation endpoint is unavailable. */ }
+   }
+   await signOut(firebaseAuth);try{localStorage.removeItem(OFFLINE_PROFILE_KEY)}catch{}
+  }
   catch{setError('Keluar belum berhasil. Coba kembali.')}
   finally{setLogoutBusy(false)}
  }

@@ -1,9 +1,11 @@
 /**
  * Persistent calculation history for Kalkulator Nozzle (PRD Fase 3: NOZZLE_CALC).
- * Allows saving nozzle calculation inputs & outputs with WIT timestamps and reusing them.
+ * Instant localStorage cache + best-effort Firestore sync (`nozzle_calc`).
  */
+import { collection, deleteDoc, doc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { firebaseAuth, firestoreDb } from './firebase'
 import type { DropletClass } from './nozzlePerformance'
-import { formatWitTimestamp } from './witTime'
+import { formatWitTimestamp } from './witTime.mjs'
 
 export type NozzleCalcHistoryEntry = {
   id: string
@@ -32,6 +34,15 @@ export type NozzleCalcHistoryEntry = {
 
 const STORAGE_KEY = 'qc_nozzle_calc_history_v1'
 const MAX_ENTRIES = 30
+const COLLECTION = 'nozzle_calc'
+
+function persistLocal(entries: NozzleCalcHistoryEntry[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_ENTRIES)))
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 export function loadNozzleHistory(): NozzleCalcHistoryEntry[] {
   try {
@@ -48,6 +59,29 @@ export function loadNozzleHistory(): NozzleCalcHistoryEntry[] {
   }
 }
 
+export async function syncNozzleHistoryFromFirestore(): Promise<NozzleCalcHistoryEntry[]> {
+  const local = loadNozzleHistory()
+  const db = firestoreDb
+  const uid = firebaseAuth?.currentUser?.uid
+  if (!db || !uid) return local
+  try {
+    const snap = await getDocs(query(collection(db, COLLECTION), where('uid', '==', uid)))
+    const map = new Map<string, NozzleCalcHistoryEntry>()
+    for (const item of local) map.set(item.id, item)
+    for (const d of snap.docs) {
+      const raw = d.data() as { entry?: NozzleCalcHistoryEntry }
+      if (raw?.entry && typeof raw.entry.id === 'string') {
+        map.set(raw.entry.id, raw.entry)
+      }
+    }
+    const merged = [...map.values()].sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, MAX_ENTRIES)
+    persistLocal(merged)
+    return merged
+  } catch {
+    return local
+  }
+}
+
 export function saveNozzleHistoryEntry(
   input: Omit<NozzleCalcHistoryEntry, 'id' | 'createdAtMs' | 'createdAtWit'>,
 ): NozzleCalcHistoryEntry[] {
@@ -59,20 +93,39 @@ export function saveNozzleHistoryEntry(
     createdAtWit: formatWitTimestamp(now),
   }
   const next = [entry, ...loadNozzleHistory()].slice(0, MAX_ENTRIES)
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // Ignore storage quota errors.
+  persistLocal(next)
+
+  const db = firestoreDb
+  const uid = firebaseAuth?.currentUser?.uid
+  if (db && uid) {
+    void setDoc(doc(db, COLLECTION, entry.id), {
+      id_hitung: entry.id,
+      uid,
+      username: firebaseAuth?.currentUser?.email || uid,
+      parameter: {
+        nozzle: entry.nozzle,
+        waterRate: entry.waterRate,
+        spacingCm: entry.spacingCm,
+        nozzleCount: entry.nozzleCount,
+        pressureMode: entry.pressureMode,
+        manualBar: entry.manualBar,
+        targetDrop: entry.targetDrop,
+      },
+      hasil: entry.summary,
+      dibuat_pada_wit: entry.createdAtWit,
+      dibuat_pada: serverTimestamp(),
+      entry,
+    }).catch(() => {})
   }
   return next
 }
 
 export function deleteNozzleHistoryEntry(id: string): NozzleCalcHistoryEntry[] {
   const next = loadNozzleHistory().filter(item => item.id !== id)
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // Ignore storage quota errors.
+  persistLocal(next)
+  const db = firestoreDb
+  if (db && firebaseAuth?.currentUser?.uid) {
+    void deleteDoc(doc(db, COLLECTION, id)).catch(() => {})
   }
   return next
 }
