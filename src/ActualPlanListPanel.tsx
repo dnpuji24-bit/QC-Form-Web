@@ -185,10 +185,42 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
     notes:r.notes,
   })
   const canUnfinalize=canModifyFinalRecord(user)
+  const canImportActual=!readOnly&&canEditAccess(user,'data_plan_actual_import')
+
+  async function importActualFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!canImportActual)throw new Error('Hak akses Impor Actual Plan belum diberikan.')
+    const{db,username}=await writerContext(user)
+    let applied=0,skipped=0
+    for(let i=0;i<importedRows.length;i+=400){
+      const batch=writeBatch(db)
+      let ops=0
+      for(const item of importedRows.slice(i,i+400)){
+        const rowDate=text(item.date),pid=text(item.pid).toUpperCase(),activity=text(item.activity)
+        if(!rowDate||!pid||!activity){skipped++;continue}
+        const actualReportId=text(item.actualReportId)||`AR-${rowDate.replaceAll('-','')}-RT-${Date.now().toString(36)}-${applied+1}`
+        const planned=num(item.plannedDailyAreaHa),actualArea=num(item.actualAreaHa)
+        const dailyPlanId=text(item.dailyPlanId)
+        batch.set(doc(db,'daily_reports',actualReportId),{
+          actualReportId,dailyPlanId,dailyLinkStatus:dailyPlanId?'LINKED':'NOT_FOUND',
+          date:rowDate,monthKey:rowDate.slice(0,7),year:Number(rowDate.slice(0,4))||0,
+          shift:text(item.shift)||'1',companyCode:text(item.companyCode).toUpperCase(),farm:text(item.farm),
+          pid,paddockRaw:pid,woNumber:text(item.woNumber),activity,
+          actualAreaHa:actualArea,areaUnit:'Ha',plannedDailyAreaHa:planned,dailyVarianceHa:planned-actualArea,
+          manpower:num(item.manpower),unitName:text(item.unitName),foreman:text(item.foreman),notes:text(item.notes),
+          deleted:false,sourceOrigin:'EXCEL_ROUNDTRIP',lastModifiedSource:'EXCEL_ROUNDTRIP',
+          updatedAt:serverTimestamp(),updatedBy:username,
+        },{merge:true})
+        ops++;applied++
+      }
+      if(ops)await batch.commit()
+    }
+    await load();onChanged?.()
+    return {applied,skipped,message:`Impor Actual Plan selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
+  }
 
   if(compact)return <section className="actual-period-saved">
     {jumpRequest&&<div className="actual-jump-banner"><span>Sumber Actual</span><strong>{jumpRequest.label}</strong><small>{jumpRequest.monthlyPlanLineId} · {rows.length} record ditampilkan</small></div>}
-    <div className="section-head compact-saved-head"><div><h3>{jumpRequest?'Actual Sumber · '+jumpRequest.label:'Hasil pekerjaan'}</h3><p className="muted">{filtered.length} record</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_ACTUAL_PLAN} allRows={rows.map(mapActualExport)} filteredRows={filtered.map(mapActualExport)} user={user} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>{void load();setCancellationRefresh(value=>value+1)}}/></div></div>
+    <div className="section-head compact-saved-head"><div><h3>{jumpRequest?'Actual Sumber · '+jumpRequest.label:'Hasil pekerjaan'}</h3><p className="muted">{filtered.length} record</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_ACTUAL_PLAN} allRows={rows.map(mapActualExport)} filteredRows={filtered.map(mapActualExport)} user={user} onStatus={setMessage} onImportRows={canImportActual?importActualFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>{void load();setCancellationRefresh(value=>value+1)}}/></div></div>
     {message&&<div className="alert">{message}</div>}
     <div className="plan-summary-grid daily-draft-summary"><div><span>Luas aktual</span><strong>{ha(totals.area)}</strong></div><div><span>Tercatat</span><strong>{filtered.length}</strong></div><div><span>Total HK</span><strong>{totals.man}</strong></div></div>
     <details className="plan-scene-extra"><summary>Aksi beberapa hasil</summary>
@@ -225,7 +257,7 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
     </section>}
   </section>
 
-  return <section><div className="section-head"><div><div className="eyebrow">ACTUAL PLAN</div><h2>Daftar Actual / Daily Report</h2><p className="muted">Edit memakai form utama Actual agar perubahan Daily/PID mengganti record yang sama dan Actual ID tetap.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_ACTUAL_PLAN} allRows={rows.map(mapActualExport)} filteredRows={filtered.map(mapActualExport)} user={user} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>{message&&<div className="alert">{message}</div>}
+  return <section><div className="section-head"><div><div className="eyebrow">ACTUAL PLAN</div><h2>Daftar Actual / Daily Report</h2><p className="muted">Edit memakai form utama Actual agar perubahan Daily/PID mengganti record yang sama dan Actual ID tetap.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_ACTUAL_PLAN} allRows={rows.map(mapActualExport)} filteredRows={filtered.map(mapActualExport)} user={user} onStatus={setMessage} onImportRows={canImportActual?importActualFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>{message&&<div className="alert">{message}</div>}
     <div className="panel premium-filter-panel compact-filter-panel" style={{marginTop:18}}><div className="premium-filter-grid filter-grid-auto"><label className="premium-filter-field"><span>Bulan</span><select value={month} onChange={e=>setMonth(e.target.value)}><option value="ALL">Semua Bulan</option>{months.map(x=><option key={x}>{x}</option>)}</select></label><label className="premium-filter-field"><span>Sumber</span><select value={source} onChange={e=>setSource(e.target.value)}><option value="ALL">Semua Sumber</option><option value="MONTHLY">MONTHLY</option><option value="ADHOC">ADHOC</option><option value="SUPPORT">SUPPORT</option><option value="HISTORICAL">HISTORICAL</option></select></label><label className="premium-filter-field"><span>Daily Link</span><select value={link} onChange={e=>setLink(e.target.value)}><option value="ALL">Semua Status</option><option value="LINKED">LINKED</option><option value="NOT_FOUND">PENDING</option><option value="AMBIGUOUS">AMBIGUOUS</option></select></label><label className="premium-filter-field"><span>Company</span><select value={company} onChange={e=>{setCompany(e.target.value);setFarm('ALL')}}><option value="ALL">Semua Company</option>{companies.map(x=><option key={x}>{x}</option>)}</select></label><label className="premium-filter-field"><span>Farm</span><select value={farm} onChange={e=>setFarm(e.target.value)}><option value="ALL">Semua Farm</option>{farms.map(x=><option key={x}>{x}</option>)}</select></label><label className="premium-filter-field"><span>Kegiatan</span><select value={activity} onChange={e=>setActivity(e.target.value)}><option value="ALL">Semua Kegiatan</option>{activities.map(x=><option key={x}>{x}</option>)}</select></label><label className="premium-filter-field"><span>Cari</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Actual ID / Daily ID / Monthly ID / PID / mandor"/></label></div></div>
     <div className="cards" style={{marginTop:18}}><div className="card"><span>ACTUAL</span><strong>{filtered.length}</strong></div><div className="card"><span>LUAS ACTUAL</span><strong>{ha(totals.area)}</strong></div><div className="card"><span>TENAGA</span><strong>{totals.man}</strong></div><div className="card"><span>DAILY LINKED</span><strong>{totals.linked}</strong></div><div className="card"><span>DAILY PENDING</span><strong>{totals.pending}</strong></div></div>
     <div className="panel" style={{marginTop:18}}><div className="table-wrap"><table><thead><tr><th>Actual ID</th><th>Tanggal</th><th>Sumber</th><th>Daily</th><th>Monthly</th><th>Company / Farm</th><th>PID</th><th>Kegiatan</th><th>Actual</th><th>Plan Harian</th><th>Selisih</th><th>Mandor</th><th>Aksi</th></tr></thead><tbody>{filtered.map(r=><tr key={r.id}><td><strong>{r.actualReportId}</strong></td><td>{date(r.date)}</td><td>{r.sourceType}</td><td>{r.dailyPlanId||'-'}</td><td>{r.monthlyPlanLineId||'-'}</td><td>{r.companyCode||'-'}<br/><span className="muted">{r.farm||'-'}</span></td><td>{r.pid}</td><td>{r.activity}</td><td>{ha(r.actualAreaHa)}</td><td>{r.plannedDailyAreaHa?ha(r.plannedDailyAreaHa):'-'}</td><td>{r.plannedDailyAreaHa?ha(r.dailyVarianceHa):'-'}</td><td>{r.foreman||'-'}</td><td>{!readOnly&&<div className="row-actions"><button type="button" onClick={()=>onEditActual?.(r)}>Edit</button>{canUnfinalize&&!r.fromQc&&<button type="button" onClick={()=>void unfinalizeActual(r)}>Batal Final</button>}</div>}</td></tr>)}</tbody></table></div></div>

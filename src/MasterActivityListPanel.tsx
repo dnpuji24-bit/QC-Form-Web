@@ -133,8 +133,33 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
     active:row.active,
   })
 
+  const canImportActivity=!readOnly&&canEditAccess(user,'data_master_activity_import')
+  async function importActivitiesFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!canImportActivity)throw new Error('Hak akses Impor Master Activity belum diberikan.')
+    const context=await writerContext(user)
+    let applied=0,skipped=0
+    for(const item of importedRows){
+      const description=text(item.description),activity=text(item.activity)||description
+      if(!description){skipped++;continue}
+      const code=text(item.activityCode)
+      const docId=(code||description).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,90)
+      if(!docId){skipped++;continue}
+      await setDoc(doc(context.db,'master_activities',docId),{
+        activityCode:code,description,activity,
+        type:text(item.type).toUpperCase()||'OTHERS',
+        activityCategory:text(item.activityCategory).toUpperCase()||'OTHER',
+        companyScope:text(item.companyScope).toUpperCase()||'GLOBAL',
+        active:item.active!==false,
+        source:'EXCEL_ROUNDTRIP',updatedAt:serverTimestamp(),updatedBy:context.username,
+      },{merge:true})
+      applied++
+    }
+    await load(`Impor Master Activity selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`)
+    return {applied,skipped}
+  }
+
   return <section className="master-activity-list">
-    <div className="section-head master-activity-titlebar"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Master Activity</h2></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_ACTIVITY} allRows={activities.map(mapActivityExport)} filteredRows={filtered.map(mapActivityExport)} user={user} onStatus={setMessage}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
+    <div className="section-head master-activity-titlebar"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Master Activity</h2></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_ACTIVITY} allRows={activities.map(mapActivityExport)} filteredRows={filtered.map(mapActivityExport)} user={user} onStatus={setMessage} onImportRows={canImportActivity?importActivitiesFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
     {message&&<div className="alert">{message}</div>}
 
     <div className="panel premium-filter-panel master-filter-panel">

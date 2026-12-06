@@ -4,6 +4,7 @@ import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'f
 import { firebaseAuth, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, findCompanyByPrefix, pidPrefix, type CompanyRecord } from './companyMaster'
 import type { User } from './types'
+import { logExcelExchangeAudit } from './excelExchange'
 import { canEditAccess } from './accessControl'
 
 type Props={user:User}
@@ -257,6 +258,7 @@ export default function MasterPaddockImportPanelV2({user}:Props){
         await batch.commit();written+=chunk.length;setMessage(`Import berjalan ${written}/${changed.length} paddock…`)
       }
       const logBatch=writeBatch(context.db);logBatch.set(doc(context.db,'master_import_logs',batchId),{batchId,type:'master_paddock',companyCode:selectedCompany.code,companyName:selectedCompany.name,farmScope,sourceFileName:parsed.fileName,created:changed.filter(r=>r.status==='CREATE').length,updated:changed.filter(r=>r.status==='UPDATE').length,unchanged:checked.filter(r=>r.status==='NO_CHANGE').length,warnings:counts.warnings,importedBy:context.username,importedAt:serverTimestamp()});await logBatch.commit()
+      await logExcelExchangeAudit({user,modul:'master_paddock',jenis:'impor',berkas:parsed.fileName,versiFormat:'v1',jumlahBaris:checked.length,jumlahGagal:counts.warnings,status:counts.warnings?'SEBAGIAN':'BERHASIL'})
       const after=await compareWithFirestore(scopedRows);setPreview(after)
       setMessage(`Import selesai. ${written} Master Paddock ${selectedCompany.code} (${scopeLabel}) ditulis ke Firestore. Area Plan sekarang memakai jumlah Progres (Ha) by PID dan riwayat Progress Date sudah tersimpan.`)
     }catch(error){setMessage(error instanceof Error?error.message:'Import Master Paddock gagal.')}finally{setBusy(false)}

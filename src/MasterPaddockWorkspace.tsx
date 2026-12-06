@@ -25,6 +25,6 @@ export default function MasterPaddockWorkspace({user}:Props){
         ...(canImport?[{value:'import' as const,label:'Update / Import'}]:[]),
       ]}
     />
-    {view==='list'?<MasterPaddockListPanel/>:(editImport?<MasterPaddockImportPanelV2 user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Master Paddock dinonaktifkan.</div></div>)}
+    {view==='list'?<MasterPaddockListPanel user={user}/>:(editImport?<MasterPaddockImportPanelV2 user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Master Paddock dinonaktifkan.</div></div>)}
   </section>
 }

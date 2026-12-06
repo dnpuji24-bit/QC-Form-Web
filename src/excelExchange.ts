@@ -111,3 +111,37 @@ export function downloadTemplateExcel(schema: ExcelPageSchema): string {
   XLSX.writeFile(wb, fileName)
   return fileName
 }
+
+export async function recordBidirectionalImportAudit(
+  schema: ExcelPageSchema,
+  options: {
+    fileName: string
+    bytes?: ArrayBuffer
+    totalRows: number
+    failedRows: number
+    status: 'BERHASIL' | 'SEBAGIAN' | 'GAGAL'
+    user?: Pick<User, 'username' | 'fullName' | 'firebaseUid'>
+  },
+): Promise<void> {
+  const archived = options.bytes
+    ? await archiveExcelToPrivateStorage({
+        direction: 'import',
+        pageKey: schema.pageKey,
+        formatVersion: schema.formatVersion,
+        fileName: options.fileName,
+        bytes: options.bytes,
+      })
+    : null
+  await logExcelExchangeAudit({
+    user: options.user,
+    modul: schema.pageKey,
+    jenis: 'impor',
+    berkas: options.fileName,
+    versiFormat: schema.formatVersion,
+    jumlahBaris: options.totalRows,
+    jumlahGagal: options.failedRows,
+    status: options.status,
+    berkasStoragePath: archived?.objectPath,
+    storageBucket: archived?.bucket,
+  })
+}

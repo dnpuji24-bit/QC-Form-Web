@@ -4,6 +4,7 @@ import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, writeBatch }
 import { firebaseAuth, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import type { User } from './types'
+import { logExcelExchangeAudit } from './excelExchange'
 
 type Props={user:User}
 type SheetRow=Record<string,unknown>
@@ -137,6 +138,7 @@ export default function MonthlyPlanImportPanel({user}:Props){
       })
       batch.set(doc(db,'monthly_plan_import_logs',batchId),{batchId,sourceFileName:parsed.fileName,total:preview.length,created:counts.create,updated:counts.update,unchanged:counts.unchanged,protected:counts.protected,warnings:counts.warnings,errors:counts.errors,monthKeys:[...new Set(parsed.plans.map(x=>x.monthKey))].sort(),importedBy:username,importedAt:serverTimestamp()})
       await batch.commit()
+      await logExcelExchangeAudit({user,modul:'monthly_plan',jenis:'impor',berkas:parsed.fileName,versiFormat:'v1',jumlahBaris:preview.length,jumlahGagal:counts.errors,status:counts.errors?'SEBAGIAN':'BERHASIL'})
       const next=await compareFirestore(parsed);setPreview(next)
       const remaining=next.filter(x=>x.importStatus==='CREATE'||x.importStatus==='UPDATE').length
       setMessage(`Import selesai. Ditulis ${writable.length} record (${counts.create} CREATE / ${counts.update} UPDATE). Verifikasi: ${next.filter(x=>x.importStatus==='NO_CHANGE').length} NO CHANGE, ${next.filter(x=>x.importStatus==='PROTECTED').length} PROTECTED${remaining?`, ${remaining} masih berbeda`:'. Firestore sinkron dengan file untuk record yang tidak dilindungi.'}`)
