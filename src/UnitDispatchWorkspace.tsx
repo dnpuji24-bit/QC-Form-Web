@@ -6,6 +6,7 @@ import type { User } from './types'
 import MasterResourceImportPanel from './MasterResourceImportPanel'
 import UnitMasterGrid from './UnitMasterGrid'
 import PageTabs from './components/PageTabs'
+import PlanOfflineBanner from './PlanOfflineBanner'
 import ExcelExportMenu from './components/ExcelExportMenu'
 import { SCHEMA_UNIT_DISPATCH } from './excelExchange'
 import { witNowParts } from './witTime'
@@ -193,6 +194,7 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
   const filteredUnits=units.filter(u=>(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText))
   const unitFocus=units.find(u=>u.id===focusUnit)
   return <section className="unit-dispatch-workspace">
+    <PlanOfflineBanner />
     <div className="section-head"><div><div className="eyebrow">RESOURCE MANAGEMENT</div><h2>Unit Management</h2><p className="muted">Dispatch dan tabel Master Unit seperti Excel. Semua unit dapat dipakai di Shift 1 & 2 selama jadwal tidak bentrok. Tanpa approval Ready.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_UNIT_DISPATCH} allRows={assignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} filteredRows={shiftAssignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} user={user} onStatus={setMessage}/><button type="button" disabled={loading} onClick={refresh}>↻ Refresh</button></div></div>
     {message&&<div role="status" className="alert">{message}</div>}
     <PageTabs<Tab>

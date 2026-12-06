@@ -103,7 +103,7 @@ export function NativeAccountSettings({user}:{user:User}){
    <summary style={{fontWeight:700,cursor:'pointer'}}>Bantuan Singkat Lapangan</summary>
    <ul style={{marginTop:10,paddingLeft:20,display:'grid',gap:6}}>
     <li>Seluruh tanggal dan batas hari memakai zona waktu resmi <strong>WIT (Asia/Jayapura, UTC+9)</strong>.</li>
-    <li>Saat offline, draft dan antrean tetap tersimpan di perangkat hingga 12 jam sejak verifikasi terakhir.</li>
+    <li>Saat offline, seluruh menu kerja (kecuali Users &amp; Access) tetap aktif tanpa batas jam selama Anda masih masuk; draft dan antrean tersimpan di perangkat hingga sinyal kembali.</li>
     <li>Aktifkan <strong>Kontras Tinggi</strong> dan <strong>Ukuran Teks Besar</strong> di atas saat bekerja di bawah sinar matahari terik.</li>
    </ul>
   </details>

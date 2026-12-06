@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import MasterPaddockImportPanelV2 from './MasterPaddockImportPanelV2'
 import MasterPaddockListPanel from './MasterPaddockListPanel'
 import PageTabs from './components/PageTabs'
+import PlanOfflineBanner from './PlanOfflineBanner'
 import type { User } from './types'
 import { canEditAccess, canViewAccess } from './accessControl'
 
@@ -14,6 +15,7 @@ export default function MasterPaddockWorkspace({user}:Props){
   const canList=canViewAccess(user,'data_master_paddock_list'),canImport=canViewAccess(user,'data_master_paddock_import'),editImport=canEditAccess(user,'data_master_paddock_import')
   useEffect(()=>{if(view==='list'&&!canList)setView(canImport?'import':'list');if(view==='import'&&!canImport)setView(canList?'list':'import')},[view,canList,canImport])
   return <section>
+    <PlanOfflineBanner />
     <PageTabs<View>
       ariaLabel="Menu Master Paddock"
       value={view}

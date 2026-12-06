@@ -8,7 +8,7 @@ import {listOfflineMutations,type OfflineMutationEntry} from './offlineCacheAndQ
 import BkmWorkspace from './BkmWorkspace'
 import {canViewAccess} from './accessControl'
 import {applyUserPreferences,loadUserPreferences} from './userPreferences'
-import {formatOfflineLeaseRemaining,formatWitTimestamp} from './witTime'
+import {formatOfflineVerifiedAge,formatWitTimestamp} from './witTime'
 
 import type {QcWorkspaceView} from './App'
 const App=lazy(()=>import('./App'))
@@ -49,7 +49,7 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
  const [outbox,setOutbox]=useState<OfflineMutationEntry[]>([])
  const [error,setError]=useState(''),[busy,setBusy]=useState(false)
  const [checking,setChecking]=useState(false)
- const [remaining,setRemaining]=useState(()=>formatOfflineLeaseRemaining(lease.expiresAt))
+ const [verifiedAge,setVerifiedAge]=useState(()=>formatOfflineVerifiedAge(lease.verifiedAt))
  const user=lease.user
  const permits=(keys:string[])=>keys.some(key=>['view','edit'].includes(user.permissions?.[key]||'none'))
  const menus=entries.filter(item=>item.key==='cultivator'?canViewAccess(user,'qc_cultivator'):permits(item.permissions))
@@ -57,9 +57,9 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
 
  useEffect(()=>{
   applyUserPreferences(loadUserPreferences(user.firebaseUid||user.username))
-  const timer=window.setInterval(()=>setRemaining(formatOfflineLeaseRemaining(lease.expiresAt)),60000)
+  const timer=window.setInterval(()=>setVerifiedAge(formatOfflineVerifiedAge(lease.verifiedAt)),60000)
   return()=>window.clearInterval(timer)
- },[lease.expiresAt,user.firebaseUid,user.username])
+ },[lease.verifiedAt,user.firebaseUid,user.username])
 
  async function loadQueue(){
   setBusy(true);setError('');setRows([])
@@ -132,7 +132,7 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
    <Card><div style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
     <div><Typography.Title level={2} style={{margin:0}}>QC Form Lapangan</Typography.Title>
      <Typography.Text>{user.fullName} · {user.role.replaceAll('_',' ')}</Typography.Text>{' '}
-     <span className="prd-conn-pill is-offline"><span className="prd-conn-shape" aria-hidden="true"/><span>{remaining}</span></span>
+     <span className="prd-conn-pill is-offline" title={`Terakhir diverifikasi ${formatWitTimestamp(lease.verifiedAt)}`}><span className="prd-conn-shape" aria-hidden="true"/><span>{verifiedAge}</span></span>
      {totalQueued>0&&<Tag color="orange" style={{marginLeft:8}}>{totalQueued} antrean lokal</Tag>}
     </div>
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
@@ -140,8 +140,8 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
      <Button onClick={()=>void onLogout()}>Keluar</Button>
     </div>
    </div></Card>
-   <Alert type="warning" showIcon message={`Akses offline (${remaining}) — seluruh menu kerja aktif memakai cache perangkat`}
-    description={`Izin terakhir diverifikasi ${formatWitTimestamp(lease.verifiedAt)}. Berlaku sampai ${formatWitTimestamp(lease.expiresAt)}. Seluruh formulir, hitungan, draft, finalisasi (termasuk Permintaan Pengisian BBM memakai harga terakhir perangkat), dan ekspor tetap berjalan offline; data yang belum pernah dimuat ditandai belum tersegarkan. Hanya menu Users & Access yang memerlukan koneksi online.`}/>
+   <Alert type="warning" showIcon message={`Mode offline · Terakhir diverifikasi ${formatWitTimestamp(lease.verifiedAt)}`}
+    description="Tidak ada batas waktu offline — Anda dapat terus bekerja tanpa sinyal selama masih masuk. Data di perangkat terakhir disegarkan pada waktu tersebut; data yang belum pernah dimuat ditandai belum tersegarkan. Seluruh formulir, hitungan, draft, finalisasi (termasuk Permintaan Pengisian BBM memakai harga terakhir perangkat), dan ekspor tetap aktif. Akses hanya berakhir jika Anda keluar atau dinonaktifkan Owner. Hanya menu Users & Access yang memerlukan koneksi online."/>
    {chosen?<Card title={chosen.title} extra={<Button onClick={()=>setSelected('')}>← Menu Utama</Button>}>
      {renderWorkspace(chosen.key)}
     </Card>:<Card title="Pilih area kerja (Mode Offline Penuh)">

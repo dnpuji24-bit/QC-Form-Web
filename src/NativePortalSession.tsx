@@ -89,7 +89,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
     setVerifiedOnlineUid('');checkingUid=''
     if(allowOffline(uid))return
     verifiedUid='';degraded=false;clearCompatibilitySession();setUser(null);setRetainedOffline(false);setOfflineLease(null)
-    setRetryUid(uid);setReady(true);setMessage('Mode offline tidak tersedia: profil belum diverifikasi di perangkat ini atau masa akses lokal telah berakhir. Sambungkan internet.')
+    setRetryUid(uid);setReady(true);setMessage('Mode offline belum tersedia: akun ini belum pernah diverifikasi saat online di perangkat ini. Sambungkan internet sekali untuk verifikasi awal.')
     return
    }
    try{
@@ -123,11 +123,9 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
   document.addEventListener('visibilitychange',refresh)
   // Explicit retry remains available at all times. Avoid repeated server reads
   // from every open tab while Firestore is degraded or quotas are constrained.
+  // Note: No offline hourly expiration timer (qc-form-lapangan-revisi-PRD).
   const timer=window.setInterval(()=>{if(navigator.onLine)refresh()},300000)
-  const leaseTimer=window.setInterval(()=>{
-   if(degraded&&!leaseForCurrent())void verify(true)
-  },30000)
-  return()=>{stopped=true;setVerifiedOnlineUid('');generation++;retryProfile.current=null;stop();window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('online',reconnect);window.removeEventListener('offline',disconnect);window.clearInterval(leaseTimer);document.removeEventListener('visibilitychange',refresh);clearCompatibilitySession()}
+  return()=>{stopped=true;setVerifiedOnlineUid('');generation++;retryProfile.current=null;stop();window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('online',reconnect);window.removeEventListener('offline',disconnect);document.removeEventListener('visibilitychange',refresh);clearCompatibilitySession()}
  },[])
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();setBusy(true);setMessage('')

@@ -17,7 +17,7 @@ Dokumen ini merupakan artefak resmi **PRD Fase 6 — Uji & Rilis** yang disimpan
 | 5 | Uji Tukar Data Bolak-Balik (Ekspor = Impor) & Tata Kelola Rekaman Final | `node --test scripts/test-excel-exchange-and-governance.mjs` | [x] Lolos |
 | 6 | Uji Modul Permintaan Pengisian BBM (kalkulasi, kunci harga final, WA/Excel/PDF, rules) | `node --test scripts/test-bbm-module.mjs` | [x] Lolos |
 | 7 | Uji Supabase Storage Excel Signed URL & Kebijakan Retensi 2 Tahun WIT | `node --test scripts/test-supabase-excel-and-retention.mjs` | [x] Lolos |
-| 8 | Uji Offline Penuh Lintas Menu, Finalisasi BBM Tanpa Sinyal & Keamanan Izin Offline 12 Jam | `node --test scripts/test-full-offline-prd.mjs scripts/test-qc-offline-verified-menu.mjs` | [x] Lolos |
+| 8 | Uji Offline Penuh Lintas Menu, Finalisasi BBM Tanpa Sinyal & Akses Offline Tanpa Batas Jam | `node --test scripts/test-full-offline-prd.mjs scripts/test-qc-offline-verified-menu.mjs` | [x] Lolos |
 | 9 | Uji Regresi Identitas Rilis & Paritas WO/Shift QC | `npm run test:cutover:release-identity && npm run test:qc:wo-shift-parity` | [x] Lolos |
 
 ---
@@ -46,7 +46,7 @@ Diisi oleh tim penguji pada ponsel Android kelas menengah (layar ~5–6 inci, vi
 - [ ] **Kecepatan Muat ≤ 2 Detik** — Beranda dari cache terbuka ≤ 2 detik pada perangkat lapangan kelas menengah.
 - [ ] **Layar 360 px + Ukuran Teks Besar** — aktifkan mode *Ukuran Teks Besar* di Pengaturan; pastikan seluruh kartu, tombol, tabel, dan formulir tetap rapi tanpa teks terpotong atau overflow horizontal yang merusak.
 - [ ] **Sinar Matahari Langsung & Sarung Tangan** — aktifkan mode *Kontras Tinggi*; pastikan teks terbaca jelas di luar ruangan dan seluruh tombol aksi utama nyaman ditekan (≥ 48×48 px) saat memakai sarung tangan.
-- [ ] **Mode Tanpa Sinyal (Offline) & Sinyal Lemah** — buka Beranda, isi draft QC + pilih foto, matikan jaringan, tutup penuh aplikasi, buka kembali -> pastikan akses offline menampilkan sisa masa berlaku (maks. 12 jam), draft & antrean tetap utuh, lalu nyalakan sinyal dan kirim -> pastikan terkirim **tepat satu kali**.
+- [ ] **Mode Tanpa Sinyal (Offline) & Sinyal Lemah** — buka Beranda, isi draft QC + pilih foto, matikan jaringan, tutup penuh aplikasi, buka kembali -> pastikan seluruh menu kerja tetap terbuka **tanpa batas jam** dengan keterangan waktu verifikasi terakhir WIT (tanpa layar paksa tersambung), draft & antrean tetap utuh, lalu nyalakan sinyal dan kirim -> pastikan terkirim **tepat satu kali**.
 - [ ] **Pembatasan Menu Owner Saat Offline** — pastikan menu *Users & Access* tersembunyi saat offline dan hanya dapat dibuka oleh Owner saat online.
 - [ ] **Pembaruan Service Worker** — buka perangkat yang sebelumnya sudah meng-cache versi lama; muat ulang setelah rilis dan pastikan versi baru aktif tanpa tertahan cache lama.
 

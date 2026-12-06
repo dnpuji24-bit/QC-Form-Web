@@ -5,6 +5,7 @@ import { FALLBACK_COMPANIES, companyDocId, normalizeCompanyCode, normalizePrefix
 import type { User } from './types'
 import { canEditAccess } from './accessControl'
 import YinYangRefreshButton from './YinYangRefreshButton'
+import PlanOfflineBanner from './PlanOfflineBanner'
 import ExcelExportMenu from './components/ExcelExportMenu'
 import { SCHEMA_COMPANY_PREFIX } from './excelExchange'
 
@@ -85,6 +86,7 @@ export default function CompanyMasterPanel({user}:Props){
   }
 
   return <section>
+    <PlanOfflineBanner />
     <div className="section-head"><div><div className="eyebrow">MASTER DATA</div><h2>Company & Prefix PID</h2></div><span className="badge">MSG Group</span></div>
     <div className="panel form-stack">
       <h3>{editingId?'Edit Company':'Tambah Company / Prefix'}</h3>

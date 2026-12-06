@@ -32,7 +32,7 @@ import {
   type NavDestination,
 } from './navigationMap'
 import { applyUserPreferences, hydrateUserPreferencesFromFirestore, loadUserPreferences, subscribeUserPreferences } from './userPreferences'
-import { formatOfflineLeaseRemaining } from './witTime'
+import { formatOfflineVerifiedAge, formatWitTimestamp } from './witTime'
 import './native-sidebar.css'
 
 const CultivatorForm=lazy(()=>import('./CultivatorForm'))
@@ -52,7 +52,8 @@ export default function NativeSidebarPortal({user}:{user:User}){
  const [error,setError]=useState('')
  const [calendarAnchor,setCalendarAnchor]=useState<{date:string;monthView:boolean}>()
  const [calendarJump,setCalendarJump]=useState<DailyPlanJump|null>(null)
- const [offlineRemaining,setOfflineRemaining]=useState('')
+ const [offlineAgeLabel,setOfflineAgeLabel]=useState('')
+ const [offlineVerifiedTitle,setOfflineVerifiedTitle]=useState('')
  const content=useRef<HTMLElement>(null)
  const offline=useContext(NativeOfflineContext)
 
@@ -64,17 +65,18 @@ export default function NativeSidebarPortal({user}:{user:User}){
  },[prefKey,user.firebaseUid])
 
  useEffect(()=>{
-  const updateRemaining=()=>{
+  const updateVerifiedInfo=()=>{
    try{
     const identity=firebaseAuth?.currentUser
-    if(!identity){setOfflineRemaining('');return}
+    if(!identity){setOfflineAgeLabel('');setOfflineVerifiedTitle('');return}
     const projectId=firebaseAuth?.app.options.projectId||''
     const lease=readOfflineLease(localStorage.getItem(OFFLINE_PROFILE_KEY),identity,projectId)
-    setOfflineRemaining(lease?formatOfflineLeaseRemaining(lease.expiresAt):'')
-   }catch{setOfflineRemaining('')}
+    setOfflineAgeLabel(lease?formatOfflineVerifiedAge(lease.verifiedAt):'')
+    setOfflineVerifiedTitle(lease?`Terakhir diverifikasi ${formatWitTimestamp(lease.verifiedAt)} (akses offline tanpa batas jam)`:'')
+   }catch{setOfflineAgeLabel('');setOfflineVerifiedTitle('')}
   }
-  updateRemaining()
-  const timer=window.setInterval(updateRemaining,60000)
+  updateVerifiedInfo()
+  const timer=window.setInterval(updateVerifiedInfo,60000)
   return()=>window.clearInterval(timer)
  },[offline,user.firebaseUid])
 
@@ -185,9 +187,9 @@ export default function NativeSidebarPortal({user}:{user:User}){
      </div>
     </div>
     <div className="prd-header-meta">
-     <span className={'prd-conn-pill '+(offline?'is-offline':'is-online')} role="status" title={offlineRemaining||undefined}>
+     <span className={'prd-conn-pill '+(offline?'is-offline':'is-online')} role="status" title={offlineVerifiedTitle||undefined}>
       <span className="prd-conn-shape" aria-hidden="true"/>
-      <span>{offline?(offlineRemaining||'Offline'):'Online'}</span>
+      <span>{offline?(offlineAgeLabel||'Offline'):'Online'}</span>
      </span>
      <span className="qc-sidebar-account"><strong>{user.fullName}</strong> · {user.role.replaceAll('_',' ')}</span>
      <Button loading={logoutBusy} onClick={()=>void logout()}>Keluar</Button>

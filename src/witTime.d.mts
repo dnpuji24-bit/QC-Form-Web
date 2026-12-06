@@ -21,4 +21,5 @@ export declare function isPlanOverdueWit(
   hasRealization: boolean,
   todayWit?: string,
 ): boolean
-export declare function formatOfflineLeaseRemaining(expiresAtMs: number, nowMs?: number): string
+export declare function formatOfflineVerifiedAge(verifiedAtMs: number, nowMs?: number): string
+export declare function formatOfflineLeaseRemaining(verifiedAtMs: number, nowMs?: number): string

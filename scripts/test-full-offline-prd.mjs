@@ -11,6 +11,7 @@ import {
   writeOfflineCache,
 } from '../src/offlineCacheAndQueue.mjs'
 import { calculateBbmTotals, snapshotPriceOnFinalize } from '../src/bbmModel.mjs'
+import { formatOfflineVerifiedAge } from '../src/witTime.mjs'
 
 function createMemoryStorage() {
   const map = new Map()
@@ -202,4 +203,15 @@ test('OfflinePortal opens all work menus offline and restricts only Users & Acce
     assert.ok(offlinePortalSrc.includes(key), `OfflinePortal must render ${key} workspace offline`)
   }
   assert.doesNotMatch(offlinePortalSrc, /NativeUsersAccess/)
+  assert.doesNotMatch(offlinePortalSrc, /Berlaku sampai|12 jam/i)
+
+  const sessionSrc = readFileSync(new URL('../src/NativePortalSession.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(sessionSrc, /leaseTimer|masa akses lokal telah berakhir/i)
+
+  // Verify informational last-verified age works smoothly past 12h, 48h, and days without expiry wording
+  const baseMs = Date.parse('2026-08-10T01:00:00Z')
+  assert.match(formatOfflineVerifiedAge(baseMs, baseMs + 15 * 60 * 1000), /15 mnt lalu/)
+  assert.match(formatOfflineVerifiedAge(baseMs, baseMs + 16 * 60 * 60 * 1000), /16 jam lalu/)
+  assert.match(formatOfflineVerifiedAge(baseMs, baseMs + 3 * 24 * 60 * 60 * 1000), /3 hari lalu/)
+  assert.doesNotMatch(formatOfflineVerifiedAge(baseMs, baseMs + 3 * 24 * 60 * 60 * 1000), /berakhir|kedaluwarsa/i)
 })

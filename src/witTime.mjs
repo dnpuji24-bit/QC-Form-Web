@@ -78,13 +78,22 @@ export function isPlanOverdueWit(planDate, hasRealization, todayWit = witToday()
   return cleanPlan < todayWit
 }
 
-export function formatOfflineLeaseRemaining(expiresAtMs, nowMs = Date.now()) {
-  const remainingMs = expiresAtMs - nowMs
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return 'Masa akses offline berakhir'
-  const totalMinutes = Math.ceil(remainingMs / 60000)
+/**
+ * Formats an informational freshness label showing when the user's offline profile/data
+ * was last verified online in WIT (never blocks or expires access).
+ */
+export function formatOfflineVerifiedAge(verifiedAtMs, nowMs = Date.now()) {
+  if (!Number.isFinite(verifiedAtMs) || verifiedAtMs <= 0) return 'Offline · belum tersegarkan'
+  const elapsedMs = Math.max(0, nowMs - verifiedAtMs)
+  const totalMinutes = Math.floor(elapsedMs / 60000)
+  if (totalMinutes < 1) return `Offline · tersegarkan baru saja`
+  if (totalMinutes < 60) return `Offline · ${totalMinutes} mnt lalu`
   const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  if (hours <= 0) return `Sisa offline ${minutes} mnt`
-  if (minutes === 0) return `Sisa offline ${hours} jam`
-  return `Sisa offline ${hours} jam ${minutes} mnt`
+  if (hours < 24) return `Offline · ${hours} jam lalu`
+  const days = Math.floor(hours / 24)
+  return `Offline · ${days} hari lalu`
+}
+
+export function formatOfflineLeaseRemaining(verifiedAtMs, nowMs = Date.now()) {
+  return formatOfflineVerifiedAge(verifiedAtMs, nowMs)
 }

@@ -4,6 +4,7 @@ import MasterActivityListPanel from './MasterActivityListPanel'
 import MasterActivityManagePanel from './MasterActivityManagePanel'
 import MasterOperationalResourcePanel from './MasterOperationalResourcePanel'
 import PageTabs from './components/PageTabs'
+import PlanOfflineBanner from './PlanOfflineBanner'
 import type { User } from './types'
 import { canEditAccess, canViewAccess } from './accessControl'
 
@@ -20,6 +21,7 @@ export default function MasterActivityWorkspace({user}:Props){
   }),[user])
   useEffect(()=>{if(allowed[view])return;const first=(['list','manage','resource','import'] as View[]).find(key=>allowed[key]);if(first)setView(first)},[view,allowed])
   return <section className="master-activity-workspace">
+    <PlanOfflineBanner />
     <PageTabs<View>
       ariaLabel="Menu Master Activity"
       value={view}
