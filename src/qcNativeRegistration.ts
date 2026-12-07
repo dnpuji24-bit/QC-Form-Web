@@ -49,6 +49,7 @@ export async function reviewNativeRegistration(targetUid:string,decision:'approv
   if(targetUid===uid||!nativeRegistrationRoles.includes(role))throw Error('Keputusan tidak valid.')
   const reason=rejectionReason.trim()
   if(decision==='reject'&&(reason.length<3||reason.length>500))throw Error('Alasan penolakan registrasi wajib diisi (3–500 karakter).')
+  const auditId='ua_'+crypto.randomUUID().replaceAll('-','')
   await runTransaction(db,async tx=>{
     const ref=doc(db,'firebase_registration_requests',targetUid),snap=await tx.get(ref)
     if(firebaseAuth?.currentUser?.uid!==uid||!snap.exists()||snap.data().status!=='pending')throw Error('Permintaan tidak lagi pending.')
@@ -58,6 +59,15 @@ export async function reviewNativeRegistration(targetUid:string,decision:'approv
       ...(decision==='reject'?{rejectionReason:reason}:{}),
       reviewedBy:uid,
       reviewedAt:serverTimestamp(),
+      adminAuditId:auditId,
+    })
+    tx.set(doc(db,'qc_admin_audit',auditId),{
+      actorUid:uid,
+      action:decision==='approve'?'approveRegistration':'rejectRegistration',
+      target:targetUid,
+      before:'pending',
+      after:decision==='approve'?role:'rejected',
+      createdAt:serverTimestamp(),
     })
   })
 }

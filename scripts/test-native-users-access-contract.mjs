@@ -32,12 +32,28 @@ test('role permission catalog is complete and only supported values are accepted
  const roles=read('src/qcNativeRegistration.ts')
  const keys=[...access.matchAll(/\{key:'([^']+)',group:/g)].map(m=>m[1])
  assert.equal(keys.length,new Set(keys).size)
- for(const k of keys)assert.ok(src.includes("'"+k+"'"),'missing '+k)
+ assert.ok(keys.includes('ubah_rekaman_final'))
+ assert.ok(keys.includes('data_bbm_request'))
+ assert.ok(keys.includes('tindak_lanjut.batalkan'))
+ const templateMatch=src.match(/function validPermissionTemplate\(roleId\)\s*\{[\s\S]*?modes\.keys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/)
+ assert.ok(templateMatch,'validPermissionTemplate hasOnly block missing')
+ const allowedKeys=[...templateMatch[1].matchAll(/'([^']+)'/g)].map(m=>m[1])
+ for(const k of keys){
+   assert.ok(allowedKeys.includes(k),'missing in validPermissionTemplate hasOnly: '+k)
+ }
  for(const role of ['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung']){
    assert.ok(roles.includes("'"+role+"'"))
    assert.ok(src.includes("'"+role+"'"))
  }
  assert.match(src,/modes\.values\(\)\.hasOnly\(\['none','view','edit'\]\)/)
+ assert.match(src,/function canCancelFollowUp\(\)/)
+ assert.match(access,/export function canCancelFollowUp\(/)
+ assert.match(src,/validOwnerSelfKaryawanChange\(uid\)/)
+ assert.match(src,/'setKaryawan'/)
+ assert.match(src,/'approveRegistration','rejectRegistration'/)
+ assert.match(roles,/approveRegistration/)
+ assert.match(roles,/qc_admin_audit/)
+ assert.match(src,/match \/user_preferences\/\{uid\}[\s\S]{0,600}request\.resource\.data\.tema in \['terang','kontras_tinggi'\]/)
 })
 test('new-account provisioning remains closed without trusted admin endpoint',()=>{
  const src=read('src/NativeUsersAccess.tsx')

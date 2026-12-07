@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing'
-import {doc,getDoc,setDoc,updateDoc,writeBatch,serverTimestamp} from 'firebase/firestore'
+import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp} from 'firebase/firestore'
 const rules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')
 const env=await initializeTestEnvironment({
  projectId:'demo-qc-native-owner-access',
@@ -12,7 +12,11 @@ const keys=['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs',
  'data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list',
  'data_master_paddock_import','data_master_activity_list','data_master_activity_manage',
  'data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees']
+const fullCatalogKeys=[...keys,
+ 'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete',
+ 'qc_cultivator','ubah_rekaman_final','data_bbm_request','tindak_lanjut.batalkan']
 const permissions=Object.fromEntries(keys.map(k=>[k,'view']))
+const fullPermissions=Object.fromEntries(fullCatalogKeys.map(k=>[k,'view']))
 const audit=(actorUid,action,target,before,after)=>({actorUid,action,target,before,after,createdAt:serverTimestamp()})
 const auditDoc=(db,id)=>doc(db,'qc_admin_audit',id)
 const id=number=>'ua_'+String(number).padStart(32,'0')
@@ -23,6 +27,12 @@ try{
    await setDoc(doc(db,'users',ownerUid),{role:'owner',username:'owner',status:'approved',active:true,fullName:'Owner'})
    await setDoc(doc(db,'users',managerUid),{role:'manager',username:'manager',status:'approved',active:true,fullName:'Manager'})
    await setDoc(doc(db,'users',mandorUid),{role:'mandor_fertilizer',username:'mandor',status:'approved',active:true,fullName:'Mandor'})
+   await setDoc(doc(db,'firebase_registration_requests','pending-reg-1'),{
+     username:'calon1',fullName:'Calon Satu',email:'calon1@example.test',requestedRole:'asisten',status:'pending',createdAt:serverTimestamp(),source:'firebase_native'
+   })
+   await setDoc(doc(db,'firebase_registration_requests','pending-reg-2'),{
+     username:'calon2',fullName:'Calon Dua',email:'calon2@example.test',requestedRole:'manager',status:'pending',createdAt:serverTimestamp(),source:'firebase_native'
+   })
  })
  const owner=env.authenticatedContext(ownerUid).firestore()
  const manager=env.authenticatedContext(managerUid).firestore()
@@ -54,7 +64,17 @@ try{
  assert.equal((await getDoc(managerRef)).data().active,false)
  await assertFails(getDoc(doc(manager,'role_access','manager')))
  await assertSucceeds(addUserChange(owner,managerUid,{active:true},id(7),'setActive','inactive','active'))
- // Complete and validated role template. Cannot edit the Owner role.
+ // Owner karyawan_id linking (both target user and Owner self) with atomic setKaryawan audit.
+ await assertFails(updateDoc(managerRef,{karyawan_id:'emp_01'}))
+ await assertFails(addUserChange(owner,managerUid,{karyawan_id:'bad id with spaces'},id(14),'setKaryawan','','bad id with spaces'))
+ await assertSucceeds(addUserChange(owner,managerUid,{karyawan_id:'emp_01'},id(15),'setKaryawan','','emp_01'))
+ assert.equal((await getDoc(managerRef)).data().karyawan_id,'emp_01')
+ await assertSucceeds(addUserChange(owner,managerUid,{karyawan_id:''},id(16),'setKaryawan','emp_01',''))
+ assert.equal((await getDoc(managerRef)).data().karyawan_id,'')
+ await assertSucceeds(addUserChange(owner,ownerUid,{karyawan_id:'emp_owner_1'},id(17),'setKaryawan','','emp_owner_1'))
+ assert.equal((await getDoc(ownerRef)).data().karyawan_id,'emp_owner_1')
+ await assertFails(addUserChange(mandor,managerUid,{karyawan_id:'emp_02'},id(18),'setKaryawan','','emp_02'))
+ // Complete and validated role template including ubah_rekaman_final, data_bbm_request, and tindak_lanjut.batalkan.
  const template=(db,roleId,entry,idValue)=>{
    const batch=writeBatch(db)
    batch.set(doc(db,'role_access',roleId),{role:roleId,permissions:entry,updatedAt:serverTimestamp(),updatedBy:ownerUid,adminAuditId:idValue})
@@ -67,9 +87,37 @@ try{
  await assertFails(template(owner,'manager',{...permissions,qc_records:'root'},id(10)))
  await assertFails(template(owner,'manager',{qc_records:'edit'},id(11)))
  await assertFails(template(mandor,'manager',permissions,id(12)))
- await assertSucceeds(template(owner,'asisten',{...permissions,qc_cultivator:'edit'},id(13)))
- assert.equal((await getDoc(doc(owner,'role_access','asisten'))).data().permissions.qc_cultivator,'edit')
+ await assertSucceeds(template(owner,'asisten',{...fullPermissions,ubah_rekaman_final:'none',data_bbm_request:'edit','tindak_lanjut.batalkan':'edit'},id(13)))
+ const savedAsisten=(await getDoc(doc(owner,'role_access','asisten'))).data().permissions
+ assert.equal(savedAsisten.qc_cultivator,'view')
+ assert.equal(savedAsisten.data_bbm_request,'edit')
+ assert.equal(savedAsisten['tindak_lanjut.batalkan'],'edit')
+ await assertFails(template(owner,'asisten',{...fullPermissions,unknown_key:'edit'},id(19)))
  await assertFails(updateDoc(ownerRef,{role:'manager'}))
  await assertFails(updateDoc(doc(owner,'role_access','asisten'),{role:'owner'}))
- process.stdout.write('PASS: Owner-only audited role/status and role templates; no Owner takeover or unauthorized writes\n')
+ // Validated user_preferences/{uid} writes (own user only, strict schema, no delete).
+ const validPref={
+   tema:'kontras_tinggi',ukuran_teks:'besar',autoSync:true,autoClearSynced:false,
+   diperbarui_pada_wit:'2026-12-07 14:00:00 WIT',diperbarui_pada:serverTimestamp(),
+ }
+ await assertSucceeds(setDoc(doc(manager,'user_preferences',managerUid),validPref,{merge:true}))
+ await assertFails(setDoc(doc(manager,'user_preferences',ownerUid),validPref))
+ await assertFails(setDoc(doc(manager,'user_preferences',managerUid),{...validPref,tema:'gelap_invalid'}))
+ await assertFails(setDoc(doc(manager,'user_preferences',managerUid),{...validPref,extraField:true}))
+ await assertFails(deleteDoc(doc(manager,'user_preferences',managerUid)))
+ // Registration review requires atomic approveRegistration / rejectRegistration audit.
+ const reg1Ref=doc(owner,'firebase_registration_requests','pending-reg-1')
+ await assertFails(updateDoc(reg1Ref,{status:'approved_for_provisioning',approvedRole:'asisten',reviewedBy:ownerUid,reviewedAt:serverTimestamp()}))
+ const approveBatch=writeBatch(owner)
+ approveBatch.update(reg1Ref,{status:'approved_for_provisioning',approvedRole:'asisten',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(20)})
+ approveBatch.set(auditDoc(owner,id(20)),audit(ownerUid,'approveRegistration','pending-reg-1','pending','asisten'))
+ await assertSucceeds(approveBatch.commit())
+ assert.equal((await getDoc(auditDoc(owner,id(20)))).data().action,'approveRegistration')
+ const reg2Ref=doc(owner,'firebase_registration_requests','pending-reg-2')
+ const rejectBatch=writeBatch(owner)
+ rejectBatch.update(reg2Ref,{status:'rejected',approvedRole:'',rejectionReason:'Data belum sesuai',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(21)})
+ rejectBatch.set(auditDoc(owner,id(21)),audit(ownerUid,'rejectRegistration','pending-reg-2','pending','rejected'))
+ await assertSucceeds(rejectBatch.commit())
+ assert.equal((await getDoc(auditDoc(owner,id(21)))).data().action,'rejectRegistration')
+ process.stdout.write('PASS: Owner-only audited role/status/karyawan_id, 31-key templates, preferences schema, and registration audit\n')
 }finally{await env.cleanup()}

@@ -24,6 +24,9 @@ service cloud.firestore {
     function canEditEither(first, second, fallbackRoles) {
       return canEditKey(first, fallbackRoles) || canEditKey(second, fallbackRoles);
     }
+    function canCancelFollowUp() {
+      return role() == 'owner' || canEditKey('tindak_lanjut.batalkan', ['owner','admin','asisten']);
+    }
     function canSeeAll() { return canViewKey('qc_records',['owner','manager','admin','asisten','pengunjung']); }
     function canWriteAll() { return role() in ['owner','asisten']; }
     function isSprayMandor() { return role() == 'mandor_spraying'; }
@@ -112,6 +115,10 @@ service cloud.firestore {
         && audit.action == action && audit.target == target
         && audit.before == before && audit.after == after;
     }
+    function validKaryawanIdValue(value) {
+      return value is string
+        && (value == '' || value.matches('^[A-Za-z0-9_-]{1,128}$'));
+    }
     function validOwnerUserChange(uid) {
       let next = request.resource.data;
       let old = resource.data;
@@ -119,12 +126,28 @@ service cloud.firestore {
         && old.role != 'owner' && old.status in ['approved','APPROVED']
         && adminManagedRole(next.role) && next.active is bool
         && next.adminUpdatedBy == request.auth.uid && next.adminUpdatedAt == request.time
-        && next.diff(old).affectedKeys().hasOnly(['role','active','adminUpdatedBy','adminUpdatedAt','adminAuditId'])
-        && ((next.role != old.role && next.active == old.active
+        && next.diff(old).affectedKeys().hasOnly(['role','active','karyawan_id','adminUpdatedBy','adminUpdatedAt','adminAuditId'])
+        && ((next.role != old.role && next.active == old.active && next.get('karyawan_id','') == old.get('karyawan_id','')
              && adminAuditMatches(next.adminAuditId,'setRole',uid,old.role,next.role))
-         || (next.role == old.role && next.active != old.active
+         || (next.role == old.role && next.active != old.active && next.get('karyawan_id','') == old.get('karyawan_id','')
              && adminAuditMatches(next.adminAuditId,'setActive',uid,
-                old.active ? 'active':'inactive',next.active ? 'active':'inactive')));
+                old.active ? 'active':'inactive',next.active ? 'active':'inactive'))
+         || (next.role == old.role && next.active == old.active
+             && next.get('karyawan_id','') != old.get('karyawan_id','')
+             && validKaryawanIdValue(next.karyawan_id)
+             && adminAuditMatches(next.adminAuditId,'setKaryawan',uid,
+                old.get('karyawan_id',''),next.karyawan_id)));
+    }
+    function validOwnerSelfKaryawanChange(uid) {
+      let next = request.resource.data;
+      let old = resource.data;
+      return nativeRegistrationOwner() && uid == request.auth.uid
+        && next.adminUpdatedBy == request.auth.uid && next.adminUpdatedAt == request.time
+        && next.diff(old).affectedKeys().hasOnly(['karyawan_id','adminUpdatedBy','adminUpdatedAt','adminAuditId'])
+        && next.get('karyawan_id','') != old.get('karyawan_id','')
+        && validKaryawanIdValue(next.karyawan_id)
+        && adminAuditMatches(next.adminAuditId,'setKaryawan',uid,
+           old.get('karyawan_id',''),next.karyawan_id);
     }
     function validPermissionTemplate(roleId) {
       let next = request.resource.data;
@@ -132,7 +155,8 @@ service cloud.firestore {
       return nativeRegistrationOwner() && adminManagedRole(roleId)
         && next.role == roleId && modes is map
         && modes.keys().hasOnly(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees',
-          'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete','qc_cultivator'])
+          'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete','qc_cultivator',
+          'ubah_rekaman_final','data_bbm_request','tindak_lanjut.batalkan'])
         && modes.keys().hasAll(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees'])
         && modes.values().hasOnly(['none','view','edit'])
         && (!(roleId in ['mandor_spraying','mandor_fertilizer'])
@@ -145,6 +169,7 @@ service cloud.firestore {
       allow read: if activeUser() && (request.auth.uid == uid || role() == 'owner');
       allow create, delete: if false;
       allow update: if validOwnerUserChange(uid)
+        || validOwnerSelfKaryawanChange(uid)
         || (activeUser() && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['terakhir_aktif_wit'])
           && request.resource.data.terakhir_aktif_wit is string
@@ -206,13 +231,16 @@ service cloud.firestore {
         && request.resource.data.target is string
         && request.resource.data.before is string
         && request.resource.data.after is string
-        && ((request.resource.data.action in ['setRole','setActive']
+        && ((request.resource.data.action in ['setRole','setActive','setKaryawan']
               && existsAfter(/databases/$(database)/documents/users/$(request.resource.data.target))
               && getAfter(/databases/$(database)/documents/users/$(request.resource.data.target)).data.adminAuditId == auditId)
          || (request.resource.data.action == 'setPermissions'
               && adminManagedRole(request.resource.data.target)
               && existsAfter(/databases/$(database)/documents/role_access/$(request.resource.data.target))
-              && getAfter(/databases/$(database)/documents/role_access/$(request.resource.data.target)).data.adminAuditId == auditId));
+              && getAfter(/databases/$(database)/documents/role_access/$(request.resource.data.target)).data.adminAuditId == auditId)
+         || (request.resource.data.action in ['approveRegistration','rejectRegistration']
+              && existsAfter(/databases/$(database)/documents/firebase_registration_requests/$(request.resource.data.target))
+              && getAfter(/databases/$(database)/documents/firebase_registration_requests/$(request.resource.data.target)).data.adminAuditId == auditId));
       allow update, delete: if false;
     }
 
@@ -234,17 +262,19 @@ service cloud.firestore {
         && request.resource.data.source == 'firebase_native';
       allow update: if nativeRegistrationOwner() && request.auth.uid != uid
         && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedRole','rejectionReason','reviewedBy','reviewedAt'])
-        && request.resource.data.keys().hasAll(['status','approvedRole','reviewedBy','reviewedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedRole','rejectionReason','reviewedBy','reviewedAt','adminAuditId'])
+        && request.resource.data.keys().hasAll(['status','approvedRole','reviewedBy','reviewedAt','adminAuditId'])
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt == request.time
         && ((request.resource.data.status == 'approved_for_provisioning'
-          && request.resource.data.approvedRole in ['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung'])
+          && request.resource.data.approvedRole in ['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung']
+          && adminAuditMatches(request.resource.data.adminAuditId,'approveRegistration',uid,'pending',request.resource.data.approvedRole))
           || (request.resource.data.status == 'rejected'
             && request.resource.data.approvedRole == ''
             && request.resource.data.get('rejectionReason','') is string
             && request.resource.data.get('rejectionReason','').size() >= 3
-            && request.resource.data.get('rejectionReason','').size() <= 500));
+            && request.resource.data.get('rejectionReason','').size() <= 500
+            && adminAuditMatches(request.resource.data.adminAuditId,'rejectRegistration',uid,'pending','rejected')));
       allow delete: if false;
     }
 
@@ -1153,7 +1183,19 @@ service cloud.firestore {
 
     // Per-user display & accessibility preferences (USER_PREFERENCES).
     match /user_preferences/{uid} {
-      allow read, write: if activeUser() && request.auth.uid == uid;
+      allow read: if activeUser() && request.auth.uid == uid;
+      allow create, update: if activeUser() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['tema','ukuran_teks','autoSync','autoClearSynced','diperbarui_pada_wit','diperbarui_pada'])
+        && request.resource.data.keys().hasAll(['tema','ukuran_teks','autoSync','autoClearSynced','diperbarui_pada_wit','diperbarui_pada'])
+        && request.resource.data.tema in ['terang','kontras_tinggi']
+        && request.resource.data.ukuran_teks in ['normal','besar']
+        && request.resource.data.autoSync is bool
+        && request.resource.data.autoClearSynced is bool
+        && request.resource.data.diperbarui_pada_wit is string
+        && request.resource.data.diperbarui_pada_wit.size() >= 10
+        && request.resource.data.diperbarui_pada_wit.size() <= 40
+        && request.resource.data.diperbarui_pada == request.time;
+      allow delete: if false;
     }
 
     // Saved Nozzle Calculator history (NOZZLE_CALC).
