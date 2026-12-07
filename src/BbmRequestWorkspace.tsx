@@ -14,6 +14,10 @@ import { canModifyFinalRecord } from './finalRecordGovernance'
 import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
 import PageTabs from './components/PageTabs'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_BBM_REQUEST } from './excelExchange'
 import { exportBbmExcel, exportBbmPdf } from './bbmExport'
 import {
@@ -220,8 +224,10 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
     [draft.items, effectivePrice],
   )
 
+  const debouncedSearch = useDebouncedValue(search)
+
   const filteredRequests = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = debouncedSearch.trim().toLowerCase()
     return requests.filter(r => {
       if (filterMonth && !r.tanggal.startsWith(filterMonth)) return false
       if (filterStatus !== 'all' && r.status !== filterStatus) return false
@@ -231,7 +237,14 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
         .toLowerCase()
         .includes(q)
     })
-  }, [requests, filterMonth, filterStatus, search])
+  }, [requests, filterMonth, filterStatus, debouncedSearch])
+
+  const requestPager = useProgressiveRows(filteredRequests, {
+    sortComparator: (a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')),
+    sortDirection: 'desc',
+    getId: r => r.id_permintaan,
+    resetKey: `${filterMonth}|${filterStatus}|${debouncedSearch}`,
+  })
 
   function toggleColumn(key: BbmColumnKey) {
     setVisibleColumns(prev => {
@@ -836,123 +849,135 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             </label>
           </div>
 
-          {!filteredRequests.length ? (
+          {!busy && !filteredRequests.length ? (
             <p className="muted">Belum ada permintaan pengisian BBM pada filter ini.</p>
           ) : (
-            <div className="table-wrap" style={{ overflowX: 'auto' }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Tanggal (WIT)</th>
-                    <th>Lokasi</th>
-                    <th>Unit</th>
-                    <th>Diminta / Aktual</th>
-                    <th>Harga/L &amp; Biaya</th>
-                    <th>Pelapor &amp; Status</th>
-                    <th>Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRequests.map(req => {
-                    const isFinal = req.status === 'final'
-                    const canModify = canEdit && (!isFinal || canModifyFinalRecord(user))
-                    return (
-                      <tr key={req.id_permintaan}>
-                        <td style={{ whiteSpace: 'nowrap' }}><strong>{req.tanggal}</strong></td>
-                        <td>
-                          <strong>{resolveBbmLocationLabel(req)}</strong>
-                          {req.pengisian_luar && <span className="badge" style={{ marginLeft: 6 }}>Luar Paddock</span>}
-                        </td>
-                        <td>{req.items.map(i => i.kode_unit).join(', ') || '—'}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          {formatLiter(req.total_liter_diminta)} / <strong>{formatLiter(req.total_liter_aktual)}</strong>
-                        </td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          <div><small>{formatRupiah(req.harga_saat_itu)}/L</small></div>
-                          <strong>{formatRupiah(req.total_biaya)}</strong>
-                        </td>
-                        <td>
-                          <div>{req.username}</div>
-                          <span className={'status-pill ' + (isFinal ? 'success' : 'warning')}>
-                            {isFinal ? 'Final (Terkunci)' : 'Draft'}
-                          </span>
-                          {req.pendingSync && (
-                            <span className="badge" style={{ marginLeft: 6, background: '#fff3cd', color: '#7a4b00' }}>
-                              Antrean Offline
+            <>
+              <div className="table-wrap" style={{ overflowX: 'auto' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Tanggal (WIT)</th>
+                      <th>Lokasi</th>
+                      <th>Unit</th>
+                      <th>Diminta / Aktual</th>
+                      <th>Harga/L &amp; Biaya</th>
+                      <th>Pelapor &amp; Status</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {busy && !requests.length ? (
+                      <TableSkeletonRows columns={7} label="Memuat riwayat permintaan BBM…" />
+                    ) : requestPager.visibleRows.map(req => {
+                      const isFinal = req.status === 'final'
+                      const canModify = canEdit && (!isFinal || canModifyFinalRecord(user))
+                      return (
+                        <tr key={req.id_permintaan}>
+                          <td style={{ whiteSpace: 'nowrap' }}><strong>{req.tanggal}</strong></td>
+                          <td>
+                            <strong>{resolveBbmLocationLabel(req)}</strong>
+                            {req.pengisian_luar && <span className="badge" style={{ marginLeft: 6 }}>Luar Paddock</span>}
+                          </td>
+                          <td>{req.items.map(i => i.kode_unit).join(', ') || '—'}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {formatLiter(req.total_liter_diminta)} / <strong>{formatLiter(req.total_liter_aktual)}</strong>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <div><small>{formatRupiah(req.harga_saat_itu)}/L</small></div>
+                            <strong>{formatRupiah(req.total_biaya)}</strong>
+                          </td>
+                          <td>
+                            <div>{req.username}</div>
+                            <span className={'status-pill ' + (isFinal ? 'success' : 'warning')}>
+                              {isFinal ? 'Final (Terkunci)' : 'Draft'}
                             </span>
-                          )}
-                          {req.offlineFinalized && (
-                            <div><small className="muted">Harga perkiraan offline</small></div>
-                          )}
-                        </td>
-                        <td>
-                          <div className="row-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            <button type="button" onClick={() => void copyWhatsapp(req)}>WA</button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const file = await exportBbmPdf(req, visibleColumns)
-                                setMessage(`PDF diunduh: ${file}`)
-                              }}
-                            >
-                              PDF
-                            </button>
-                            {canModify && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingDoc(req)
-                                  setDraft(req)
-                                  setTab('form')
-                                }}
-                              >
-                                {isFinal ? 'Ubah Final' : 'Sunting'}
-                              </button>
+                            {req.pendingSync && (
+                              <span className="badge" style={{ marginLeft: 6, background: '#fff3cd', color: '#7a4b00' }}>
+                                Antrean Offline
+                              </span>
                             )}
-                            {isFinal && canModifyFinalRecord(user) && (
+                            {req.offlineFinalized && (
+                              <div><small className="muted">Harga perkiraan offline</small></div>
+                            )}
+                          </td>
+                          <td>
+                            <div className="row-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              <button type="button" onClick={() => void copyWhatsapp(req)}>WA</button>
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  const reason = window.prompt('Alasan membatalkan finalisasi (kembali ke draft):', '')
-                                  if (!reason || reason.trim().length < 3) return
-                                  try {
-                                    await unfinalizeBbmRequest(user, req, reason)
-                                    setMessage('Permintaan BBM dikembalikan ke draft.')
-                                    await loadAll()
-                                  } catch (e) {
-                                    setError(e instanceof Error ? e.message : 'Gagal membatalkan finalisasi.')
-                                  }
+                                  const file = await exportBbmPdf(req, visibleColumns)
+                                  setMessage(`PDF diunduh: ${file}`)
                                 }}
                               >
-                                Batal Final
+                                PDF
                               </button>
-                            )}
-                            {canModify && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const reason = window.prompt('Alasan hapus (soft delete, dapat dipulihkan):', '')
-                                  if (!reason || reason.trim().length < 3) return
-                                  try {
-                                    await softDeleteBbmRequest(user, req, reason)
-                                    setMessage('Permintaan BBM ditandai terhapus (soft delete).')
-                                    await loadAll()
-                                  } catch (e) {
-                                    setError(e instanceof Error ? e.message : 'Gagal menghapus.')
-                                  }
-                                }}
-                              >
-                                Hapus
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                              {canModify && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingDoc(req)
+                                    setDraft(req)
+                                    setTab('form')
+                                  }}
+                                >
+                                  {isFinal ? 'Ubah Final' : 'Sunting'}
+                                </button>
+                              )}
+                              {isFinal && canModifyFinalRecord(user) && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const reason = window.prompt('Alasan membatalkan finalisasi (kembali ke draft):', '')
+                                    if (!reason || reason.trim().length < 3) return
+                                    try {
+                                      await unfinalizeBbmRequest(user, req, reason)
+                                      setMessage('Permintaan BBM dikembalikan ke draft.')
+                                      await loadAll()
+                                    } catch (e) {
+                                      setError(e instanceof Error ? e.message : 'Gagal membatalkan finalisasi.')
+                                    }
+                                  }}
+                                >
+                                  Batal Final
+                                </button>
+                              )}
+                              {canModify && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const reason = window.prompt('Alasan hapus (soft delete, dapat dipulihkan):', '')
+                                    if (!reason || reason.trim().length < 3) return
+                                    try {
+                                      await softDeleteBbmRequest(user, req, reason)
+                                      setMessage('Permintaan BBM ditandai terhapus (soft delete).')
+                                      await loadAll()
+                                    } catch (e) {
+                                      setError(e instanceof Error ? e.message : 'Gagal menghapus.')
+                                    }
+                                  }}
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePaginationFooter
+                visibleCount={requestPager.visibleCount}
+                totalCount={requestPager.totalCount}
+                hasMore={requestPager.hasMore}
+                loading={busy}
+                itemLabel="permintaan BBM"
+                onLoadMore={requestPager.loadMore}
+              />
+            </>
           )}
         </div>
       )}

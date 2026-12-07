@@ -5,6 +5,10 @@ import { qcApi } from './api'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { canModifyFinalRecord, logFinalRecordChanges, markSoftDeleteRestored } from './finalRecordGovernance'
 import { formatWitTimestamp, witToday } from './witTime'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
 import type { User } from './types'
 
 type SoftDeleteRow = {
@@ -42,6 +46,7 @@ export function ActivityLogs({ user }: { user?: User }) {
   const [busy, setBusy] = useState(false)
   const [restoringId, setRestoringId] = useState('')
   const [query, setQuery] = useState('')
+  const debouncedQuery = useDebouncedValue(query)
   const [actorFilter, setActorFilter] = useState('ALL')
   const [actionFilter, setActionFilter] = useState('ALL')
   const [dateFilter, setDateFilter] = useState('')
@@ -118,8 +123,14 @@ export function ActivityLogs({ user }: { user?: User }) {
     if (actorFilter !== 'ALL' && String(log.Username || log.FullName || '').trim() !== actorFilter) return false
     if (actionFilter !== 'ALL' && String(log.ActionType || '').trim() !== actionFilter) return false
     if (dateFilter && logDateKeyWit(log.Timestamp) !== dateFilter) return false
-    return !query.trim() || JSON.stringify(log).toLowerCase().includes(query.toLowerCase())
-  }), [logs, query, actorFilter, actionFilter, dateFilter])
+    return !debouncedQuery.trim() || JSON.stringify(log).toLowerCase().includes(debouncedQuery.toLowerCase())
+  }), [logs, debouncedQuery, actorFilter, actionFilter, dateFilter])
+  const logPager = useProgressiveRows(filtered, {
+    sortComparator: (a, b) => String(b.Timestamp || '').localeCompare(String(a.Timestamp || '')),
+    sortDirection: 'desc',
+    getId: (log) => String(log.AuditId || log.id || log.Timestamp || ''),
+    resetKey: `${debouncedQuery}|${actorFilter}|${actionFilter}|${dateFilter}`,
+  })
   const activeSoftDeleted = useMemo(() => deletedRows.filter(r => !r.dipulihkanOleh && (RESTORABLE_TABLES.has(r.tabel) || r.tabel === 'qc_records')), [deletedRows])
 
   return <section>
@@ -159,6 +170,14 @@ export function ActivityLogs({ user }: { user?: User }) {
         </table>
       </div>
     </div>}
-    <div className="table-wrap activity-log-table"><table><thead><tr><th>Waktu (WIT)</th><th>User</th><th>Role</th><th>Aksi</th><th>Deskripsi</th><th>Device</th><th>Sumber</th></tr></thead><tbody>{filtered.map((log, i) => <tr key={String(log.AuditId || i)}><td><span className="log-time">{formatLogTime(log.Timestamp)}</span></td><td>{String(log.FullName || log.Username || '-')}<br /><small>{String(log.Username || '')}</small></td><td>{String(log.Role || '-')}</td><td>{String(log.ActionType || '-')}</td><td>{String(log.Description || '-')}</td><td>{String(log.IP_Device || '-')}</td><td>{String(log.Source || '-')}</td></tr>)}{!filtered.length && <tr><td colSpan={7} className="empty">Tidak ada log yang cocok.</td></tr>}</tbody></table></div>
+    <div className="table-wrap activity-log-table"><table><thead><tr><th>Waktu (WIT)</th><th>User</th><th>Role</th><th>Aksi</th><th>Deskripsi</th><th>Device</th><th>Sumber</th></tr></thead><tbody>{busy && !logs.length ? <TableSkeletonRows columns={7} label="Memuat activity logs…" /> : logPager.visibleRows.map((log, i) => <tr key={String(log.AuditId || i)}><td><span className="log-time">{formatLogTime(log.Timestamp)}</span></td><td>{String(log.FullName || log.Username || '-')}<br /><small>{String(log.Username || '')}</small></td><td>{String(log.Role || '-')}</td><td>{String(log.ActionType || '-')}</td><td>{String(log.Description || '-')}</td><td>{String(log.IP_Device || '-')}</td><td>{String(log.Source || '-')}</td></tr>)}{!busy && !filtered.length && <tr><td colSpan={7} className="empty">Tidak ada log yang cocok.</td></tr>}</tbody></table></div>
+    <TablePaginationFooter
+      visibleCount={logPager.visibleCount}
+      totalCount={logPager.totalCount}
+      hasMore={logPager.hasMore}
+      loading={busy}
+      itemLabel="log"
+      onLoadMore={logPager.loadMore}
+    />
   </section>
 }

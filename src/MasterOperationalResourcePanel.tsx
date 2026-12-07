@@ -6,6 +6,10 @@ import { canEditAccess } from './accessControl'
 import { OPERATIONAL_RESOURCE_COLLECTIONS, type OperationalResourceKind } from './masterOperationalResources'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_RESOURCE } from './excelExchange'
 import NozzleSpecificationImportPanel from './NozzleSpecificationImportPanel'
 import { NOZZLE_SPEC_COLLECTION,matchingNozzleCode,nozzleSpecFromData,type NozzleSpec } from './nozzlePerformance'
@@ -62,6 +66,8 @@ export default function MasterOperationalResourcePanel({user}:Props){
   const[unitRows,setUnitRows]=useState<Row[]>([])
   const[nozzleSpecs,setNozzleSpecs]=useState<NozzleSpec[]>([])
   const[value,setValue]=useState('')
+  const[search,setSearch]=useState('')
+  const debouncedSearch=useDebouncedValue(search)
   const[parentUnitId,setParentUnitId]=useState('')
   const[editingId,setEditingId]=useState('')
   const[busy,setBusy]=useState(false)
@@ -88,8 +94,13 @@ export default function MasterOperationalResourcePanel({user}:Props){
     finally{setBusy(false)}
   }
 
-  useEffect(()=>{setValue('');setParentUnitId('');setEditingId('');setMessage('');void load()},[kind])
+  useEffect(()=>{setValue('');setSearch('');setParentUnitId('');setEditingId('');setMessage('');void load()},[kind])
 
+  const filteredRows=useMemo(()=>{
+    const q=debouncedSearch.trim().toLowerCase()
+    return rows.filter(r=>!q||`${r.name} ${r.parentUnitName||''}`.toLowerCase().includes(q))
+  },[rows,debouncedSearch])
+  const rowPager=useProgressiveRows(filteredRows,{getId:r=>r.id,resetKey:`${kind}|${debouncedSearch}`})
   const activeCount=useMemo(()=>rows.filter(row=>row.active).length,[rows])
   // Importing manufacturer specifications never silently changes manual ACTIVE/INACTIVE.
   // Offer an explicit one-click repair for models with a validated specification but no active master alias.
@@ -170,6 +181,8 @@ export default function MasterOperationalResourcePanel({user}:Props){
 
   function startEdit(row:Row){if(isClassification){setMessage('Type/Category bersifat referensi. Untuk mengganti nama, tambahkan nilai baru kemudian nonaktifkan nilai lama agar Activity lama tidak berubah.');return}setEditingId(row.id);setValue(row.name);setParentUnitId(row.parentUnitId||'')}
 
+  const colCount=kind==='unit_number'||kind==='nozzle'?4:3
+
   return <section className="master-resource-panel">
     <div className="section-head master-resource-title"><div><div className="eyebrow">FIRESTORE INPUT MASTER</div><h2>Master Resource Operasional</h2></div><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div>
 
@@ -225,11 +238,13 @@ export default function MasterOperationalResourcePanel({user}:Props){
         }
         await load(`Impor Master Resource selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`)
         return {applied,skipped}
-      }:undefined}/>{kind==='nozzle'&&inactiveWithSpecs.length>0&&canEditAccess(user,'data_master_activity_resources')&&<button type="button" className="nozzle-reactivate-action" disabled={busy} onClick={()=>void activateImportedNozzles()}>Aktifkan {inactiveWithSpecs.length} nozzle dari Excel</button>}<span className="badge">{rows.length} data</span></div></div>
+      }:undefined}/>{kind==='nozzle'&&inactiveWithSpecs.length>0&&canEditAccess(user,'data_master_activity_resources')&&<button type="button" className="nozzle-reactivate-action" disabled={busy} onClick={()=>void activateImportedNozzles()}>Aktifkan {inactiveWithSpecs.length} nozzle dari Excel</button>}<span className="badge">{filteredRows.length} data</span></div></div>
+      <div style={{marginBottom:10}}><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={`Cari ${meta.singular}…`} style={{width:'100%',maxWidth:360}}/></div>
       <div className="table-wrap"><table><thead><tr><th>{meta.singular}</th>{kind==='unit_number'&&<th>Jenis Unit / Equipment</th>}{kind==='nozzle'&&<th>Spesifikasi Excel</th>}<th>Status</th><th>Aksi</th></tr></thead><tbody>
-        {rows.map(row=><tr key={row.id}><td><strong>{row.name}</strong></td>{kind==='unit_number'&&<td>{row.parentUnitName||'-'}</td>}{kind==='nozzle'&&<td>{(()=>{const spec=nozzleSpecs.find(item=>matchingNozzleCode(row.name,item.code));const aliases=rows.filter(item=>matchingNozzleCode(item.name,row.name));return <div className="nozzle-resource-spec-status">{spec?<span className="nozzle-spec-exists">✓ {spec.points.length} tekanan · {spec.code}</span>:<span className="muted">Belum ada data</span>}{aliases.length>1&&<small className="nozzle-spec-duplicate">{aliases.length} nama untuk model sama</small>}</div>})()}</td>}<td><span className="badge">{row.active?'ACTIVE':'INACTIVE'}</span>{kind==='nozzle'&&!row.active&&nozzleSpecs.some(item=>matchingNozzleCode(row.name,item.code))&&<small className="nozzle-inactive-note">Spesifikasi tersedia, tetapi nozzle dinonaktifkan.</small>}</td><td><div className="row-actions"><button type="button" disabled={isClassification} title={isClassification?'Buat nilai baru lalu nonaktifkan nilai lama untuk menjaga histori':'Edit'} onClick={()=>startEdit(row)}>Edit</button><button type="button" onClick={()=>void toggle(row)}>{row.active?'Nonaktifkan':'Aktifkan'}</button><button type="button" className="danger" disabled={user.role!=='owner'||isClassification} onClick={()=>void remove(row)}>Hapus</button></div></td></tr>)}
-        {!rows.length&&<tr><td colSpan={kind==='unit_number'||kind==='nozzle'?4:3} className="empty">Belum ada data {meta.singular}.</td></tr>}
+        {busy&&!rows.length?<TableSkeletonRows columns={colCount} label={`Memuat ${meta.title}…`}/>:rowPager.visibleRows.map(row=><tr key={row.id}><td><strong>{row.name}</strong></td>{kind==='unit_number'&&<td>{row.parentUnitName||'-'}</td>}{kind==='nozzle'&&<td>{(()=>{const spec=nozzleSpecs.find(item=>matchingNozzleCode(row.name,item.code));const aliases=rows.filter(item=>matchingNozzleCode(item.name,row.name));return <div className="nozzle-resource-spec-status">{spec?<span className="nozzle-spec-exists">✓ {spec.points.length} tekanan · {spec.code}</span>:<span className="muted">Belum ada data</span>}{aliases.length>1&&<small className="nozzle-spec-duplicate">{aliases.length} nama untuk model sama</small>}</div>})()}</td>}<td><span className="badge">{row.active?'ACTIVE':'INACTIVE'}</span>{kind==='nozzle'&&!row.active&&nozzleSpecs.some(item=>matchingNozzleCode(row.name,item.code))&&<small className="nozzle-inactive-note">Spesifikasi tersedia, tetapi nozzle dinonaktifkan.</small>}</td><td><div className="row-actions"><button type="button" disabled={isClassification} title={isClassification?'Buat nilai baru lalu nonaktifkan nilai lama untuk menjaga histori':'Edit'} onClick={()=>startEdit(row)}>Edit</button><button type="button" onClick={()=>void toggle(row)}>{row.active?'Nonaktifkan':'Aktifkan'}</button><button type="button" className="danger" disabled={user.role!=='owner'||isClassification} onClick={()=>void remove(row)}>Hapus</button></div></td></tr>)}
+        {!busy&&!filteredRows.length&&<tr><td colSpan={colCount} className="empty">Belum ada data {meta.singular}.</td></tr>}
       </tbody></table></div>
+      <TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="data" onLoadMore={rowPager.loadMore}/>
     </div>
     </>}
   </section>

@@ -12,6 +12,10 @@ import { loadCollectionOfflineAware } from './firestoreOfflineRead'
 import { monthDays } from './planWeek'
 import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
 import PageTabs from './components/PageTabs'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 import PlanOfflineBanner from './PlanOfflineBanner'
 import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
@@ -144,15 +148,22 @@ export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }
     [dailyPlans, dailyReports, qcRecords, todayWit, localResolvedIds],
   )
 
+  const debouncedSearch = useDebouncedValue(search)
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = debouncedSearch.trim().toLowerCase()
     return detected.items.filter(item => {
       if (kindFilter !== 'all' && item.kind !== kindFilter) return false
       if (!q) return true
       return [item.date, item.pid, item.activity, item.label, item.responsible, item.summary, item.existingNote]
         .some(value => value.toLowerCase().includes(q))
     })
-  }, [detected.items, kindFilter, search])
+  }, [detected.items, kindFilter, debouncedSearch])
+
+  const unclearPager = useProgressiveRows(filtered, {
+    getId: item => item.id,
+    resetKey: `${month}|${kindFilter}|${debouncedSearch}`,
+  })
 
   function openModal(item: UnclearWorkItem, mode: ActionModalState['mode']) {
     setModal({ item, mode })
@@ -338,7 +349,25 @@ export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }
           />
         </label>
 
-        {busy && <p className="muted" role="status">Memeriksa data rencana, realisasi, dan QC pada {month}…</p>}
+        {busy && (
+          <div className="table-wrap" style={{ maxHeight: 620, overflow: 'auto' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Tanggal (WIT)</th>
+                  <th>Jenis Masalah</th>
+                  <th>Paddock &amp; Activity</th>
+                  <th>Angka (Ha)</th>
+                  <th>Perlu Menjawab</th>
+                  <th>Tindakan Cepat</th>
+                </tr>
+              </thead>
+              <tbody>
+                <TableSkeletonRows columns={6} label={`Memeriksa data rencana, realisasi, dan QC pada ${month}…`} />
+              </tbody>
+            </table>
+          </div>
+        )}
 
         {!busy && detected.summary.total === 0 && (
           <div className="prd-pending-banner is-calm" style={{ marginBottom: 0 }}>
@@ -354,99 +383,109 @@ export default function UnclearWorkWorkspace({ user, onOpenDaily, onOpenActual }
         )}
 
         {!busy && filtered.length > 0 && (
-          <div className="table-wrap" style={{ maxHeight: 620, overflow: 'auto' }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Tanggal (WIT)</th>
-                  <th>Jenis Masalah</th>
-                  <th>Paddock &amp; Activity</th>
-                  <th>Angka (Ha)</th>
-                  <th>Perlu Menjawab</th>
-                  <th>Tindakan Cepat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map(item => (
-                  <tr key={item.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <strong>{item.date || '—'}</strong>
-                    </td>
-                    <td>
-                      <span
-                        className={
-                          'status-pill ' +
-                          (item.severity === 'high' ? 'danger' : item.severity === 'medium' ? 'warning' : 'neutral')
-                        }
-                      >
-                        <span className="status-dot" aria-hidden="true" />
-                        {item.label}
-                      </span>
-                      <div style={{ fontSize: 12, color: 'var(--teks-lembut)', marginTop: 4 }}>{item.summary}</div>
-                    </td>
-                    <td>
-                      <strong>{item.pid}</strong>
-                      <div style={{ fontSize: 13 }}>{item.activity}</div>
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap', fontSize: 13 }}>
-                      <div>Plan: <strong>{fmtHa(item.planAreaHa)}</strong></div>
-                      <div>Aktual: <strong>{fmtHa(item.actualAreaHa)}</strong></div>
-                      <div>Selisih: <strong>{fmtHa(item.varianceHa)}</strong></div>
-                    </td>
-                    <td>
-                      <strong>{item.responsible}</strong>
-                    </td>
-                    <td>
-                      <div className="row-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {(item.kind === 'cancelled_without_reason' ||
-                          item.kind === 'shortfall_without_note' ||
-                          item.kind === 'actual_without_plan') && (
-                          <button type="button" onClick={() => openModal(item, 'clarify')}>
-                            Isi Alasan
-                          </button>
-                        )}
-                        {item.kind === 'overdue_plan' && item.entityType === 'daily_plan' && canEditDaily && (
-                          <button type="button" onClick={() => openModal(item, 'cancel')}>
-                            Tandai Batal
-                          </button>
-                        )}
-                        <button type="button" onClick={() => openModal(item, 'review')}>
-                          Tandai Diperiksa
-                        </button>
-                        {(item.kind === 'overdue_plan' || item.kind === 'shortfall_without_note') && (
-                          <button type="button" disabled={actionBusy} onClick={() => void quickComplete(item)}>
-                            Tandai Selesai
-                          </button>
-                        )}
-                        {item.entityType === 'daily_plan' && canViewDaily && onOpenDaily && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenDaily({
-                                date: item.date,
-                                dailyPlanId: item.entityId,
-                                pid: item.pid === '—' ? '' : item.pid,
-                                monthlyPlanLineId: '',
-                              })
-                            }
-                          >
-                            Buka Daily Plan →
-                          </button>
-                        )}
-                        {(item.kind === 'overdue_plan' || item.kind === 'qc_unrecorded_in_plan') &&
-                          canViewActual &&
-                          onOpenActual && (
-                            <button type="button" onClick={onOpenActual}>
-                              Lengkapi Realisasi →
+          <>
+            <div className="table-wrap" style={{ maxHeight: 620, overflow: 'auto' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tanggal (WIT)</th>
+                    <th>Jenis Masalah</th>
+                    <th>Paddock &amp; Activity</th>
+                    <th>Angka (Ha)</th>
+                    <th>Perlu Menjawab</th>
+                    <th>Tindakan Cepat</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unclearPager.visibleRows.map(item => (
+                    <tr key={item.id}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <strong>{item.date || '—'}</strong>
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            'status-pill ' +
+                            (item.severity === 'high' ? 'danger' : item.severity === 'medium' ? 'warning' : 'neutral')
+                          }
+                        >
+                          <span className="status-dot" aria-hidden="true" />
+                          {item.label}
+                        </span>
+                        <div style={{ fontSize: 12, color: 'var(--teks-lembut)', marginTop: 4 }}>{item.summary}</div>
+                      </td>
+                      <td>
+                        <strong>{item.pid}</strong>
+                        <div style={{ fontSize: 13 }}>{item.activity}</div>
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: 13 }}>
+                        <div>Plan: <strong>{fmtHa(item.planAreaHa)}</strong></div>
+                        <div>Aktual: <strong>{fmtHa(item.actualAreaHa)}</strong></div>
+                        <div>Selisih: <strong>{fmtHa(item.varianceHa)}</strong></div>
+                      </td>
+                      <td>
+                        <strong>{item.responsible}</strong>
+                      </td>
+                      <td>
+                        <div className="row-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {(item.kind === 'cancelled_without_reason' ||
+                            item.kind === 'shortfall_without_note' ||
+                            item.kind === 'actual_without_plan') && (
+                            <button type="button" onClick={() => openModal(item, 'clarify')}>
+                              Isi Alasan
                             </button>
                           )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          {item.kind === 'overdue_plan' && item.entityType === 'daily_plan' && canEditDaily && (
+                            <button type="button" onClick={() => openModal(item, 'cancel')}>
+                              Tandai Batal
+                            </button>
+                          )}
+                          <button type="button" onClick={() => openModal(item, 'review')}>
+                            Tandai Diperiksa
+                          </button>
+                          {(item.kind === 'overdue_plan' || item.kind === 'shortfall_without_note') && (
+                            <button type="button" disabled={actionBusy} onClick={() => void quickComplete(item)}>
+                              Tandai Selesai
+                            </button>
+                          )}
+                          {item.entityType === 'daily_plan' && canViewDaily && onOpenDaily && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDaily({
+                                  date: item.date,
+                                  dailyPlanId: item.entityId,
+                                  pid: item.pid === '—' ? '' : item.pid,
+                                  monthlyPlanLineId: '',
+                                })
+                              }
+                            >
+                              Buka Daily Plan →
+                            </button>
+                          )}
+                          {(item.kind === 'overdue_plan' || item.kind === 'qc_unrecorded_in_plan') &&
+                            canViewActual &&
+                            onOpenActual && (
+                              <button type="button" onClick={onOpenActual}>
+                                Lengkapi Realisasi →
+                              </button>
+                            )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePaginationFooter
+              visibleCount={unclearPager.visibleCount}
+              totalCount={unclearPager.totalCount}
+              hasMore={unclearPager.hasMore}
+              loading={busy}
+              itemLabel="pekerjaan"
+              onLoadMore={unclearPager.loadMore}
+            />
+          </>
         )}
       </div>
 

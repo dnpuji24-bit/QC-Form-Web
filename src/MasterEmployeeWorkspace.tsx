@@ -7,6 +7,10 @@ import MasterResourceImportPanel from './MasterResourceImportPanel'
 import PageTabs from './components/PageTabs'
 import PlanOfflineBanner from './PlanOfflineBanner'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_KARYAWAN } from './excelExchange'
 import {buildOrgChartTree,validateSupervisorAssignment,type OrgTreeNode} from './orgChart'
 
@@ -53,6 +57,7 @@ function OrgBranch({node}:{node:OrgTreeNode}){
 export default function MasterEmployeeWorkspace({user}:{user:User}){
   const [rows,setRows]=useState<Employee[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const [search,setSearch]=useState(''),[showImport,setShowImport]=useState(false)
+  const debouncedSearch=useDebouncedValue(search)
   const [tab,setTab]=useState<Tab>('list')
   const [editing,setEditing]=useState<Employee|null>(null)
   const [editJobTitle,setEditJobTitle]=useState('')
@@ -82,9 +87,11 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   useEffect(()=>{void load()},[])
 
   const filtered=useMemo(()=>{
-    const q=search.trim().toLowerCase()
+    const q=debouncedSearch.trim().toLowerCase()
     return rows.filter(x=>!q||[x.employeeId,x.fullName,x.jobTitle,x.unitCode,x.implement,x.front,x.shift,x.supervisorName,x.supervisorEmployeeId].some(v=>v.toLowerCase().includes(q)))
-  },[rows,search])
+  },[rows,debouncedSearch])
+
+  const rowPager=useProgressiveRows(filtered,{getId:r=>r.id,resetKey:debouncedSearch})
 
   const orgRoots=useMemo(()=>buildOrgChartTree(rows),[rows])
 
@@ -235,10 +242,9 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
       <label style={{display:'grid',gap:5,marginTop:12}}>Cari Employee ID, nama, jabatan, unit, Front, Shift atau atasan
         <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari karyawan…"/>
       </label>
-      {busy&&<p className="muted">Memuat Master Karyawan…</p>}
       <div className="table-wrap" style={{marginTop:12,maxHeight:620,overflow:'auto'}}>
         <table><thead><tr><th>Employee ID</th><th>Nama</th><th>Jabatan</th><th>Atasan Langsung</th><th>Unit Code</th><th>Front</th><th>Shift</th><th>Status</th>{canEdit&&<th>Aksi</th>}</tr></thead>
-          <tbody>{filtered.map(x=><tr key={x.id}>
+          <tbody>{busy&&!rows.length?<TableSkeletonRows columns={canEdit?9:8} label="Memuat Master Karyawan…"/>:rowPager.visibleRows.map(x=><tr key={x.id}>
             <td>{x.employeeId||<span style={{color:'#b45309'}}>Belum ada</span>}</td><td><strong>{x.fullName}</strong></td>
             <td>{x.jobTitle||'—'}</td>
             <td>{x.supervisorName?(x.supervisorEmployeeId?`${x.supervisorName} (${x.supervisorEmployeeId})`:x.supervisorName):'—'}</td>
@@ -250,7 +256,7 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
         </table>
       </div>
       {!filtered.length&&!busy&&<p className="muted">{rows.length?'Tidak ada karyawan yang cocok.':'Belum ada data karyawan. Gunakan Import Karyawan untuk membaca Sheet1.'}</p>}
-      <small className="muted">Menampilkan {filtered.length} dari {rows.length} karyawan.</small>
+      <TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="karyawan" onLoadMore={rowPager.loadMore}/>
     </div>}
   </section>
 }
