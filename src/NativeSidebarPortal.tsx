@@ -34,6 +34,7 @@ import {
 import { applyUserPreferences, hydrateUserPreferencesFromFirestore, loadUserPreferences, subscribeUserPreferences } from './userPreferences'
 import { formatOfflineVerifiedAge, formatWitTimestamp } from './witTime'
 import { revokeSessionBestEffort } from './qcSessionRevokeClient'
+import { extractRequestedPortalRoute, resolvePortalRouteAccess } from './portalRouteGuard.mjs'
 import './native-sidebar.css'
 
 const CultivatorForm=lazy(()=>import('./CultivatorForm'))
@@ -51,6 +52,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
  const [reportTab,setReportTab]=useState<ReportTab>('summary')
  const [logoutBusy,setLogoutBusy]=useState(false)
  const [error,setError]=useState('')
+ const [routeNotice,setRouteNotice]=useState('')
  const [calendarAnchor,setCalendarAnchor]=useState<{date:string;monthView:boolean}>()
  const [calendarJump,setCalendarJump]=useState<DailyPlanJump|null>(null)
  const [offlineAgeLabel,setOfflineAgeLabel]=useState('')
@@ -84,6 +86,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
 
  const allowed=(item:NavDestination)=>item.keys.some(key=>canViewAccess(user,key))
  const destinations=ALL_NAV_DESTINATIONS.filter(allowed)
+ const allowedKey=destinations.map(x=>x.id).join(',')
  const canUsers=user.role==='owner'&&!offline
  const current=selected==='home'||(selected==='users'&&canUsers)||destinations.some(x=>x.id===selected)?selected:'home'
  const cultivatorActive=current==='qc/cultivator'
@@ -91,6 +94,35 @@ export default function NativeSidebarPortal({user}:{user:User}){
  const planActive=current.startsWith('plan/')&&current!=='plan/bkm'&&current!=='plan/unclear'
 
  useEffect(()=>{if(current!==selected)setSelected(current)},[current,selected])
+ useEffect(()=>{
+  const syncFromLocation=()=>{
+   const requested=extractRequestedPortalRoute(window.location)
+   if(!requested)return
+   const allowedIds=allowedKey?allowedKey.split(','):[]
+   const decision=resolvePortalRouteAccess(requested,{role:user.role,offline,allowedIds})
+   if(!decision.allowed){
+    setRouteNotice(decision.message)
+    setSelected('home')
+    try{window.history.replaceState(null,'',window.location.pathname+'#home')}catch{}
+    return
+   }
+   setRouteNotice('')
+   let target=decision.targetId
+   if(target==='summary'){target='reports';setReportTab('summary')}
+   else if(target==='calendar'){target='reports';setReportTab('calendar')}
+   if(target==='qc/cultivator')setCultivatorOpened(true)
+   else if(target.startsWith('qc/')){setQcView(target.slice(3) as QcWorkspaceView);setQcOpened(true)}
+   if(target.startsWith('plan/')&&target!=='plan/bkm'&&target!=='plan/unclear'){setPlanView(target.slice(5) as PlanTab);setPlanOpened(true)}
+   setSelected(target)
+  }
+  syncFromLocation()
+  window.addEventListener('hashchange',syncFromLocation)
+  window.addEventListener('popstate',syncFromLocation)
+  return()=>{
+   window.removeEventListener('hashchange',syncFromLocation)
+   window.removeEventListener('popstate',syncFromLocation)
+  }
+ },[user.role,offline,allowedKey])
  useEffect(()=>{
   if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
    content.current?.animate([{transform:'translateY(9px)',opacity:.82},{transform:'translateY(0)',opacity:1}],{duration:220,easing:'ease-out'})
@@ -102,7 +134,13 @@ export default function NativeSidebarPortal({user}:{user:User}){
   let id=rawId
   if(rawId==='summary'){id='reports';setReportTab('summary')}
   else if(rawId==='calendar'){id='reports';setReportTab('calendar')}
-  if(id!=='home'&&!(id==='users'&&canUsers)&&!destinations.some(x=>x.id===id))return
+  if(id!=='home'&&!(id==='users'&&canUsers)&&!destinations.some(x=>x.id===id)){
+   if(id==='users'){
+    setRouteNotice(offline?'Halaman Pengguna & Hak Akses memerlukan koneksi online untuk verifikasi server.':'Akses ditolak: halaman Pengguna & Hak Akses hanya dapat dibuka oleh Owner.')
+   }
+   return
+  }
+  setRouteNotice('')
   if(recordHistory&&id!==current){
    setHistory(prev=>[...prev.slice(-19),current])
   }
@@ -113,6 +151,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
   if(rawId!=='calendar')setCalendarAnchor(undefined)
   if(id==='plan/daily')setCalendarJump(null)
   setSelected(id)
+  try{window.history.replaceState(null,'',window.location.pathname+'#'+id)}catch{}
   if(window.innerWidth<800)setCollapsed(true)
  }
 
@@ -204,6 +243,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
    </header>
    <main className="qc-sidebar-content" ref={content}>
     {error&&<Alert type="error" title={error}/>}
+    {routeNotice&&<Alert type="warning" showIcon closable onClose={()=>setRouteNotice('')} title={routeNotice} style={{marginBottom:12}}/>}
     {current==='home'&&<PortalHome user={user} offline={offline} groups={[
       {label:'Form QC',items:NAV_QC_ITEMS.filter(allowed)},
       {label:'Plan',items:NAV_PLAN_ITEMS.filter(allowed)},

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readdirSync,readFileSync,statSync} from 'node:fs'
 import {join} from 'node:path'
 import {test} from 'node:test'
+import {extractRequestedPortalRoute,normalizePortalRoute,resolvePortalRouteAccess} from '../src/portalRouteGuard.mjs'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 test('Users & Access offers searchable spreadsheet-style controls and separate Owner confirmation',()=>{
  const ui=read('src/NativeUsersAccess.tsx')
@@ -159,6 +160,53 @@ test('account operations (karyawan_id linking, account creation), detailed audit
  assert.match(rules,/adminAuditMatches\(next\.adminAuditId,'resetPassword',uid,'requested','link_sent'\)/)
  assert.match(block('qc_admin_audit'),/'resetPassword'/)
 })
+test('Gelombang 4: direct-URL route guard blocks non-Owner & offline access to Users & Access across hash, query, and pathname',()=>{
+ assert.equal(normalizePortalRoute('#users'),'users')
+ assert.equal(normalizePortalRoute('/react/users-access/'),'users')
+ assert.equal(normalizePortalRoute('/pengguna/hak-akses'),'users')
+ assert.equal(extractRequestedPortalRoute({hash:'#users',search:'',pathname:'/react/'}),'users')
+ assert.equal(extractRequestedPortalRoute({hash:'',search:'?page=users_access',pathname:'/react/'}),'users')
+ assert.equal(extractRequestedPortalRoute({hash:'',search:'',pathname:'/react/pengguna'}),'users')
+ assert.equal(extractRequestedPortalRoute({hash:'',search:'',pathname:'/react/index.html'}),'')
+ for(const role of ['admin','manager','asisten','mandor_spraying','mandor_fertilizer','pengunjung']){
+   const denied=resolvePortalRouteAccess('users',{role,offline:false,allowedIds:['qc/records','reports']})
+   assert.equal(denied.allowed,false,role+' must not access users')
+   assert.equal(denied.targetId,'home')
+   assert.equal(denied.reason,'owner_only')
+ }
+ const offlineOwner=resolvePortalRouteAccess('users',{role:'owner',offline:true,allowedIds:['qc/records']})
+ assert.equal(offlineOwner.allowed,false)
+ assert.equal(offlineOwner.reason,'offline')
+ const onlineOwner=resolvePortalRouteAccess('users',{role:'owner',offline:false,allowedIds:['qc/records']})
+ assert.equal(onlineOwner.allowed,true)
+ assert.equal(onlineOwner.targetId,'users')
+ const forbiddenOther=resolvePortalRouteAccess('company',{role:'mandor_spraying',offline:false,allowedIds:['qc/records']})
+ assert.equal(forbiddenOther.allowed,false)
+ assert.equal(forbiddenOther.reason,'forbidden')
+ const allowedOther=resolvePortalRouteAccess('qc/records',{role:'mandor_spraying',offline:false,allowedIds:['qc/records']})
+ assert.equal(allowedOther.allowed,true)
+ assert.equal(allowedOther.targetId,'qc/records')
+})
+test('Gelombang 4: portal route guard, defense-in-depth Owner denial, Users/Matrix/Riwayat polish, and 360px CSS are wired',()=>{
+ const portal=read('src/NativeSidebarPortal.tsx')
+ const ui=read('src/NativeUsersAccess.tsx')
+ const css=read('src/native-users-access.css')
+ assert.match(portal,/extractRequestedPortalRoute\(window\.location\)/)
+ assert.match(portal,/resolvePortalRouteAccess\(requested/)
+ assert.match(portal,/addEventListener\('hashchange'/)
+ assert.match(portal,/addEventListener\('popstate'/)
+ assert.match(portal,/routeNotice/)
+ assert.match(ui,/data-owner-denied="true"/)
+ assert.match(ui,/Filter Status/)
+ assert.match(ui,/ua-matrix-cell-btn/)
+ assert.match(ui,/Hanya yang berubah/)
+ assert.match(ui,/ua-audit-badge/)
+ assert.match(ui,/ua-audit-diff/)
+ assert.match(css,/\.ua-workspace\{[^}]*overflow-x:clip/)
+ assert.match(css,/@media\(max-width:420px\)[\s\S]*\.ua-filters input,\.ua-filters select\{min-height:44px;font-size:16px\}/)
+ assert.match(css,/@media\(max-width:420px\)[\s\S]*\.ua-sticky-col\{min-width:142px;max-width:164px/)
+})
+
 
 
 
