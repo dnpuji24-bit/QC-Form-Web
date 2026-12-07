@@ -115,6 +115,17 @@ service cloud.firestore {
         && audit.action == action && audit.target == target
         && audit.before == before && audit.after == after;
     }
+    function adminAuditMatchesDiff(auditId, action, target) {
+      let audit = getAfter(adminAuditPath(auditId)).data;
+      return auditId is string && auditId.matches('^ua_[A-Za-z0-9_-]{20,80}$')
+        && !exists(adminAuditPath(auditId))
+        && existsAfter(adminAuditPath(auditId))
+        && audit.actorUid == request.auth.uid && audit.createdAt == request.time
+        && audit.action == action && audit.target == target
+        && audit.before is string && audit.before.size() >= 1 && audit.before.size() <= 500
+        && audit.after is string && audit.after.size() >= 1 && audit.after.size() <= 500
+        && audit.before != audit.after;
+    }
     function validKaryawanIdValue(value) {
       return value is string
         && (value == '' || value.matches('^[A-Za-z0-9_-]{1,128}$'));
@@ -163,7 +174,7 @@ service cloud.firestore {
           || modes.get('qc_spray_report_edit','none') != 'edit' && modes.get('qc_spray_report_delete','none') != 'edit'
             && modes.get('qc_fertilizer_report_edit','none') != 'edit' && modes.get('qc_fertilizer_report_delete','none') != 'edit')
         && next.updatedAt == request.time && next.updatedBy == request.auth.uid
-        && adminAuditMatches(next.adminAuditId,'setPermissions',roleId,'template','updated');
+        && adminAuditMatchesDiff(next.adminAuditId,'setPermissions',roleId);
     }
     match /users/{uid} {
       allow read: if activeUser() && (request.auth.uid == uid || role() == 'owner');
@@ -229,8 +240,10 @@ service cloud.firestore {
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.target is string
-        && request.resource.data.before is string
-        && request.resource.data.after is string
+        && request.resource.data.target.size() >= 1 && request.resource.data.target.size() <= 160
+        && request.resource.data.before is string && request.resource.data.before.size() <= 500
+        && request.resource.data.after is string && request.resource.data.after.size() <= 500
+        && request.resource.data.before != request.resource.data.after
         && ((request.resource.data.action in ['setRole','setActive','setKaryawan']
               && existsAfter(/databases/$(database)/documents/users/$(request.resource.data.target))
               && getAfter(/databases/$(database)/documents/users/$(request.resource.data.target)).data.adminAuditId == auditId)
@@ -329,6 +342,7 @@ service cloud.firestore {
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.username == username()
         && request.resource.data.createdAt == request.time
+        && request.resource.data.formType in ['spray','fertilizer','cultivator']
         && request.resource.data.saveType in ['draft','ready','uploaded']
         && getAfter(/databases/$(database)/documents/qc_records/$(request.resource.data.recordId)).data.ownerUid == request.auth.uid
         && getAfter(/databases/$(database)/documents/qc_records/$(request.resource.data.recordId)).data.inputtedBy == username()
@@ -1157,27 +1171,51 @@ service cloud.firestore {
 
     // Immutable audit trail for final-record changes (REKAMAN_UBAH): append-only, nobody can edit or delete.
     match /rekaman_ubah/{auditId} {
-      allow read: if activeUser();
-      allow create: if activeUser()
+      allow read: if activeUser() && profile().data.status in ['approved','APPROVED'];
+      allow create: if activeUser() && profile().data.status in ['approved','APPROVED']
         && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
+        && request.resource.data.keys().hasAll(['tabel','id_rekaman','kolom','nilai_lama','nilai_baru','diubah_oleh','diubah_oleh_uid','waktu_wit','tanggal_wit','waktu','alasan'])
+        && request.resource.data.keys().hasOnly(['tabel','id_rekaman','kolom','nilai_lama','nilai_baru','diubah_oleh','diubah_oleh_uid','waktu_wit','tanggal_wit','waktu','alasan'])
+        && request.resource.data.tabel is string && request.resource.data.tabel.size() >= 1 && request.resource.data.tabel.size() <= 80
+        && request.resource.data.id_rekaman is string && request.resource.data.id_rekaman.size() >= 1 && request.resource.data.id_rekaman.size() <= 160
+        && request.resource.data.kolom is string && request.resource.data.kolom.size() >= 1 && request.resource.data.kolom.size() <= 120
+        && request.resource.data.nilai_lama is string && request.resource.data.nilai_lama.size() <= 2000
+        && request.resource.data.nilai_baru is string && request.resource.data.nilai_baru.size() <= 2000
+        && request.resource.data.nilai_lama != request.resource.data.nilai_baru
+        && request.resource.data.diubah_oleh is string && request.resource.data.diubah_oleh.size() >= 1 && request.resource.data.diubah_oleh.size() <= 120
         && request.resource.data.diubah_oleh_uid == request.auth.uid
-        && request.resource.data.alasan is string
-        && request.resource.data.alasan.size() >= 3
+        && request.resource.data.waktu_wit is string && request.resource.data.waktu_wit.size() >= 10 && request.resource.data.waktu_wit.size() <= 40
+        && request.resource.data.tanggal_wit is string && request.resource.data.tanggal_wit.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.alasan is string && request.resource.data.alasan.size() >= 3 && request.resource.data.alasan.size() <= 500
         && request.resource.data.waktu == request.time;
       allow update, delete: if false;
     }
 
-    // Soft-delete ledger (REKAMAN_HAPUS): append + authorized restore only, never hard-deleted.
+    // Soft-delete ledger (REKAMAN_HAPUS): append + one-time authorized restore only, never hard-deleted.
     match /rekaman_hapus/{hapusId} {
-      allow read: if activeUser();
-      allow create: if activeUser()
+      allow read: if activeUser() && profile().data.status in ['approved','APPROVED'];
+      allow create: if activeUser() && profile().data.status in ['approved','APPROVED']
+        && request.resource.data.keys().hasAll(['tabel','id_rekaman','alasan','dihapus_oleh','dihapus_oleh_uid','waktu_wit','waktu','dipulihkan_oleh','waktu_pulih','snapshot'])
+        && request.resource.data.keys().hasOnly(['tabel','id_rekaman','alasan','dihapus_oleh','dihapus_oleh_uid','waktu_wit','waktu','dipulihkan_oleh','waktu_pulih','snapshot'])
+        && request.resource.data.tabel is string && request.resource.data.tabel.size() >= 1 && request.resource.data.tabel.size() <= 80
+        && request.resource.data.id_rekaman is string && request.resource.data.id_rekaman.size() >= 1 && request.resource.data.id_rekaman.size() <= 160
+        && request.resource.data.alasan is string && request.resource.data.alasan.size() >= 3 && request.resource.data.alasan.size() <= 500
+        && request.resource.data.dihapus_oleh is string && request.resource.data.dihapus_oleh.size() >= 1 && request.resource.data.dihapus_oleh.size() <= 120
         && request.resource.data.dihapus_oleh_uid == request.auth.uid
-        && request.resource.data.alasan is string
-        && request.resource.data.alasan.size() >= 3
-        && request.resource.data.waktu == request.time;
-      allow update: if activeUser()
+        && request.resource.data.waktu_wit is string && request.resource.data.waktu_wit.size() >= 10 && request.resource.data.waktu_wit.size() <= 40
+        && request.resource.data.waktu == request.time
+        && request.resource.data.dipulihkan_oleh == ''
+        && request.resource.data.waktu_pulih == null
+        && (request.resource.data.snapshot == null || request.resource.data.snapshot is map);
+      allow update: if activeUser() && profile().data.status in ['approved','APPROVED']
         && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dipulihkan_oleh','waktu_pulih','waktu_pulih_wit']);
+        && resource.data.get('dipulihkan_oleh','') == ''
+        && resource.data.get('waktu_pulih',null) == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dipulihkan_oleh','waktu_pulih','waktu_pulih_wit'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['dipulihkan_oleh','waktu_pulih','waktu_pulih_wit'])
+        && request.resource.data.dipulihkan_oleh is string && request.resource.data.dipulihkan_oleh.size() >= 1 && request.resource.data.dipulihkan_oleh.size() <= 120
+        && request.resource.data.waktu_pulih_wit is string && request.resource.data.waktu_pulih_wit.size() >= 10 && request.resource.data.waktu_pulih_wit.size() <= 40
+        && request.resource.data.waktu_pulih == request.time;
       allow delete: if false;
     }
 
@@ -1208,10 +1246,24 @@ service cloud.firestore {
 
     // Two-way Excel import/export audit log (IMPORT_BATCH): append-only.
     match /import_batch/{batchId} {
-      allow read: if activeUser();
-      allow create: if activeUser()
+      allow read: if activeUser() && profile().data.status in ['approved','APPROVED'];
+      allow create: if activeUser() && profile().data.status in ['approved','APPROVED']
+        && request.resource.data.keys().hasAll(['username','uid','modul','jenis','berkas','versi_format','jumlah_baris','jumlah_gagal','status','retention_state','waktu_wit','tanggal_wit','waktu'])
+        && request.resource.data.keys().hasOnly(['username','uid','modul','jenis','berkas','versi_format','jumlah_baris','jumlah_gagal','status','berkas_storage_path','storage_bucket','retention_state','waktu_wit','tanggal_wit','waktu'])
+        && request.resource.data.username is string && request.resource.data.username.size() >= 1 && request.resource.data.username.size() <= 120
         && request.resource.data.uid == request.auth.uid
+        && request.resource.data.modul is string && request.resource.data.modul.size() >= 1 && request.resource.data.modul.size() <= 80
         && request.resource.data.jenis in ['impor','ekspor']
+        && request.resource.data.berkas is string && request.resource.data.berkas.size() >= 1 && request.resource.data.berkas.size() <= 240
+        && request.resource.data.versi_format is string && request.resource.data.versi_format.size() >= 1 && request.resource.data.versi_format.size() <= 40
+        && request.resource.data.jumlah_baris is int && request.resource.data.jumlah_baris >= 0
+        && request.resource.data.jumlah_gagal is int && request.resource.data.jumlah_gagal >= 0
+        && request.resource.data.status in ['BERHASIL','SEBAGIAN','GAGAL']
+        && request.resource.data.retention_state == 'full'
+        && (!request.resource.data.keys().hasAny(['berkas_storage_path']) || (request.resource.data.berkas_storage_path is string && request.resource.data.berkas_storage_path.size() >= 1 && request.resource.data.berkas_storage_path.size() <= 500))
+        && (!request.resource.data.keys().hasAny(['storage_bucket']) || (request.resource.data.storage_bucket is string && request.resource.data.storage_bucket.size() >= 1 && request.resource.data.storage_bucket.size() <= 120))
+        && request.resource.data.waktu_wit is string && request.resource.data.waktu_wit.size() >= 10 && request.resource.data.waktu_wit.size() <= 40
+        && request.resource.data.tanggal_wit is string && request.resource.data.tanggal_wit.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.waktu == request.time;
       allow update, delete: if false;
     }
