@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pratinjau Visual UI/UX — Form Input QC</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Scoped visual preview themes (no :root overrides) */
+    .preview-canvas {
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ================= OPSI 1: ORGANIC BIOPHILIC + BENTO ================= */
+    .theme-biophilic {
+      --p-bg: #F0FDF4;
+      --p-card: #FFFFFF;
+      --p-card-alt: #F8FCF9;
+      --p-ink: #14532D;
+      --p-body: #1E293B;
+      --p-muted: #475569;
+      --p-border: #CBE7D5;
+      --p-input-border: #94A3B8;
+      --p-primary: #15803D;
+      --p-primary-soft: #DCFCE7;
+      --p-accent: #A16207;
+      --p-accent-soft: #FEF3C7;
+      --p-accent-bg: #FFFBEB;
+      --p-accent-border: #FCD34D;
+      --p-danger: #DC2626;
+      --p-danger-soft: #FEE2E2;
+      --p-calc-bg: #F1F5F9;
+      --p-radius-card: 18px;
+      --p-radius-sub: 14px;
+      --p-radius-ctrl: 11px;
+      --p-shadow: 0 4px 18px rgba(20, 83, 45, 0.06);
+      --p-chip-radius: 999px;
+      background: radial-gradient(circle at top right, #DCFCE7 0%, #F0FDF4 42%, #F6FAF7 100%);
+      color: var(--p-body);
+    }
+
+    /* ================= OPSI 2: CLEAN HIGH-CONTRAST UTILITY ================= */
+    .theme-utility {
+      --p-bg: #F3F4F6;
+      --p-card: #FFFFFF;
+      --p-card-alt: #F9FAFB;
+      --p-ink: #0F172A;
+      --p-body: #0F172A;
+      --p-muted: #475569;
+      --p-border: #CBD5E1;
+      --p-input-border: #64748B;
+      --p-primary: #166534;
+      --p-primary-soft: #ECFDF5;
+      --p-accent: #B45309;
+      --p-accent-soft: #FEF3C7;
+      --p-accent-bg: #FFFDF7;
+      --p-accent-border: #D97706;
+      --p-danger: #B91C1C;
+      --p-danger-soft: #FEF2F2;
+      --p-calc-bg: #F1F5F9;
+      --p-radius-card: 8px;
+      --p-radius-sub: 6px;
+      --p-radius-ctrl: 6px;
+      --p-shadow: none;
+      --p-chip-radius: 6px;
+      background: var(--p-bg);
+      color: var(--p-body);
+    }
+
+    /* Shared scoped component styles driven by preview tokens */
+    .p-card {
+      background: var(--p-card);
+      border: 1px solid var(--p-border);
+      border-radius: var(--p-radius-card);
+      box-shadow: var(--p-shadow);
+    }
+    .theme-utility .p-card {
+      border-width: 1.5px;
+    }
+    .p-subcard {
+      background: var(--p-card-alt);
+      border: 1px solid var(--p-border);
+      border-radius: var(--p-radius-sub);
+    }
+    .p-step-badge {
+      background: var(--p-primary-soft);
+      color: var(--p-primary);
+      border-radius: var(--p-chip-radius);
+    }
+    .theme-utility .p-step-badge {
+      border: 1px solid #86EFAC;
+    }
+    .p-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 0.6rem 0.75rem;
+      font-size: 15px;
+      color: var(--p-body);
+      background: #FFFFFF;
+      border: 1.5px solid var(--p-input-border);
+      border-radius: var(--p-radius-ctrl);
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .p-input:focus {
+      outline: none;
+      border-color: var(--p-primary);
+      box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.22);
+    }
+    .p-calc {
+      width: 100%;
+      min-height: 44px;
+      padding: 0.6rem 0.75rem;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--p-ink);
+      background: var(--p-calc-bg);
+      border: 1.5px dashed #94A3B8;
+      border-radius: var(--p-radius-ctrl);
+      cursor: default;
+    }
+    .p-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 0.5rem 0.9rem;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--p-body);
+      background: #FFFFFF;
+      border: 1.5px solid var(--p-border);
+      border-radius: var(--p-chip-radius);
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease;
+    }
+    .p-chip:hover {
+      border-color: var(--p-primary);
+    }
+    .p-chip:active {
+      transform: scale(0.98);
+    }
+    .p-chip.selected {
+      background: var(--p-primary);
+      border-color: var(--p-primary);
+      color: #FFFFFF;
+    }
+    .p-chip .chip-check {
+      display: none;
+    }
+    .p-chip.selected .chip-check {
+      display: inline-flex;
+    }
+    .p-btn-primary {
+      background: var(--p-primary);
+      color: #FFFFFF;
+      border: 1.5px solid var(--p-primary);
+      border-radius: var(--p-radius-ctrl);
+      min-height: 44px;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: opacity 120ms ease, transform 90ms ease;
+    }
+    .p-btn-primary:hover { opacity: 0.94; }
+    .p-btn-primary:active { transform: scale(0.985); }
+
+    .p-btn-secondary {
+      background: #FFFFFF;
+      color: var(--p-primary);
+      border: 1.5px solid var(--p-primary);
+      border-radius: var(--p-radius-ctrl);
+      min-height: 44px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .p-btn-secondary:hover { background: var(--p-primary-soft); }
+
+    .p-btn-ghost {
+      background: transparent;
+      color: var(--p-muted);
+      border: 1.5px solid transparent;
+      border-radius: var(--p-radius-ctrl);
+      min-height: 44px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .p-btn-ghost:hover {
+      background: rgba(15, 23, 42, 0.05);
+      color: var(--p-body);
+    }
+
+    .p-hold-card {
+      background: var(--p-accent-bg);
+      border: 1.5px solid var(--p-accent-border);
+      border-left: 4px solid var(--p-accent);
+      border-radius: var(--p-radius-sub);
+    }
+    .p-fill-card {
+      background: var(--p-card-alt);
+      border: 1.5px solid var(--p-border);
+      border-left: 4px solid var(--p-primary);
+      border-radius: var(--p-radius-sub);
+    }
+    .p-photo-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 82px;
+      padding: 0.75rem;
+      background: #FFFFFF;
+      border: 1.5px dashed var(--p-primary);
+      border-radius: var(--p-radius-sub);
+      color: var(--p-primary);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 120ms ease;
+    }
+    .p-photo-btn:hover {
+      background: var(--p-primary-soft);
+    }
+    .p-collapsed .p-card-body {
+      display: none;
+    }
+    .p-sticky-bar {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border: 1.5px solid var(--p-border);
+      border-radius: var(--p-radius-card);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
+    }
+    .theme-utility .p-sticky-bar {
+      background: #FFFFFF;
+      backdrop-filter: none;
+      box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Mobile preview frame container */
+    .device-mobile {
+      max-width: 390px;
+      margin-left: auto;
+      margin-right: auto;
+      border-width: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 space-y-4">
+    <!-- Top Control Bar (Host Semantic Theme) -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p class="text-xs font-bold tracking-widest uppercase text-[var(--primary)]">PRATINJAU VISUAL · UI-UX-PRO-MAX-SKILL</p>
+          <h1 class="text-lg sm:text-xl font-extrabold text-[var(--foreground)] mt-0.5">Perbandingan 2 Gaya Desain — Form Input QC</h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            Mockup interaktif murni visual (tanpa mengubah fitur). Coba klik chip pilihan, gulung kartu, ubah luas/pupuk, atau ganti mode form.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- View Mode -->
+          <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-1 text-xs font-semibold" role="group" aria-label="Mode tampilan perbandingan">
+            <button type="button" data-compare="both" class="compare-btn px-2.5 py-1.5 rounded-md cursor-pointer">Bandingkan 2 Gaya</button>
+            <button type="button" data-compare="biophilic" class="compare-btn px-2.5 py-1.5 rounded-md cursor-pointer">Opsi 1 Saja</button>
+            <button type="button" data-compare="utility" class="compare-btn px-2.5 py-1.5 rounded-md cursor-pointer">Opsi 2 Saja</button>
+          </div>
+          <!-- Form Mode -->
+          <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-1 text-xs font-semibold" role="group" aria-label="Jenis form QC">
+            <button type="button" data-formtype="spray" class="formtype-btn px-2.5 py-1.5 rounded-md cursor-pointer">Form Spraying</button>
+            <button type="button" data-formtype="fertilizer" class="formtype-btn px-2.5 py-1.5 rounded-md cursor-pointer">Form Fertilizer</button>
+          </div>
+          <!-- Viewport Simulation -->
+          <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-1 text-xs font-semibold" role="group" aria-label="Ukuran layar">
+            <button type="button" data-device="full" class="device-btn px-2.5 py-1.5 rounded-md cursor-pointer">Desktop / Lebar</button>
+            <button type="button" data-device="mobile" class="device-btn px-2.5 py-1.5 rounded-md cursor-pointer">HP Lapangan (390px)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Legend Comparing Key Visual Differences -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border)] text-xs">
+        <div class="flex items-start gap-2.5 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="w-3 h-3 rounded-full mt-0.5 shrink-0" style="background:#15803D"></span>
+          <div>
+            <strong class="text-[var(--foreground)]">Opsi 1 — Organic Biophilic + Bento Cards</strong>
+            <p class="text-[var(--muted-foreground)] mt-0.5">Nuansa hijau kebun modern (`#F0FDF4` + `#15803D` + Harvest Gold `#A16207`), kartu membulat lembut (`18px`), chip berbentuk pill dengan ikon centang, bayangan halus dan terasa ramah di mata.</p>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="w-3 h-3 rounded-sm mt-0.5 shrink-0" style="background:#0F172A"></span>
+          <div>
+            <strong class="text-[var(--foreground)]">Opsi 2 — Clean High-Contrast Utility</strong>
+            <p class="text-[var(--muted-foreground)] mt-0.5">Nuansa instrumen operasional tegas (`#F3F4F6` + `#0F172A` + `#166534`), sudut rapi (`6–8px`), border lebih tebal tanpa bayangan/gradien, kontras maksimal untuk terik matahari lapangan.</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Preview Stage -->
+    <div id="stage" class="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start"></div>
+  </div>
+
+  <script>
+    const state = {
+      compare: 'both',      // 'both' | 'biophilic' | 'utility'
+      formType: 'spray',    // 'spray' | 'fertilizer'
+      device: 'full',       // 'full' | 'mobile'
+      // Shared interactive mockup values per pane
+      panes: {
+        biophilic: createInitialFormState(),
+        utility: createInitialFormState()
+      }
+    };
+
+    function createInitialFormState() {
+      return {
+        shift: '1',
+        status: 'Working',
+        startTime: '07:00',
+        endTime: '13:30',
+        mandor: 'PUJI WASTONI',
+        asisten: 'PUJI HARTONO',
+        units: ['Tractor Spray', 'Drone'],
+        noUnits: ['TS003G', 'DJIT50-01'],
+        area: 12.5,
+        activity: 'Pre Emergence',
+        deskripsi: 'Pre Emergence PC',
+        type: 'Herbicide',
+        paddock: 'JAGF-1-D-016',
+        variety: 'GMP5',
+        dropper: 'No',
+        nozzle: 'TTI60-11004 (Merah)',
+        waterRate: 200,
+        waterQuality: 'Clean',
+        weather: 'Sunny',
+        adjuvantDosage: 2.5,
+        // Fertilizer specific
+        fertActivity: 'Single Dressing',
+        jenisPupuk: 'NPK 15-15-15',
+        fertDosis: 350,
+        statusHose: 'Lancar',
+        fills: [
+          { ke: 1, jumlah: 800, hasil: 2.25, pemerataan: 95 },
+          { ke: 2, jumlah: 750, hasil: 2.15, pemerataan: 92 }
+        ],
+        collapsed: {},
+        photoMock: false
+      };
+    }
+
+    // Consistent Outline SVG Icon Library (Lucide-style, no emojis)
+    const ICONS = {
+      check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
+      chevron: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>',
+      clock: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+      camera: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
+      image: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+      pause: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
+      plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+      trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+      save: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>',
+      droplet: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>',
+      leaf: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>',
+      clipboard: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>',
+      flask: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/></svg>',
+      wind: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>'
+    };
+
+    function chip(paneId, field, value, selected, multi = false) {
+      return `<button type="button" class="p-chip ${selected ? 'selected' : ''}" data-pane="${paneId}" data-field="${field}" data-val="${value}" data-multi="${multi}">
+        <span class="chip-check">${ICONS.check}</span>
+        <span>${value}</span>
+      </button>`;
+    }
+
+    function cardShell(paneId, cardKey, stepNum, iconSvg, title, summaryText, bodyHtml) {
+      const collapsed = !!state.panes[paneId].collapsed[cardKey];
+      return `
+        <section class="p-card p-3.5 sm:p-4 ${collapsed ? 'p-collapsed' : ''}" data-card="${cardKey}">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="p-step-badge inline-flex items-center justify-center px-2 py-1 text-xs font-extrabold mono-num shrink-0">${stepNum}</span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span style="color:var(--p-primary)">${iconSvg}</span>
+                  <h3 class="text-sm sm:text-[15px] font-extrabold truncate" style="color:var(--p-ink)">${title}</h3>
+                </div>
+                ${collapsed && summaryText ? `<p class="text-xs truncate mt-0.5" style="color:var(--p-muted)">${summaryText}</p>` : ''}
+              </div>
+            </div>
+            <button type="button" data-toggle-pane="${paneId}" data-toggle-card="${cardKey}" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold cursor-pointer shrink-0" style="color:var(--p-primary);background:var(--p-primary-soft);border-radius:var(--p-chip-radius)">
+              <span style="display:inline-flex;transform:${collapsed ? 'rotate(180deg)' : 'none'};transition:transform 140ms ease">${ICONS.chevron}</span>
+              <span>${collapsed ? 'Buka' : 'Gulung'}</span>
+            </button>
+          </div>
+          <div class="p-card-body mt-3.5 pt-3.5 space-y-3.5" style="border-top:1px solid var(--p-border)">
+            ${bodyHtml}
+          </div>
+        </section>`;
+    }
+
+    function unitSuffixInput(label, value, unit, attrs = '') {
+      return `
+        <label class="block space-y-1.5">
+          <span class="block text-xs font-bold" style="color:var(--p-muted)">${label}</span>
+          <div class="relative">
+            <input type="number" step="0.01" value="${value}" ${attrs} class="p-input mono-num pr-14" />
+            <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold px-1.5 py-0.5 rounded" style="color:var(--p-muted);background:var(--p-calc-bg)">${unit}</span>
+          </div>
+        </label>`;
+    }
+
+    function calcBox(label, value, unit) {
+      return `
+        <div class="space-y-1.5">
+          <span class="block text-xs font-bold" style="color:var(--p-muted)">${label} <span class="font-semibold opacity-75">(Otomatis)</span></span>
+          <div class="p-calc mono-num flex items-center justify-between gap-2">
+            <span>${value}</span>
+            <span class="text-xs font-semibold" style="color:var(--p-muted)">${unit}</span>
+          </div>
+        </div>`;
+    }
+
+    function renderPane(paneId, labelTitle, badgeLabel) {
+      const f = state.panes[paneId];
+      const themeClass = paneId === 'biophilic' ? 'theme-biophilic' : 'theme-utility';
+      const isMobile = state.device === 'mobile';
+      const gridCols2 = isMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2';
+      const gridCols3 = isMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3';
+
+      // Dynamic calculations
+      const estPest1 = (Number(f.area || 0) * 2.0).toFixed(2);
+      const estPest2 = (Number(f.area || 0) * 0.45).toFixed(2);
+      const estAdj = ((Number(f.adjuvantDosage || 0) * Number(f.waterRate || 0) * Number(f.area || 0)) / 1000).toFixed(2);
+
+      // Card 01: Common Fields
+      const commonBody = `
+        <div class="grid ${gridCols2} gap-3">
+          <label class="block space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Tanggal <span style="color:var(--p-danger)">*</span></span>
+            <input type="date" value="2026-12-02" class="p-input mono-num" />
+          </label>
+          ${unitSuffixInput('Luas Aktual *', f.area, 'Ha', `data-num-pane="${paneId}" data-num-field="area"`)}
+        </div>
+
+        <div class="grid ${gridCols2} gap-3">
+          <div class="space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Shift</span>
+            <div class="flex flex-wrap gap-2">
+              ${['1', '2'].map(v => chip(paneId, 'shift', v, f.shift === v)).join('')}
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Status Lapangan</span>
+            <div class="flex flex-wrap gap-2">
+              ${['Working', 'Hold'].map(v => chip(paneId, 'status', v, f.status === v)).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="grid ${gridCols2} gap-3">
+          <div class="space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Jam Mulai</span>
+            <div class="flex gap-1.5">
+              <input type="time" value="${f.startTime}" class="p-input mono-num flex-1" data-time-pane="${paneId}" data-time-field="startTime" />
+              <button type="button" data-now-pane="${paneId}" data-now-field="startTime" class="p-btn-secondary px-3 text-xs font-bold inline-flex items-center gap-1 shrink-0">${ICONS.clock}<span>Saat ini</span></button>
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Jam Selesai</span>
+            <div class="flex gap-1.5">
+              <input type="time" value="${f.endTime}" class="p-input mono-num flex-1" data-time-pane="${paneId}" data-time-field="endTime" />
+              <button type="button" data-now-pane="${paneId}" data-now-field="endTime" class="p-btn-secondary px-3 text-xs font-bold inline-flex items-center gap-1 shrink-0">${ICONS.clock}<span>Saat ini</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid ${gridCols2} gap-3">
+          <label class="block space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Mandor <span style="color:var(--p-danger)">*</span></span>
+            <select class="p-input">
+              <option selected>PUJI WASTONI</option>
+              <option>ALBERTO NGORANUBUN</option>
+              <option>MOHAMAD IRAWAN</option>
+            </select>
+          </label>
+          <label class="block space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Asisten</span>
+            <select class="p-input">
+              <option selected>PUJI HARTONO</option>
+              <option>JOSUA F. SIMARMATA</option>
+              <option>MOH. SABRI</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold" style="color:var(--p-muted)">Unit (Multi-pilih)</span>
+            <span class="text-xs font-bold mono-num" style="color:var(--p-primary)">${f.units.length} dipilih</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${['Tractor Spray', 'Boom Spray Cropland', 'Boom Spray Baldan', 'Drone'].map(v => chip(paneId, 'units', v, f.units.includes(v), true)).join('')}
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <span class="block text-xs font-bold" style="color:var(--p-muted)">No. Unit (Mengikuti Unit Terpilih)</span>
+          <div class="flex flex-wrap gap-2">
+            ${['TS003G', 'TS004G', 'TS005G', 'DJIT50-01', 'DJIT50-02'].map(v => chip(paneId, 'noUnits', v, f.noUnits.includes(v), true)).join('')}
+          </div>
+        </div>
+      `;
+
+      // Specific cards depending on Spray vs Fertilizer
+      let specificCards = '';
+      if (state.formType === 'spray') {
+        const programBody = `
+          <div class="space-y-2">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Activity</span>
+            <div class="flex flex-wrap gap-2">
+              ${['Pre Emergence', 'Post Emergence', 'Knockdown', 'Insecticide'].map(v => chip(paneId, 'activity', v, f.activity === v)).join('')}
+            </div>
+          </div>
+          <div class="space-y-2">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Deskripsi</span>
+            <div class="flex flex-wrap gap-2">
+              ${['Pre Emergence PC', 'Pre Emergence RC', 'Post Emergence A'].map(v => chip(paneId, 'deskripsi', v, f.deskripsi === v)).join('')}
+            </div>
+          </div>
+          <div class="space-y-2">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Paddock — Keterangan Spray</span>
+            <div class="flex flex-wrap gap-2">
+              ${['JAGF-1-D-016', 'JAGF-1-D-025', 'JAGF-1-C-030', 'JAGF-2-A-012'].map(v => chip(paneId, 'paddock', v, f.paddock === v)).join('')}
+            </div>
+          </div>
+          <div class="grid ${gridCols2} gap-3">
+            <div class="space-y-2">
+              <span class="block text-xs font-bold" style="color:var(--p-muted)">Variety (Otomatis dari Plan)</span>
+              <div class="flex flex-wrap gap-2">
+                ${['GMP5', 'Q208'].map(v => chip(paneId, 'variety', v, f.variety === v)).join('')}
+              </div>
+            </div>
+            <div class="space-y-2">
+              <span class="block text-xs font-bold" style="color:var(--p-muted)">Type & Dropper</span>
+              <div class="flex flex-wrap gap-2">
+                ${['Herbicide', 'Insecticide'].map(v => chip(paneId, 'type', v, f.type === v)).join('')}
+                ${['No', 'Yes'].map(v => chip(paneId, 'dropper', v, f.dropper === v)).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Nozzle</span>
+            <div class="flex flex-wrap gap-2">
+              ${['TTI60-11025 (Ungu)', 'TTI60-11004 (Merah)', 'TTI60-11005 (Coklat)'].map(v => chip(paneId, 'nozzle', v, f.nozzle === v)).join('')}
+            </div>
+          </div>
+          <div class="grid ${gridCols2} gap-3">
+            ${unitSuffixInput('Droplet Size', 320, 'µm')}
+            ${unitSuffixInput('Speed', 8.5, 'km/j')}
+          </div>
+        `;
+
+        const chemBody = `
+          <div class="space-y-2.5">
+            <div class="p-subcard p-3 space-y-2.5" style="border-left:4px solid var(--p-primary)">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs font-extrabold uppercase tracking-wide" style="color:var(--p-primary)">Pesticide 1</span>
+                  <div class="text-sm font-extrabold" style="color:var(--p-ink)">Ametrin 500 SC <span class="font-normal text-xs" style="color:var(--p-muted)">(L)</span></div>
+                </div>
+                <span class="text-xs font-bold mono-num px-2 py-1 rounded" style="background:var(--p-primary-soft);color:var(--p-primary)">2.00 L/Ha</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                ${calcBox('Estimated Used', estPest1, 'L')}
+                ${unitSuffixInput('Actual Used', estPest1, 'L')}
+              </div>
+            </div>
+
+            <div class="p-subcard p-3 space-y-2.5" style="border-left:4px solid var(--p-primary)">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs font-extrabold uppercase tracking-wide" style="color:var(--p-primary)">Pesticide 2</span>
+                  <div class="text-sm font-extrabold" style="color:var(--p-ink)">Metribuzin 70 WP <span class="font-normal text-xs" style="color:var(--p-muted)">(kg)</span></div>
+                </div>
+                <span class="text-xs font-bold mono-num px-2 py-1 rounded" style="background:var(--p-primary-soft);color:var(--p-primary)">0.45 kg/Ha</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                ${calcBox('Estimated Used', estPest2, 'kg')}
+                ${unitSuffixInput('Actual Used', estPest2, 'kg')}
+              </div>
+            </div>
+
+            <div class="p-subcard p-3 space-y-2.5">
+              <div class="text-xs font-extrabold uppercase tracking-wide" style="color:var(--p-muted)">Adjuvant</div>
+              <div class="grid ${gridCols3} gap-2.5">
+                <label class="block space-y-1.5">
+                  <span class="block text-xs font-bold" style="color:var(--p-muted)">Nama Adjuvant</span>
+                  <input type="text" value="Surfactant Non-Ionik" class="p-input" />
+                </label>
+                ${unitSuffixInput('Dosis', f.adjuvantDosage, 'mL/L', `data-num-pane="${paneId}" data-num-field="adjuvantDosage"`)}
+                ${calcBox('Estimated Usage', estAdj, 'L')}
+              </div>
+            </div>
+          </div>
+        `;
+
+        const weatherHoldBody = `
+          <div class="grid ${gridCols2} gap-3">
+            ${unitSuffixInput('Water Rate', f.waterRate, 'L/Ha', `data-num-pane="${paneId}" data-num-field="waterRate"`)}
+            ${unitSuffixInput('Actual Air', 2500, 'L')}
+          </div>
+          <div class="grid ${gridCols2} gap-3">
+            <div class="space-y-1.5">
+              <span class="block text-xs font-bold" style="color:var(--p-muted)">Water Quality</span>
+              <div class="flex flex-wrap gap-2">
+                ${['Clean', 'Slighty Muddy', 'Bad'].map(v => chip(paneId, 'waterQuality', v, f.waterQuality === v)).join('')}
+              </div>
+            </div>
+            <div class="space-y-1.5">
+              <span class="block text-xs font-bold" style="color:var(--p-muted)">Weather Condition</span>
+              <div class="flex flex-wrap gap-2">
+                ${['Sunny', 'Cloudy', 'Rainning'].map(v => chip(paneId, 'weather', v, f.weather === v)).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- Unified Proportional Working vs HOLD Summary Bar -->
+          <div class="p-subcard p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold uppercase tracking-wider" style="color:var(--p-ink)">Rekap Waktu Lapangan</span>
+              <span class="text-xs font-bold mono-num px-2 py-0.5 rounded" style="background:var(--p-primary-soft);color:var(--p-primary)">Efektif 77%</span>
+            </div>
+            <!-- Visual proportional bar -->
+            <div class="w-full h-2.5 rounded-full overflow-hidden flex" style="background:#E2E8F0">
+              <div style="width:77%;background:var(--p-primary)" title="Kerja Efektif 5j 00m"></div>
+              <div style="width:23%;background:var(--p-accent)" title="Total HOLD 1j 30m"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="p-2 rounded-lg" style="background:#FFFFFF;border:1px solid var(--p-border)">
+                <div class="text-[11px] font-bold uppercase" style="color:var(--p-muted)">Working</div>
+                <div class="text-base font-extrabold mono-num mt-0.5" style="color:var(--p-ink)">6j 30m</div>
+              </div>
+              <div class="p-2 rounded-lg" style="background:var(--p-accent-bg);border:1px solid var(--p-accent-border)">
+                <div class="text-[11px] font-bold uppercase" style="color:var(--p-accent)">Total HOLD</div>
+                <div class="text-base font-extrabold mono-num mt-0.5" style="color:var(--p-accent)">1j 30m</div>
+              </div>
+              <div class="p-2 rounded-lg" style="background:var(--p-primary-soft);border:1px solid #86EFAC">
+                <div class="text-[11px] font-bold uppercase" style="color:var(--p-primary)">Efektif</div>
+                <div class="text-base font-extrabold mono-num mt-0.5" style="color:var(--p-primary)">5j 00m</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- HOLD Card -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5" style="color:var(--p-accent)">${ICONS.pause}<span>Jeda HOLD Berulang</span></span>
+              <button type="button" class="px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer" style="background:var(--p-accent-soft);color:var(--p-accent);border:1px solid var(--p-accent-border);border-radius:var(--p-radius-ctrl)">${ICONS.plus}<span>Tambah HOLD</span></button>
+            </div>
+            <div class="p-hold-card p-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-extrabold px-2 py-0.5 rounded" style="background:var(--p-accent-soft);color:var(--p-accent)">HOLD #1</span>
+                <button type="button" aria-label="Hapus HOLD 1" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-bold cursor-pointer" style="color:var(--p-danger);background:#FFFFFF;border:1px solid #FECACA;border-radius:var(--p-radius-ctrl)">${ICONS.trash}<span>Hapus</span></button>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="block space-y-1"><span class="text-xs font-bold" style="color:var(--p-muted)">Mulai</span><input type="time" value="09:00" class="p-input mono-num" /></label>
+                <label class="block space-y-1"><span class="text-xs font-bold" style="color:var(--p-muted)">Selesai</span><input type="time" value="10:30" class="p-input mono-num" /></label>
+                <label class="block space-y-1 col-span-2"><span class="text-xs font-bold" style="color:var(--p-muted)">Alasan HOLD</span><input type="text" value="Angin kencang > 15 km/jam" class="p-input" /></label>
+              </div>
+            </div>
+          </div>
+        `;
+
+        specificCards =
+          cardShell(paneId, 'program', '02', ICONS.leaf, 'Program & Paddock', `${f.paddock} · ${f.activity} · ${f.variety}`, programBody) +
+          cardShell(paneId, 'chem', '03', ICONS.flask, 'Bahan Kimia & Adjuvant', `Est: ${estPest1} L + ${estPest2} kg · Adj ${estAdj} L`, chemBody) +
+          cardShell(paneId, 'weather', '04', ICONS.wind, 'Air, Cuaca & Waktu HOLD', `WR ${f.waterRate} L/Ha · Efektif 5j 00m`, weatherHoldBody);
+      } else {
+        // FERTILIZER CARDS
+        const fertDetailBody = `
+          <div class="grid ${gridCols2} gap-3">
+            ${calcBox('Type', 'Fertilizer', 'Tetap')}
+            <label class="block space-y-1.5">
+              <span class="block text-xs font-bold" style="color:var(--p-muted)">Activity</span>
+              <input type="text" value="${f.fertActivity}" class="p-input" />
+            </label>
+            <label class="block space-y-1.5">
+              <span class="block text-xs font-bold" style="color:var(--p-muted)">Jenis Pupuk</span>
+              <input type="text" value="${f.jenisPupuk}" class="p-input" />
+            </label>
+            ${unitSuffixInput('Dosis Rencana', f.fertDosis, 'kg/Ha')}
+          </div>
+          <div class="space-y-1.5">
+            <span class="block text-xs font-bold" style="color:var(--p-muted)">Status Hose</span>
+            <select class="p-input">
+              <option ${f.statusHose === 'Lancar' ? 'selected' : ''}>Lancar</option>
+              <option ${f.statusHose === 'Menyumbat' ? 'selected' : ''}>Menyumbat</option>
+              <option ${f.statusHose === 'Tidak Lancar' ? 'selected' : ''}>Tidak Lancar</option>
+            </select>
+          </div>
+        `;
+
+        const totalKg = f.fills.reduce((s, r) => s + Number(r.jumlah || 0), 0);
+        const fillsBody = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold" style="color:var(--p-muted)">Total: <strong class="mono-num" style="color:var(--p-ink)">${totalKg} kg</strong> (${f.fills.length} pengisian)</span>
+            <button type="button" data-addfill="${paneId}" class="p-btn-secondary px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1">${ICONS.plus}<span>Tambah Pengisian</span></button>
+          </div>
+          <div class="space-y-2.5">
+            ${f.fills.map((row, idx) => {
+              const dosisAkt = Number(row.hasil) > 0 ? (Number(row.jumlah) / Number(row.hasil)).toFixed(2) : '—';
+              return `
+                <div class="p-fill-card p-3 space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-extrabold px-2 py-0.5 rounded mono-num" style="background:var(--p-primary-soft);color:var(--p-primary)">Pengisian #${row.ke}</span>
+                    ${f.fills.length > 1 ? `<button type="button" data-delfill-pane="${paneId}" data-delfill-idx="${idx}" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-bold cursor-pointer" style="color:var(--p-danger);background:#FFFFFF;border:1px solid #FECACA;border-radius:var(--p-radius-ctrl)">${ICONS.trash}<span>Hapus</span></button>` : ''}
+                  </div>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    ${unitSuffixInput('Jumlah', row.jumlah, 'kg', `data-fill-pane="${paneId}" data-fill-idx="${idx}" data-fill-key="jumlah"`)}
+                    ${unitSuffixInput('Hasil Kerja', row.hasil, 'Ha', `data-fill-pane="${paneId}" data-fill-idx="${idx}" data-fill-key="hasil"`)}
+                    ${calcBox('Dosis Aktual', dosisAkt, 'kg/Ha')}
+                    ${unitSuffixInput('Pemerataan', row.pemerataan, '%', `data-fill-pane="${paneId}" data-fill-idx="${idx}" data-fill-key="pemerataan"`)}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        `;
+
+        specificCards =
+          cardShell(paneId, 'fertDetail', '02', ICONS.leaf, 'Detail Fertilizer', `${f.jenisPupuk} · ${f.fertDosis} kg/Ha · ${f.statusHose}`, fertDetailBody) +
+          cardShell(paneId, 'fills', '03', ICONS.droplet, 'Pengisian Pupuk Berulang', `${f.fills.length} pengisian · Total ${totalKg} kg`, fillsBody);
+      }
+
+      // Card Last: Photo & Notes
+      const stepPhoto = state.formType === 'spray' ? '05' : '04';
+      const photoBody = `
+        <div class="grid ${isMobile ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'} gap-2.5">
+          <button type="button" data-mockphoto="${paneId}" class="p-photo-btn">
+            ${ICONS.camera}
+            <span>Ambil Kamera</span>
+          </button>
+          <button type="button" data-mockphoto="${paneId}" class="p-photo-btn">
+            ${ICONS.image}
+            <span>Pilih Galeri</span>
+          </button>
+          <div class="${isMobile ? 'col-span-2' : 'col-span-2 sm:col-span-1'} flex flex-col items-center justify-center p-2 text-center text-xs rounded-xl" style="aspect-ratio:16/10;background:${f.photoMock ? 'var(--p-primary-soft)' : 'var(--p-calc-bg)'};border:1.5px solid var(--p-border);color:${f.photoMock ? 'var(--p-primary)' : 'var(--p-muted)'}">
+            ${f.photoMock ? `<span class="font-extrabold inline-flex items-center gap-1">${ICONS.check}<span>QC_field_01.jpg</span></span><span class="text-[11px] opacity-80 mt-0.5">Terkompresi 1400px · 340 KB</span>` : '<span>Pratinjau foto (16:10)</span><span class="text-[11px] opacity-75">Belum ada foto</span>'}
+          </div>
+        </div>
+        <label class="block space-y-1.5">
+          <span class="block text-xs font-bold" style="color:var(--p-muted)">Catatan Lapangan</span>
+          <textarea rows="2" class="p-input" placeholder="Tambahkan catatan kondisi blok, nozzle, atau cuaca...">Aplikasi berjalan lancar, tekanan stabil.</textarea>
+        </label>
+      `;
+
+      return `
+        <div class="space-y-2">
+          <!-- Outer Label Banner -->
+          <div class="flex items-center justify-between px-1">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-[var(--foreground)]">${labelTitle}</span>
+            <span class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]">${badgeLabel}</span>
+          </div>
+
+          <!-- Simulated App Frame -->
+          <div class="preview-canvas ${themeClass} ${isMobile ? 'device-mobile' : ''} rounded-2xl border overflow-hidden" style="border-color:var(--p-border)">
+            <!-- Simulated Mini App Header -->
+            <div class="px-4 py-3 flex items-center justify-between gap-2" style="background:#FFFFFF;border-bottom:1.5px solid var(--p-border)">
+              <div class="min-w-0">
+                <div class="text-[11px] font-extrabold tracking-widest uppercase" style="color:var(--p-primary)">INPUT LAPANGAN · QC FORM</div>
+                <div class="text-base font-extrabold truncate" style="color:var(--p-ink)">Form QC ${state.formType === 'spray' ? 'Spraying' : 'Fertilizer'}</div>
+              </div>
+              <!-- Segmented Switcher -->
+              <div class="inline-flex p-1 gap-1 shrink-0" style="background:var(--p-bg);border:1px solid var(--p-border);border-radius:var(--p-radius-ctrl)">
+                <button type="button" data-formtype="spray" class="px-2.5 py-1.5 text-xs font-extrabold cursor-pointer" style="border-radius:calc(var(--p-radius-ctrl) - 2px);${state.formType === 'spray' ? 'background:#FFFFFF;color:var(--p-primary);box-shadow:0 1px 3px rgba(0,0,0,0.08)' : 'color:var(--p-muted)'}">Spraying</button>
+                <button type="button" data-formtype="fertilizer" class="px-2.5 py-1.5 text-xs font-extrabold cursor-pointer" style="border-radius:calc(var(--p-radius-ctrl) - 2px);${state.formType === 'fertilizer' ? 'background:#FFFFFF;color:var(--p-primary);box-shadow:0 1px 3px rgba(0,0,0,0.08)' : 'color:var(--p-muted)'}">Fertilizer</button>
+              </div>
+            </div>
+
+            <!-- Form Body -->
+            <div class="p-3 sm:p-4 space-y-3.5">
+              ${cardShell(paneId, 'common', '01', ICONS.clipboard, 'Data Kerja Utama', `Shift ${f.shift} · ${f.status} · ${f.area} Ha`, commonBody)}
+              ${specificCards}
+              ${cardShell(paneId, 'photo', stepPhoto, ICONS.camera, 'Foto & Catatan', f.photoMock ? '1 foto terlampir' : 'Belum ada foto', photoBody)}
+
+              <!-- Sticky Bottom Action Bar -->
+              <div class="p-sticky-bar p-2.5 sticky bottom-2 flex flex-wrap items-center justify-between gap-2">
+                <button type="button" class="p-btn-ghost px-3 text-xs font-bold">Bersihkan</button>
+                <div class="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+                  <button type="button" class="p-btn-secondary px-3.5 text-xs font-extrabold">Simpan Draft</button>
+                  <button type="button" class="p-btn-primary px-4 text-xs font-extrabold inline-flex items-center gap-1.5">${ICONS.save}<span>Simpan Data QC</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function updateControlHighlights() {
+      document.querySelectorAll('.compare-btn').forEach(b => {
+        const active = b.dataset.compare === state.compare;
+        b.style.background = active ? 'var(--primary)' : 'transparent';
+        b.style.color = active ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+      });
+      document.querySelectorAll('.formtype-btn').forEach(b => {
+        const active = b.dataset.formtype === state.formType;
+        b.style.background = active ? 'var(--primary)' : 'transparent';
+        b.style.color = active ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+      });
+      document.querySelectorAll('.device-btn').forEach(b => {
+        const active = b.dataset.device === state.device;
+        b.style.background = active ? 'var(--primary)' : 'transparent';
+        b.style.color = active ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+      });
+    }
+
+    function render() {
+      updateControlHighlights();
+      const stage = document.getElementById('stage');
+      stage.className = state.compare === 'both'
+        ? 'grid grid-cols-1 xl:grid-cols-2 gap-5 items-start'
+        : 'grid grid-cols-1 max-w-[760px] mx-auto gap-5 items-start';
+
+      let html = '';
+      if (state.compare === 'both' || state.compare === 'biophilic') {
+        html += renderPane('biophilic', 'Opsi 1: Organic Biophilic + Bento Cards', 'Pill Chips · Rounded 18px · Soft Shadow');
+      }
+      if (state.compare === 'both' || state.compare === 'utility') {
+        html += renderPane('utility', 'Opsi 2: Clean High-Contrast Utility', 'Sharp 6-8px · Border Tegas · Outdoor Ready');
+      }
+      stage.innerHTML = html;
+      bindStageEvents();
+    }
+
+    function bindStageEvents() {
+      // Chip selection
+      document.querySelectorAll('.p-chip').forEach(btn => {
+        btn.onclick = () => {
+          const pane = state.panes[btn.dataset.pane];
+          const field = btn.dataset.field;
+          const val = btn.dataset.val;
+          if (btn.dataset.multi === 'true') {
+            const set = new Set(pane[field]);
+            if (set.has(val)) set.delete(val); else set.add(val);
+            pane[field] = [...set];
+          } else {
+            pane[field] = val;
+          }
+          render();
+        };
+      });
+
+      // Collapse toggles
+      document.querySelectorAll('[data-toggle-card]').forEach(btn => {
+        btn.onclick = () => {
+          const pane = state.panes[btn.dataset.togglePane];
+          const key = btn.dataset.toggleCard;
+          pane.collapsed[key] = !pane.collapsed[key];
+          render();
+        };
+      });
+
+      // Now time button
+      document.querySelectorAll('[data-now-field]').forEach(btn => {
+        btn.onclick = () => {
+          const pane = state.panes[btn.dataset.nowPane];
+          const now = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+          pane[btn.dataset.nowField] = now;
+          render();
+        };
+      });
+
+      // Live numeric recalculations (Area, WaterRate, Adjuvant)
+      document.querySelectorAll('[data-num-field]').forEach(inp => {
+        inp.onchange = () => {
+          state.panes[inp.dataset.numPane][inp.dataset.numField] = Number(inp.value) || 0;
+          render();
+        };
+      });
+
+      // Fertilizer fills live edit / add / delete
+      document.querySelectorAll('[data-fill-key]').forEach(inp => {
+        inp.onchange = () => {
+          const p = state.panes[inp.dataset.fillPane];
+          p.fills[Number(inp.dataset.fillIdx)][inp.dataset.fillKey] = Number(inp.value) || 0;
+          render();
+        };
+      });
+      document.querySelectorAll('[data-addfill]').forEach(btn => {
+        btn.onclick = () => {
+          const p = state.panes[btn.dataset.addfill];
+          p.fills.push({ ke: p.fills.length + 1, jumlah: 600, hasil: 1.8, pemerataan: 94 });
+          render();
+        };
+      });
+      document.querySelectorAll('[data-delfill-idx]').forEach(btn => {
+        btn.onclick = () => {
+          const p = state.panes[btn.dataset.delfillPane];
+          p.fills.splice(Number(btn.dataset.delfillIdx), 1);
+          p.fills.forEach((x, i) => x.ke = i + 1);
+          render();
+        };
+      });
+
+      // Mock photo preview toggle
+      document.querySelectorAll('[data-mockphoto]').forEach(btn => {
+        btn.onclick = () => {
+          const p = state.panes[btn.dataset.mockphoto];
+          p.photoMock = !p.photoMock;
+          render();
+        };
+      });
+
+      // In-frame form switcher synced with top bar
+      document.querySelectorAll('#stage [data-formtype]').forEach(btn => {
+        btn.onclick = () => {
+          state.formType = btn.dataset.formtype;
+          render();
+        };
+      });
+    }
+
+    // Top bar listeners
+    document.querySelectorAll('.compare-btn').forEach(b => b.onclick = () => { state.compare = b.dataset.compare; render(); });
+    document.querySelectorAll('.formtype-btn').forEach(b => b.onclick = () => { state.formType = b.dataset.formtype; render(); });
+    document.querySelectorAll('.device-btn').forEach(b => b.onclick = () => { state.device = b.dataset.device; render(); });
+
+    render();
+  </script>
+</body>
+</html>
