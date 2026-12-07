@@ -1,9 +1,10 @@
 import {mergeQcAuditLogs} from './qcAuditMerge.mjs'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {loadQcMasterDataFirestore} from './qcMasterDataFirestore'
-import {collection, doc, getDoc, getDocFromCache, getDocs, getDocsFromCache, getDocsFromServer, query, where, orderBy, limit} from 'firebase/firestore'
+import {collection, getDocs, getDocsFromCache, getDocsFromServer, query, where, orderBy, limit} from 'firebase/firestore'
 import type {ApiResponse, MasterData, QcRecord} from './types'
 import {firebaseAuth, firestoreDb} from './firebase'
+import {getUserProfileDoc} from './userRepository'
 
 async function records():Promise<ApiResponse<QcRecord[]>>{
   if(!firestoreDb||!firebaseAuth)throw Error('Firebase belum tersedia.')
@@ -11,9 +12,8 @@ async function records():Promise<ApiResponse<QcRecord[]>>{
   const current=firebaseAuth.currentUser
   if(!current)throw Error('Login Firebase diperlukan untuk Data QC.')
   const offline=typeof navigator!=='undefined'&&!navigator.onLine
-  const readDoc=offline?getDocFromCache:getDoc
   const readDocs=offline?getDocsFromCache:getDocs
-  const profile=await readDoc(doc(firestoreDb,'users',current.uid))
+  const profile=await getUserProfileDoc(current.uid,{db:firestoreDb,source:offline?'cache':'default'})
   const role=String(profile.data()?.role||'')
   const owner=String(profile.data()?.username||'')
   const source=collection(firestoreDb,'qc_records')

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readdirSync,readFileSync,statSync} from 'node:fs'
+import {join} from 'node:path'
 import {test} from 'node:test'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 test('Users & Access offers searchable spreadsheet-style controls and separate Owner confirmation',()=>{
@@ -44,3 +45,21 @@ test('new-account provisioning remains closed without trusted admin endpoint',()
  assert.match(src,/Layanan aktivasi akun baru belum dikonfigurasi/)
  assert.doesNotMatch(src,/command\(\{action:'setRole'/)
 })
+test('all client Firestore users collection reads and writes are centralized in src/userRepository.ts',()=>{
+ const allowed=new Set(['userRepository.ts','qcOwnerFertilizerFirestore.mjs'])
+ const srcRoot=new URL('../src',import.meta.url).pathname
+ const directRef=/\b(?:collection|doc)\s*\([^)]*['"]users['"]/
+ const violations=[]
+ function scan(dir){
+   for(const entry of readdirSync(dir)){
+     const full=join(dir,entry)
+     if(statSync(full).isDirectory())scan(full)
+     else if(/\.(ts|tsx|js|mjs)$/.test(entry)&&!allowed.has(entry)){
+       if(directRef.test(readFileSync(full,'utf8')))violations.push(entry)
+     }
+   }
+ }
+ scan(srcRoot)
+ assert.deepEqual(violations,[],'Direct Firestore users collection access must go through src/userRepository.ts')
+})
+

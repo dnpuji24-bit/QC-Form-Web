@@ -1,8 +1,9 @@
-import { collection, doc, getDoc, getDocFromCache, getDocsFromCache, onSnapshot, query, where } from 'firebase/firestore'
+import { collection, getDocsFromCache, onSnapshot, query, where } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import { hydrateReportPhotoPreviews } from './reportPhoto'
 import type { QcRecord } from './types'
 import {reconcileServerSnapshot} from './qcPendingReconciliation'
+import {getUserProfileDoc} from './userRepository'
 
 export type RealtimeState={
   source:'firestore'|'apps-script'
@@ -33,7 +34,7 @@ export function subscribeQcRecords(
     try{
       const current=firebaseAuth?.currentUser
       if(!current||!firestoreDb||stopped)return
-      const profileSnap=await getDocFromCache(doc(firestoreDb,'users',current.uid))
+      const profileSnap=await getUserProfileDoc(current.uid,{db:firestoreDb,source:'cache'})
       if(!profileSnap.exists()||stopped)return
       const profile=profileSnap.data() as FirebaseProfile
       if(profile.active!==true)return
@@ -63,7 +64,7 @@ export function subscribeQcRecords(
     try{
       const current=firebaseAuth?.currentUser
       if(!current||!firestoreDb)throw new Error('Firebase Auth belum login.')
-      const profileSnap=await getDoc(doc(firestoreDb,'users',current.uid))
+      const profileSnap=await getUserProfileDoc(current.uid,{db:firestoreDb})
       if(!profileSnap.exists())throw new Error('Profil Firebase user belum tersedia.')
       const profile=profileSnap.data() as FirebaseProfile
       if(profile.active!==true)throw new Error('Profil Firebase user belum aktif.')

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { getUserProfileDoc } from './userRepository'
 import * as XLSX from 'xlsx'
-import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import type { User } from './types'
@@ -54,7 +55,7 @@ function componentsFromData(value:unknown):ActivityComponent[]{if(!Array.isArray
 async function firebaseWriterContext(appUser:User){
   const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum terkonfigurasi.')
   const current=auth.currentUser;if(!current)throw new Error('Firebase Auth belum terhubung. Login ulang agar bridge Firebase aktif.')
-  const snapshot=await getDoc(doc(db,'users',current.uid));if(!snapshot.exists())throw new Error('Profil Firebase user tidak ditemukan.')
+  const snapshot=await getUserProfileDoc(current.uid,{db:db});if(!snapshot.exists())throw new Error('Profil Firebase user tidak ditemukan.')
   const profile=snapshot.data() as FirestoreProfile;if(profile.active!==true)throw new Error('Profil Firebase tidak aktif.')
   if(!canEditAccess(appUser,'data_master_activity_import'))throw new Error('Hak akses Edit Update / Import Master Activity belum diberikan.')
   return{db,username:profile.username||appUser.username}

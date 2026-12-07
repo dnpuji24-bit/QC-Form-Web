@@ -6,6 +6,7 @@ import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {listNativeRegistrations,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
 import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
 import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
+import {listAllUsersFromServer} from './userRepository'
 import PageTabs from './components/PageTabs'
 import {useDebouncedValue} from './hooks/useDebouncedValue'
 import {useProgressiveRows} from './hooks/useProgressiveRows'
@@ -100,7 +101,7 @@ export default function NativeUsersAccess(){
  async function load(){
    const{db,uid}=await owner()
    const [accounts,registrations,templates]=await Promise.all([
-     getDocsFromServer(collection(db,'users')),listNativeRegistrations(),getDocsFromServer(collection(db,'role_access'))
+     listAllUsersFromServer(db),listNativeRegistrations(),getDocsFromServer(collection(db,'role_access'))
    ])
    if(firebaseAuth?.currentUser?.uid!==uid)throw Error('Sesi Owner berubah.')
    const values=accounts.docs.map(d=>({...d.data(),uid:d.id} as Row)).sort((a,b)=>String(a.fullName||a.username).localeCompare(String(b.fullName||b.username),'id'))

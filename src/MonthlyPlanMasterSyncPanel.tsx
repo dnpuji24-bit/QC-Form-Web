@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 
@@ -24,7 +25,7 @@ function planFromData(id:string,data:Record<string,unknown>):PlanRow{
 async function writerContext(appUser:User){
   const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum terkonfigurasi.')
   const current=auth.currentUser;if(!current)throw new Error('Firebase Auth belum terhubung. Login ulang terlebih dahulu.')
-  const snap=await getDoc(doc(db,'users',current.uid));if(!snap.exists())throw new Error('Profil Firebase user tidak ditemukan.')
+  const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil Firebase user tidak ditemukan.')
   const profile=snap.data() as FirestoreProfile;if(profile.active!==true)throw new Error('Profil Firebase tidak aktif.')
   if(!['owner','asisten'].includes(profile.role||'')||!['owner','asisten'].includes(appUser.role))throw new Error('Role tidak memiliki izin sinkronisasi Monthly Plan.')
   return{db,username:profile.username||appUser.username}

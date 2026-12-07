@@ -1,4 +1,5 @@
-import { collection, doc, getDoc, getDocsFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { collection, doc, getDocsFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
 import { canEditAccess } from './accessControl'
 import { firebaseAuth, firestoreDb } from './firebase'
 import { planText } from './planInputUtils'
@@ -22,7 +23,7 @@ export async function cancelDailyActivity(user: User, target: DailyCancellationT
   const db = firestoreDb
   const current = firebaseAuth?.currentUser
   if (!db || !current) throw new Error('Sesi Firebase belum aktif.')
-  const profile = await getDoc(doc(db, 'users', current.uid))
+  const profile = await getUserProfileDoc(current.uid,{db:db})
   if (profile.data()?.active !== true) throw new Error('Profil pengguna tidak aktif.')
   const username = planText(profile.data()?.username) || user.username
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import { canEditAccess } from './accessControl'
 import type { User } from './types'
@@ -57,7 +58,7 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
  async function writer(){
    if(!editable)throw new Error('Akses Edit Master Resource diperlukan.')
    if(!firestoreDb||!firebaseAuth?.currentUser)throw new Error('Sesi Firebase tidak tersedia.')
-   const p=await getDoc(doc(firestoreDb,'users',firebaseAuth.currentUser.uid))
+   const p=await getUserProfileDoc(firebaseAuth.currentUser.uid,{db:firestoreDb})
    if(!p.exists()||p.data().active!==true)throw new Error('Profil Firebase tidak aktif.')
    return{db:firestoreDb,username:catText(p.data().username)||user.username}
  }

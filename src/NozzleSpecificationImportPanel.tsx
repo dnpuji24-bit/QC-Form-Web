@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { collection,doc,getDoc,getDocs,serverTimestamp,writeBatch } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { firebaseAuth,firestoreDb } from './firebase'
 import { canEditAccess } from './accessControl'
 import type { User } from './types'
@@ -49,7 +50,7 @@ export default function NozzleSpecificationImportPanel({user,onImported}:Props){
   try{
    if(!firestoreDb||!firebaseAuth?.currentUser)throw new Error('Sesi Firebase belum aktif.')
    const db=firestoreDb
-   const profile=await getDoc(doc(db,'users',firebaseAuth.currentUser.uid))
+   const profile=await getUserProfileDoc(firebaseAuth.currentUser.uid,{db:db})
    if(!profile.exists()||profile.data().active!==true)throw new Error('Akun tidak aktif atau tidak ditemukan.')
    const changedAt=serverTimestamp()
    // The import is atomic for a typical reference table; never partially persist invalid rows.

@@ -1,7 +1,7 @@
 import type {legacyQueueInventory} from './offline'
 import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
 import {onIdTokenChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth'
-import {disableNetwork,doc,enableNetwork,updateDoc} from 'firebase/firestore'
+import {disableNetwork,enableNetwork} from 'firebase/firestore'
 import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb} from './firebase'
 import {isProfileQuotaError,safeFirebaseLoginMessage,safeFirebaseProfileMessage} from './qcNativeLoginDiagnostics.mjs'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
@@ -14,6 +14,7 @@ import {NativeOfflineContext,setVerifiedOnlineUid} from './nativeOfflineRuntime'
 import {createOfflineLease,readOfflineLease,isOfflineTransportFailure,OFFLINE_PROFILE_KEY,type OfflineLease} from './qcOfflineLease.mjs'
 import {formatWitTimestamp} from './witTime'
 import {flushPendingSessionRevocation,revokeSessionBestEffort} from './qcSessionRevokeClient'
+import {touchUserLastActiveWit} from './userRepository'
 
 function forgetOfflineProfile(){try{localStorage.removeItem(OFFLINE_PROFILE_KEY)}catch{}}
 function clearCompatibilitySession(){
@@ -108,7 +109,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
     try{if(lease)localStorage.setItem(OFFLINE_PROFILE_KEY,JSON.stringify(lease));else forgetOfflineProfile()}catch{}
     if(firestoreDb&&navigator.onLine){
      // PRD §6: terakhir_aktif_wit is an audit trace only, never a session expiry condition.
-     void updateDoc(doc(firestoreDb,'users',uid),{terakhir_aktif_wit:formatWitTimestamp(lastVerifiedAt)}).catch(()=>{})
+     void touchUserLastActiveWit(uid,formatWitTimestamp(lastVerifiedAt)).catch(()=>{})
     }
     setOfflineLease(null);setRetainedOffline(false);setRetryUid('');setMessage('');setUser(next);setReady(true)
    }catch(error){

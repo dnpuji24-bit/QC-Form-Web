@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 import { canEditAccess } from './accessControl'
@@ -44,7 +45,7 @@ function formatDose(value:number){return new Intl.NumberFormat('id-ID',{maximumF
 async function writerContext(appUser:User){
   const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum terkonfigurasi.')
   const current=auth.currentUser;if(!current)throw new Error('Firebase Auth belum terhubung. Login ulang lalu coba lagi.')
-  const snapshot=await getDoc(doc(db,'users',current.uid));if(!snapshot.exists())throw new Error('Profil Firebase user tidak ditemukan.')
+  const snapshot=await getUserProfileDoc(current.uid,{db:db});if(!snapshot.exists())throw new Error('Profil Firebase user tidak ditemukan.')
   const profile=snapshot.data() as FirestoreProfile;if(profile.active!==true)throw new Error('Profil Firebase tidak aktif.')
   if(!canEditAccess(appUser,'data_master_activity_manage'))throw new Error('Hak akses Edit Kelola Master Activity belum diberikan.')
   return{db,username:profile.username||appUser.username,role:profile.role||appUser.role}

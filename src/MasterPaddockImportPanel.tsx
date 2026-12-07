@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
+import { getUserProfileDoc } from './userRepository'
 import * as XLSX from 'xlsx'
-import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 
@@ -208,7 +209,7 @@ async function firebaseWriterContext(appUser:User){
   if(!db||!auth)throw new Error('Firebase belum terkonfigurasi.')
   const current=auth.currentUser
   if(!current)throw new Error('Firebase Auth belum terhubung. Login ulang ke QC Web agar bridge Firebase aktif.')
-  const snapshot=await getDoc(doc(db,'users',current.uid))
+  const snapshot=await getUserProfileDoc(current.uid,{db:db})
   if(!snapshot.exists())throw new Error('Profil Firebase user tidak ditemukan.')
   const profile=snapshot.data() as FirestoreProfile
   if(profile.active!==true)throw new Error('Profil Firebase tidak aktif.')
