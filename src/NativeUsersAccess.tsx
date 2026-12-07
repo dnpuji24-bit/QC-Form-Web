@@ -15,7 +15,7 @@ import {TableSkeletonRows} from './components/TableSkeletonRows'
 import {TablePaginationFooter} from './components/TablePaginationFooter'
 import './native-users-access.css'
 
-type Row={uid:string;username:string;fullName:string;email?:string;role:string;active:boolean;status:string;karyawan_id?:string}
+type Row={uid:string;username:string;fullName:string;email?:string;role:string;active:boolean;status:string;karyawan_id?:string;passwordResetSentAt?:{toDate?:()=>Date}}
 type EmployeeOption={id:string;employeeId:string;fullName:string;jobTitle:string}
 type View='users'|'permissions'|'registrations'|'logs'
 const endpoint=import.meta.env.VITE_QC_NATIVE_ADMIN_URL as string|undefined
@@ -61,6 +61,7 @@ const AUDIT_ACTION_LABELS:Record<string,string>={
  approveRegistration:'Setujui Registrasi',
  rejectRegistration:'Tolak Registrasi',
 }
+const auditBadgeClass=(act:string)=>act==='approveRegistration'?'ua-audit-badge ua-audit-approve':act==='rejectRegistration'?'ua-audit-badge ua-audit-reject':act==='resetPassword'?'ua-audit-badge ua-audit-reset':'ua-audit-badge'
 export function NativeAdminLogs({actorNames={}}:{actorNames?:Record<string,string>}={}){
  const [verified,setVerified]=useState(false),[authError,setAuthError]=useState('')
  const [logQuery,setLogQuery]=useState(''),[actionFilter,setActionFilter]=useState('all')
@@ -94,7 +95,7 @@ export function NativeAdminLogs({actorNames={}}:{actorNames?:Record<string,strin
  },[pager.items,actionFilter,debouncedLogQuery,actorNames])
  const message=authError||(pager.error?'Log administrasi belum dapat dimuat atau akses ditolak.':'')
  return <section className="ua-pane" data-readonly-audit="true">
-   <div className="ua-section-bar"><div><h3>Riwayat perubahan akses</h3><p>Daftar kejadian baca-saja (50 tindakan per halaman dari Firestore). Mencatat perubahan peran, status, tautan karyawan, rincian izin, dan persetujuan registrasi secara permanen.</p></div><div className="ua-section-bar-actions"><span className="ua-readonly-pill">Hanya-baca · Permanen</span><button type="button" disabled={pager.loading||pager.loadingMore} onClick={()=>void pager.reload()}>↻ Refresh Log</button></div></div>
+   <div className="ua-section-bar"><div><h3>Riwayat perubahan akses</h3><p>Daftar kejadian baca-saja (50 tindakan per halaman dari Firestore). Mencatat perubahan peran, status, tautan karyawan, atur ulang sandi, rincian izin, dan persetujuan registrasi secara permanen.</p></div><div className="ua-section-bar-actions"><span className="ua-readonly-pill">Hanya-baca · Permanen</span><span className="ua-muted">{filteredLogs.length} dari {pager.items.length} entri</span><button type="button" disabled={pager.loading||pager.loadingMore} onClick={()=>void pager.reload()}>↻ Refresh Log</button></div></div>
    {message&&<p role="status" className="ua-message">{message}</p>}
    <div className="ua-filters">
      <label>Cari riwayat<input type="search" value={logQuery} onChange={e=>setLogQuery(e.target.value)} placeholder="Pelaku, target, nilai sebelum/sesudah…"/></label>
@@ -103,7 +104,7 @@ export function NativeAdminLogs({actorNames={}}:{actorNames?:Record<string,strin
    <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Waktu</th><th>Tindakan</th><th>Target</th><th>Nilai lama</th><th>Nilai baru</th><th>Pelaku</th></tr></thead>
      <tbody>{pager.loading&&!pager.items.length?<TableSkeletonRows columns={6} label="Memuat riwayat akses…"/>:filteredLogs.map(row=>{
        const act=String(row.action||'—'),targetKey=String(row.target||'—'),actorUid=String(row.actorUid||'—')
-       return <tr key={String(row.id)}><td>{String((row.createdAt as {toDate?:()=>Date}|undefined)?.toDate?.().toLocaleString('id-ID')||'—')}</td><td>{AUDIT_ACTION_LABELS[act]||act}</td><td>{actorNames[targetKey]?`${actorNames[targetKey]} (${targetKey})`:targetKey}</td><td>{String(row.before||'—')}</td><td>{String(row.after||'—')}</td><td>{actorNames[actorUid]?`${actorNames[actorUid]} (${actorUid})`:actorUid}</td></tr>
+       return <tr key={String(row.id)}><td>{String((row.createdAt as {toDate?:()=>Date}|undefined)?.toDate?.().toLocaleString('id-ID')||'—')}</td><td><span className={auditBadgeClass(act)}>{AUDIT_ACTION_LABELS[act]||act}</span></td><td>{actorNames[targetKey]?`${actorNames[targetKey]} (${targetKey})`:targetKey}</td><td className="ua-audit-diff">{String(row.before||'—')}</td><td className="ua-audit-diff">{String(row.after||'—')}</td><td>{actorNames[actorUid]?`${actorNames[actorUid]} (${actorUid})`:actorUid}</td></tr>
      })}</tbody>
    </table></div>{!filteredLogs.length&&!pager.loading&&<p className="ua-muted">Belum ada log perubahan yang cocok.</p>}
    <TablePaginationFooter
@@ -117,6 +118,7 @@ export function NativeAdminLogs({actorNames={}}:{actorNames?:Record<string,strin
  </section>
 }
 export default function NativeUsersAccess(){
+ const [ownerAccess,setOwnerAccess]=useState<'checking'|'ok'|'denied'>('checking')
  const [users,setUsers]=useState<Row[]>([]),[requests,setRequests]=useState<NativeRegistrationRequest[]>([])
  const [employees,setEmployees]=useState<EmployeeOption[]>([])
  const [serverTemplates,setServerTemplates]=useState<Record<string,NativeRolePermissions>>({})
@@ -125,8 +127,8 @@ export default function NativeUsersAccess(){
  const [draftKaryawan,setDraftKaryawan]=useState<Record<string,string>>({})
  const [requestRoles,setRequestRoles]=useState<Record<string,NativeRegistrationRole>>({})
  const [selectedRole,setSelectedRole]=useState<NativeRegistrationRole>('manager')
- const [view,setView]=useState<View>('users'),[queryText,setQueryText]=useState(''),[roleFilter,setRoleFilter]=useState('all')
- const [permissionSearch,setPermissionSearch]=useState(''),[permissionGroup,setPermissionGroup]=useState('all')
+ const [view,setView]=useState<View>('users'),[queryText,setQueryText]=useState(''),[roleFilter,setRoleFilter]=useState('all'),[statusFilter,setStatusFilter]=useState<'all'|'active'|'inactive'>('all')
+ const [permissionSearch,setPermissionSearch]=useState(''),[permissionGroup,setPermissionGroup]=useState('all'),[onlyDirtyPermissions,setOnlyDirtyPermissions]=useState(false)
  const [permView,setPermView]=useState<'matrix'|'edit'>('matrix')
  const [showAddUser,setShowAddUser]=useState(false)
  const [newUserDraft,setNewUserDraft]=useState({fullName:'',username:'',email:'',password:'',confirmPassword:'',role:'pengunjung' as NativeRegistrationRole})
@@ -134,7 +136,15 @@ export default function NativeUsersAccess(){
  const debouncedPermissionSearch=useDebouncedValue(permissionSearch)
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(false)
  async function load(){
-   const{db,uid}=await owner()
+   let verified:Awaited<ReturnType<typeof owner>>
+   try{
+     verified=await owner()
+   }catch(err){
+     setOwnerAccess('denied')
+     throw err
+   }
+   setOwnerAccess('ok')
+   const{db,uid}=verified
    const [accounts,registrations,templates,employeeSnap]=await Promise.all([
      listAllUsersFromServer(db),listNativeRegistrations(),getDocsFromServer(collection(db,'role_access')),
      getDocsFromServer(collection(db,'master_employees')).catch(()=>null),
@@ -179,18 +189,20 @@ export default function NativeUsersAccess(){
  const filtered=useMemo(()=>users.filter(u=>{
    const q=debouncedQueryText.trim().toLowerCase()
    const linked=u.karyawan_id?employeeById[u.karyawan_id]:undefined
-   return(roleFilter==='all'||roleFilter===u.role)&&(!q||[u.username,u.fullName,u.email,u.role,u.status,u.karyawan_id,linked?.employeeId,linked?.fullName].some(value=>String(value||'').toLowerCase().includes(q)))
- }),[users,debouncedQueryText,roleFilter,employeeById])
+   const statusOk=statusFilter==='all'||(statusFilter==='active'?u.active:!u.active)
+   return statusOk&&(roleFilter==='all'||roleFilter===u.role)&&(!q||[u.username,u.fullName,u.email,u.role,u.status,u.karyawan_id,linked?.employeeId,linked?.fullName].some(value=>String(value||'').toLowerCase().includes(q)))
+ }),[users,debouncedQueryText,roleFilter,statusFilter,employeeById])
  const userPager=useProgressiveRows(filtered,{
    sortComparator:(a,b)=>String(a.fullName||a.username).localeCompare(String(b.fullName||b.username),'id'),
    getId:u=>u.uid,
-   resetKey:`${debouncedQueryText}|${roleFilter}`,
+   resetKey:`${debouncedQueryText}|${roleFilter}|${statusFilter}`,
  })
  const currentDraft=draftTemplates[selectedRole]||permissionsFor(selectedRole)
  const currentServer=serverTemplates[selectedRole]||permissionsFor(selectedRole)
  const dirtyPermissions=PERMISSION_CATALOG.filter(item=>currentDraft[item.key]!==currentServer[item.key]).length
  const permissionRows=PERMISSION_CATALOG.filter(item=>(permissionGroup==='all'||item.group===permissionGroup)
    &&(!debouncedPermissionSearch.trim()||[item.group,item.menu,item.subMenu,item.key].some(x=>x.toLowerCase().includes(debouncedPermissionSearch.trim().toLowerCase()))))
+ const editPermissionRows=onlyDirtyPermissions?permissionRows.filter(item=>currentDraft[item.key]!==currentServer[item.key]):permissionRows
  async function saveRole(row:Row){
    const proposed=draftRoles[row.uid]||row.role
    if(proposed===row.role)return
@@ -279,6 +291,12 @@ export default function NativeUsersAccess(){
      setNewUserDraft({fullName:'',username:'',email:'',password:'',confirmPassword:'',role:'pengunjung'})
    },'Akun baru @'+uname+' ('+role+') berhasil dibuat dan langsung aktif! Pengguna sudah bisa login sekarang.')
  }
+ if(ownerAccess==='denied'){
+   return <div className="ua-workspace"><section className="ua-pane ua-denied" data-owner-denied="true" role="alert">
+     <h3>Akses Ditolak</h3>
+     <p>Halaman Pengguna &amp; Hak Akses hanya dapat dibuka oleh akun Owner yang aktif dan terverifikasi.</p>
+   </section></div>
+ }
  return <div className="ua-workspace">
    <div className="ua-intro">
      <div><h2>Users & Access</h2><p>Kelola pengguna, matriks hak akses, persetujuan pendaftaran, dan riwayat langsung di Firestore. Perubahan hanya diizinkan untuk Owner.</p></div>
@@ -330,6 +348,7 @@ export default function NativeUsersAccess(){
      <div className="ua-filters">
        <label>Cari pengguna<input type="search" value={queryText} onChange={e=>setQueryText(e.target.value)} placeholder="Nama, username, email, karyawan atau jabatan…"/></label>
        <label>Filter Role<select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">Semua Role</option>{['owner',...nativeRegistrationRoles].map(r=><option key={r} value={r}>{r}</option>)}</select></label>
+       <label>Filter Status<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value as 'all'|'active'|'inactive')}><option value="all">Semua Status</option><option value="active">Aktif</option><option value="inactive">Nonaktif</option></select></label>
      </div>
      <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama / Username</th><th>Email</th><th>Role Saat Ini</th><th>Ubah Role</th><th>Tautan Karyawan</th><th>Status</th><th>Aksi</th></tr></thead>
        <tbody>{busy&&!users.length?<TableSkeletonRows columns={7} label="Memuat daftar pengguna…"/>:userPager.visibleRows.map(row=>{
@@ -339,10 +358,16 @@ export default function NativeUsersAccess(){
          const currentKaryawan=String(row.karyawan_id||'').trim()
          const chosenKaryawan=draftKaryawan[row.uid]!==undefined?draftKaryawan[row.uid]:currentKaryawan
          const karyawanChanged=chosenKaryawan!==currentKaryawan
-         const missingCurrentEmployee=Boolean(currentKaryawan&&!employeeById[currentKaryawan])
+         const linkedEmployee=currentKaryawan?employeeById[currentKaryawan]:undefined
+         const missingCurrentEmployee=Boolean(currentKaryawan&&!linkedEmployee)
+         const lastResetText=row.passwordResetSentAt?.toDate?.()?.toLocaleString('id-ID')||''
          return <tr key={row.uid} className={changed||karyawanChanged?'ua-modified':''}>
-           <td><strong>{row.fullName||row.username}</strong><small>@{row.username}</small></td>
-           <td>{row.email||'—'}</td><td><span className="ua-role-label">{row.role}</span></td>
+           <td>
+             <strong>{row.fullName||row.username}</strong>
+             <small>@{row.username}</small>
+             {linkedEmployee&&<span className="ua-user-meta">{linkedEmployee.fullName} ({linkedEmployee.employeeId})</span>}
+           </td>
+           <td>{row.email||'—'}{lastResetText&&<small>Reset sandi: {lastResetText}</small>}</td><td><span className="ua-role-label">{row.role}</span></td>
            <td>{locked?<span className="ua-muted">{row.role==='owner'?'Owner dilindungi':'Belum approved'}</span>:
              <select aria-label={'Role baru '+row.username} value={chosen} disabled={busy} onChange={e=>setDraftRoles(prev=>({...prev,[row.uid]:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select>}</td>
            <td>{!canLinkKaryawan?<span className="ua-muted">Belum approved</span>:
@@ -374,7 +399,7 @@ export default function NativeUsersAccess(){
    </section>}
    {view==='permissions'&&<section className="ua-pane">
      <div className="ua-section-bar">
-       <div><h3>Matriks Hak Akses & Permission per Role</h3><p>Owner selalu punya akses penuh. Lihat ringkasan centang lintas peran pada Matriks, atau buka Ubah per Role untuk menyunting izin.</p></div>
+       <div><h3>Matriks Hak Akses & Permission per Role</h3><p>Owner selalu punya akses penuh. Lihat ringkasan centang lintas peran pada Matriks ({permissionRows.length} dari {PERMISSION_CATALOG.length} izin · {nativeRegistrationRoles.length} peran terkelola + Owner), atau buka Ubah per Role untuk menyunting izin.</p></div>
        <div className="ua-subtabs" role="group" aria-label="Mode tampilan hak akses">
          <button type="button" className={permView==='matrix'?'ua-primary':''} onClick={()=>setPermView('matrix')}>Matriks Hak Akses</button>
          <button type="button" className={permView==='edit'?'ua-primary':''} onClick={()=>setPermView('edit')}>Ubah per Role{dirtyPermissions?` (${dirtyPermissions})`:''}</button>
@@ -389,20 +414,23 @@ export default function NativeUsersAccess(){
          <span><strong className="ua-check ua-check-edit">✓</strong> Edit / Penuh</span>
          <span><strong className="ua-check ua-check-view">✓</strong> Lihat saja</span>
          <span><strong className="ua-check ua-check-none">—</strong> Tidak akses</span>
-         <small>Ketuk nama peran di kepala kolom untuk mengubah izinnya.</small>
+         <small>Ketuk nama peran atau sel izin untuk menyunting peran terkait.</small>
        </div>
        <div className="ua-scroll"><table className="ua-table ua-matrix-table"><thead><tr><th className="ua-sticky-col">Izin / Menu</th>{matrixRoles.map(role=><th key={role} className="ua-matrix-col">{role==='owner'?<span>owner</span>:<button type="button" className="ua-role-col-btn" onClick={()=>{setSelectedRole(role);setPermView('edit')}} title={'Ubah izin role '+role}>{role}</button>}</th>)}</tr></thead>
-         <tbody>{permissionRows.map(item=><tr key={item.key}>
+         <tbody>{permissionRows.map(item=>{
+           const rowDirty=nativeRegistrationRoles.some(r=>(draftTemplates[r]?.[item.key]||serverTemplates[r]?.[item.key])!==serverTemplates[r]?.[item.key])
+           return <tr key={item.key} className={rowDirty?'ua-modified':''}>
            <td className="ua-sticky-col"><strong>{item.subMenu}</strong><small>{item.group} · {item.menu}</small></td>
            {matrixRoles.map(role=>{
              const mode:AccessMode=role==='owner'?'edit':((draftTemplates[role]||serverTemplates[role]||permissionsFor(role))[item.key]||'none')
+             const icon=mode==='edit'?<span className="ua-check ua-check-edit" title={role+': Edit / Penuh'} aria-label="Edit">✓</span>
+               :mode==='view'?<span className="ua-check ua-check-view" title={role+': Lihat saja'} aria-label="Lihat">✓</span>
+               :<span className="ua-check ua-check-none" title={role+': Tidak akses'} aria-label="Tidak akses">—</span>
              return <td key={role} className="ua-matrix-cell">
-               {mode==='edit'?<span className="ua-check ua-check-edit" title={role+': Edit / Penuh'} aria-label="Edit">✓</span>
-                 :mode==='view'?<span className="ua-check ua-check-view" title={role+': Lihat saja'} aria-label="Lihat">✓</span>
-                 :<span className="ua-check ua-check-none" title={role+': Tidak akses'} aria-label="Tidak akses">—</span>}
+               {role==='owner'?icon:<button type="button" className="ua-matrix-cell-btn" onClick={()=>{setSelectedRole(role);setPermView('edit')}} aria-label={'Ubah izin '+item.subMenu+' untuk role '+role} title={'Ubah izin '+item.subMenu+' ('+role+')'}>{icon}</button>}
              </td>
            })}
-         </tr>)}</tbody>
+         </tr>})}</tbody>
        </table></div>
      </>}
      {permView==='edit'&&<>
@@ -411,8 +439,9 @@ export default function NativeUsersAccess(){
          <label>Pilih Role<select value={selectedRole} disabled={busy} onChange={e=>{if(dirtyPermissions&&!window.confirm('Buang perubahan permission role ini yang belum disimpan?'))return;setSelectedRole(e.target.value as NativeRegistrationRole)}}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select></label>
          <label>Cari menu<input type="search" value={permissionSearch} onChange={e=>setPermissionSearch(e.target.value)} placeholder="Cari menu / sub-menu…"/></label>
          <label>Grup<select value={permissionGroup} onChange={e=>setPermissionGroup(e.target.value)}><option value="all">Semua</option><option value="Form QC">Form QC</option><option value="Data UnM">Data UnM</option></select></label>
+         <label className="ua-check-filter"><input type="checkbox" checked={onlyDirtyPermissions} onChange={e=>setOnlyDirtyPermissions(e.target.checked)}/>Hanya yang berubah ({dirtyPermissions})</label>
        </div>
-       <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Grup</th><th>Menu</th><th>Sub Menu</th><th>Permission Saat Ini</th><th>Ubah Permission</th></tr></thead><tbody>{permissionRows.map(item=>{
+       <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Grup</th><th>Menu</th><th>Sub Menu</th><th>Permission Saat Ini</th><th>Ubah Permission</th></tr></thead><tbody>{editPermissionRows.map(item=>{
          const previous=currentServer[item.key],draft=currentDraft[item.key]
          const ownLabel=item.reportAction?'Laporan sendiri':'Lihat'
          const allLabel=item.reportAction?'Semua laporan':'Edit'
@@ -422,6 +451,7 @@ export default function NativeUsersAccess(){
              <option value="none">Tidak Akses</option><option value="view">{ownLabel}</option>{(!item.reportAction||!isQcMandor(selectedRole))&&<option value="edit">{allLabel}</option>}
            </select></td>
          </tr>})}</tbody></table></div>
+       {!editPermissionRows.length&&<p className="ua-muted">{onlyDirtyPermissions?'Belum ada izin yang diubah untuk role ini.':'Tidak ada izin yang cocok dengan filter.'}</p>}
        <div className="ua-footer"><span>{dirtyPermissions} perubahan belum disimpan</span><button type="button" disabled={busy||!dirtyPermissions} onClick={()=>setDraftTemplates(old=>({...old,[selectedRole]:{...currentServer}}))}>Batalkan Perubahan</button><button className="ua-primary" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan Permission Role</button></div>
      </>}
    </section>}
