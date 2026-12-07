@@ -1,0 +1,59 @@
+{
+  ".bikinpakeaiignore": {
+    "summary": "Konfigurasi pengabaian tambahan untuk sinkronisasi BikinPakeAI; menggunakan sintaks gitignore agar jalur dokumentasi atau artefak internal dapat dikecualikan dari pemindaian."
+  },
+  ".github/workflows/keep-react-preview.yml": {
+    "summary": "Workflow GitHub Actions mingguan yang membangun cabang aplikasi React aktif dan memperbarui kanal pratinjau react-test Firebase Hosting selama 30 hari. Workflow ini melakukan checkout sumber operasional, pemeriksaan rilis, build, penulisan manifest release, dan penerbitan preview."
+  },
+  "AGENTS.md": {
+    "summary": "Petunjuk agen AI untuk operasi sinkronisasi BikinPakeAI, termasuk autentikasi, pemindaian metadata, penulisan summaries.json, sinkronisasi final, status workspace, serta alur pengerjaan task dan desain."
+  },
+  "Code.gs": {
+    "summary": "Backend Google Apps Script v46 untuk aplikasi QC Form yang melayani autentikasi, sesi bearer enam jam, registrasi dan persetujuan akun, sinkronisasi draft, finalisasi rekaman, penghapusan data, log aktivitas, serta pencatatan Spraying dan Fertilizer ke Spreadsheet dan Google Drive. Fungsi route_, setupSystem(), login_(), syncRecord_(), finalizeRecord_(), writeSpray_(), dan writeFertilizer_() membentuk endpoint Web App dan integrasi sheet operasional."
+  },
+  "NgodingpakaiAI": {
+    "summary": "Artefak prototipe HTML antarmuka visual Form QC yang mendokumentasikan beberapa tema desain, token warna dan radius, serta komponen kartu, input, langkah, kalkulator, dan status untuk pengembangan UI."
+  },
+  "README.md": {
+    "summary": "Dokumentasi utama proyek QC Form Web v47 yang menjelaskan fitur form Spraying dan Fertilizer, aturan data operasional, model role, migrasi kata sandi, sinkronisasi offline, instalasi Apps Script, deployment Firebase Hosting, serta perintah pemeriksaan lokal."
+  },
+  "appsscript.json": {
+    "summary": "Manifest Google Apps Script yang menetapkan zona waktu Asia/Jayapura, runtime V8, pencatatan exception ke Stackdriver, serta akses Web App bagi pengguna anonim sebagai pemilik deploy."
+  },
+  "firebase.json": {
+    "summary": "Konfigurasi Firebase Hosting untuk aplikasi QC Form yang melayani folder public sebagai situs statis, mengecualikan berkas konfigurasi dan Node modules, serta mengatur cache untuk service worker dan aset JavaScript/CSS."
+  },
+  "index.html": {
+    "summary": "Halaman pintu masuk root untuk GitHub Pages yang segera mengalihkan pengguna ke aplikasi PWA di direktori public sambil mempertahankan parameter pencarian dan hash URL."
+  },
+  "manifest.json": {
+    "summary": "Manifest PWA versi root untuk aplikasi QC Form yang mendefinisikan nama, mode tampilan standalone, warna tema, URL awal, dan ikon aplikasi."
+  },
+  "master_data.json": {
+    "summary": "Data master fallback root yang berisi nama pengguna lapangan dan asisten, status, shift, pasangan unit dan nomor unit, serta pilihan acuan lain untuk form QC."
+  },
+  "public/app.js": {
+    "summary": "Logika frontend utama PWA QC Form; mengelola autentikasi, sesi, role, navigasi dashboard, form Spraying dan Fertilizer, master data, kalkulasi agronomi, sinkronisasi draft cloud dan antrean offline. Modul ini juga menangani unggahan foto, cache data, pemeriksaan jaringan, pengelolaan akun, dan tampilan monitoring."
+  },
+  "public/index.html": {
+    "summary": "Struktur antarmuka PWA QC Form yang menyediakan layar login dan registrasi, navigasi dashboard, form Spraying/Fertilizer, monitoring rekaman, kalkulator, manajemen pengguna, riwayat, pengaturan, unggahan foto, serta notifikasi."
+  },
+  "public/manifest.json": {
+    "summary": "Manifest PWA yang berada di direktori aplikasi public dan mendefinisikan start_url, scope, tampilan standalone, warna latar dan tema, serta ikon SVG untuk instalasi di perangkat."
+  },
+  "public/master_data.json": {
+    "summary": "Salinan data master yang dilayani dari folder public untuk mengisi pilihan mandor, asisten, status, shift, unit, paddock, materi, dan parameter lapangan pada antarmuka PWA."
+  },
+  "public/styles.css": {
+    "summary": "Stylesheet responsif untuk PWA QC Form yang mendefinisikan token warna hijau, tata letak autentikasi dan dashboard, panel, grid form, pilihan sentuh, status jaringan, tabel, kartu rekaman, serta gaya modal dan elemen mobile."
+  },
+  "public/sw.js": {
+    "summary": "Service Worker aplikasi PWA yang memakai cache bernomor untuk app shell dan aset dasar, membersihkan cache lama saat aktivasi, melayani navigasi melalui network-first, dan menyimpan aset GET yang berhasil untuk penggunaan offline."
+  },
+  "sw.js": {
+    "summary": "Versi awal Service Worker root yang mendefinisikan cache qc-form-cache-v2, mendaftar aset dasar, menghapus cache lama, mengklaim klien, dan menerapkan strategi network-first dengan fallback ke cache atau halaman utama."
+  },
+  "tests/static_check.py": {
+    "summary": "Pemeriksaan statis Python untuk integrasi frontend dan backend; memvalidasi keunikan ID HTML, keberadaan komponen utama, larangan pola autentikasi tidak aman, aturan bisnis Spraying v47, konfigurasi manifest dan Firebase, serta daftar aset yang dicache service worker."
+  }
+}
