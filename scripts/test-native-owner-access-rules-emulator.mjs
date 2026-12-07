@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing'
-import {doc,getDoc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp} from 'firebase/firestore'
+import {collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp} from 'firebase/firestore'
 const rules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')
 const env=await initializeTestEnvironment({
  projectId:'demo-qc-native-owner-access',
@@ -222,6 +222,26 @@ try{
  await assertFails(setDoc(doc(mandor,'import_batch','batch-extra'),{...validBatch,injected:true}))
  await assertFails(updateDoc(doc(owner,'import_batch','batch-1'),{status:'GAGAL'}))
  await assertFails(deleteDoc(doc(owner,'import_batch','batch-1')))
- process.stdout.write('PASS: Owner-only audited role/status/karyawan_id, 31-key templates, diff audit, preferences schema, registration audit, and 5 append-only log collections\n')
+ // Append-only employee_org_audit: Owner/Asisten can append valid hierarchy diff, never update/delete.
+ const validEmpAudit={
+   employeeDocId:'emp-01',employeeId:'NIK001',employeeName:'Budi',
+   actorUid:ownerUid,actorName:'owner',
+   beforeJobTitle:'Mandor',afterJobTitle:'Mandor',
+   beforeSupervisorEmployeeId:'NIK000',afterSupervisorEmployeeId:'NIK099',
+   beforeSupervisorName:'Atasan Lama',afterSupervisorName:'Atasan Baru',
+   createdAt:serverTimestamp(),
+ }
+ const empAuditRef=doc(owner,'employee_org_audit','emp-audit-1')
+ await assertSucceeds(setDoc(empAuditRef,validEmpAudit))
+ await assertFails(setDoc(doc(mandor,'employee_org_audit','emp-audit-mandor'),{...validEmpAudit,actorUid:mandorUid,actorName:'mandor'}))
+ await assertFails(setDoc(doc(owner,'employee_org_audit','emp-audit-noop'),{...validEmpAudit,afterSupervisorEmployeeId:'NIK000',afterSupervisorName:'Atasan Lama'}))
+ await assertFails(setDoc(doc(owner,'employee_org_audit','emp-audit-extra'),{...validEmpAudit,injected:true}))
+ await assertFails(updateDoc(empAuditRef,{afterSupervisorName:'Diubah'}))
+ await assertFails(deleteDoc(empAuditRef))
+ // Owner can list qc_fertilizer_owner_corrections for unified Activity Logs; Mandor cannot.
+ await assertSucceeds(getDocs(collection(owner,'qc_fertilizer_owner_corrections')))
+ await assertFails(getDocs(collection(mandor,'qc_fertilizer_owner_corrections')))
+ process.stdout.write('PASS: Owner-only audited role/status/karyawan_id/resetPassword, 31-key templates, diff audit, preferences schema, registration instant activation, and append-only audit collections\n')
 }finally{await env.cleanup()}
+
 

@@ -620,6 +620,7 @@ service cloud.firestore {
         && (before.get('multiPaddockMode',false) == false || qcOwnerMultiShape(a.recordId,before,after));
     }
     match /qc_fertilizer_owner_corrections/{auditId} {
+      allow list: if nativeRegistrationOwner();
       allow get: if nativeRegistrationOwner()
         || activeUser() && auditId.matches('^qc-v2-[A-Za-z0-9_-]+:owner_[A-Za-z0-9_-]{1,80}$')
           && (resource != null && resource.data.actorUid == request.auth.uid
@@ -857,6 +858,29 @@ service cloud.firestore {
         && request.resource.data.createdByUid == resource.data.createdByUid
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if false;
+    }
+
+    // Immutable audit trail for employee hierarchy & job title changes: append-only.
+    match /employee_org_audit/{auditId} {
+      allow read: if activeUser() && profile().data.status in ['approved','APPROVED']
+        && (role() == 'owner' || canViewKey('data_master_employees',['owner','manager','admin','asisten']) || permission('qc_logs') in ['view','edit']);
+      allow create: if activeUser() && profile().data.status in ['approved','APPROVED']
+        && role() in ['owner','asisten'] && canEditKey('data_master_employees',['owner'])
+        && request.resource.data.keys().hasAll(['employeeDocId','employeeId','employeeName','actorUid','actorName','beforeJobTitle','afterJobTitle','beforeSupervisorEmployeeId','afterSupervisorEmployeeId','beforeSupervisorName','afterSupervisorName','createdAt'])
+        && request.resource.data.keys().hasOnly(['employeeDocId','employeeId','employeeName','actorUid','actorName','beforeJobTitle','afterJobTitle','beforeSupervisorEmployeeId','afterSupervisorEmployeeId','beforeSupervisorName','afterSupervisorName','createdAt'])
+        && request.resource.data.employeeDocId is string && request.resource.data.employeeDocId.size() >= 1 && request.resource.data.employeeDocId.size() <= 160
+        && request.resource.data.employeeId is string && request.resource.data.employeeId.size() <= 80
+        && request.resource.data.employeeName is string && request.resource.data.employeeName.size() >= 1 && request.resource.data.employeeName.size() <= 200
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorName is string && request.resource.data.actorName.size() >= 1 && request.resource.data.actorName.size() <= 120
+        && request.resource.data.beforeJobTitle is string && request.resource.data.afterJobTitle is string
+        && request.resource.data.beforeSupervisorEmployeeId is string && request.resource.data.afterSupervisorEmployeeId is string
+        && request.resource.data.beforeSupervisorName is string && request.resource.data.afterSupervisorName is string
+        && (request.resource.data.beforeJobTitle != request.resource.data.afterJobTitle
+          || request.resource.data.beforeSupervisorEmployeeId != request.resource.data.afterSupervisorEmployeeId
+          || request.resource.data.beforeSupervisorName != request.resource.data.afterSupervisorName)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
 
     match /master_resource_import_logs/{logId} {

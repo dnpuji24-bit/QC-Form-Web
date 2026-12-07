@@ -3,6 +3,7 @@ import {readdirSync,readFileSync,statSync} from 'node:fs'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {extractRequestedPortalRoute,normalizePortalRoute,resolvePortalRouteAccess} from '../src/portalRouteGuard.mjs'
+import {filterAuditLogs,mergeQcAuditLogs,projectUnreadAuditRecords} from '../src/qcAuditMerge.mjs'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 test('Users & Access offers searchable spreadsheet-style controls and separate Owner confirmation',()=>{
  const ui=read('src/NativeUsersAccess.tsx')
@@ -206,6 +207,65 @@ test('Gelombang 4: portal route guard, defense-in-depth Owner denial, Users/Matr
  assert.match(css,/@media\(max-width:420px\)[\s\S]*\.ua-filters input,\.ua-filters select\{min-height:44px;font-size:16px\}/)
  assert.match(css,/@media\(max-width:420px\)[\s\S]*\.ua-sticky-col\{min-width:142px;max-width:164px/)
 })
+test('Gelombang 5: mergeQcAuditLogs & projectUnreadAuditRecords project all unread audit shapes with before/after & actor resolution',()=>{
+ const merged=mergeQcAuditLogs([],[],[
+   {id:'a1',Timestamp:'2026-12-07T10:00:00.000Z',actorUid:'u-owner',action:'setRole',target:'u-budi',before:'pengunjung',after:'asisten'},
+ ],{actorNames:{'u-owner':'@owner','u-budi':'@budi'}})
+ assert.equal(merged.length,1)
+ assert.equal(merged[0].Source,'Firestore Admin')
+ assert.equal(merged[0].Username,'@owner')
+ assert.equal(merged[0].ActionType,'Ubah Role')
+ assert.match(String(merged[0].Description),/@budi/)
+ assert.match(String(merged[0].Description),/pengunjung → asisten/)
+ const unread=projectUnreadAuditRecords({
+   ownerCorrections:[{id:'c1',recordId:'qc-v2-1',revision:'owner_1',actorUid:'u-owner',reason:'Koreksi luas',changes:{actualAreaHa:12},beforeQc:{actualAreaHa:10},Timestamp:'2026-12-07T09:00:00.000Z'}],
+   archiveMarkers:[{id:'m1',recordId:'qc-v2-2',formType:'spray',baseRevision:'r1',actorUid:'u-owner',reason:'Duplikat',Timestamp:'2026-12-07T08:00:00.000Z'}],
+   archiveHistory:[{id:'h1',operationId:'op1',recordId:'qc-v2-3',actorUid:'u-owner',reason:'Arsip sistem',Timestamp:'2026-12-07T07:00:00.000Z'}],
+   catalogHistory:[{id:'cat1',catalogId:'OP-1',action:'update',createdBy:'asisten1',before:{name:'Lama'},after:{name:'Baru'},Timestamp:'2026-12-07T06:00:00.000Z'}],
+   unitEvents:[{id:'u1',unitCode:'T-01',type:'BREAKDOWN',date:'2026-12-07',shift:'1',note:'Selang bocor',actorName:'mandor1',Timestamp:'2026-12-07T05:00:00.000Z'}],
+   employeeOrgAudit:[{id:'e1',employeeDocId:'emp-1',employeeId:'NIK01',employeeName:'Budi',actorUid:'u-owner',actorName:'owner',beforeJobTitle:'Mandor',afterJobTitle:'Asisten',beforeSupervisorEmployeeId:'NIK00',afterSupervisorEmployeeId:'NIK99',beforeSupervisorName:'Lama',afterSupervisorName:'Baru',Timestamp:'2026-12-07T04:00:00.000Z'}],
+   resourceImportLogs:[{id:'r1',kind:'employee',fileName:'karyawan.ods',sheetName:'Sheet1',createdCount:5,existingSkipped:2,invalidCount:0,createdBy:'owner',Timestamp:'2026-12-07T03:00:00.000Z'}],
+   moduleImportLogs:[{id:'mi1',sourceCollection:'daily_plan_import_logs',sourceFileName:'daily.xlsx',created:10,updated:2,importedBy:'asisten1',Timestamp:'2026-12-07T02:00:00.000Z'}],
+ },{actorNames:{'u-owner':'@owner'}})
+ assert.equal(unread.length,8)
+ assert.equal(unread[0].Source,'qc_fertilizer_owner_corrections')
+ assert.equal(unread[0].Username,'@owner')
+ const empRow=unread.find(r=>r.Source==='employee_org_audit')
+ assert.ok(empRow)
+ assert.match(String(empRow.Description),/Jabatan: Mandor/)
+ assert.match(String(empRow.Description),/Atasan: Baru/)
+ const filteredRange=filterAuditLogs([...merged,...unread],{dateFrom:'2026-12-07',dateTo:'2026-12-07',source:'unit_events'})
+ assert.equal(filteredRange.length,1)
+ assert.equal(filteredRange[0].ActionType,'KONDISI_UNIT_BREAKDOWN')
+ const filteredOut=filterAuditLogs([...merged,...unread],{dateFrom:'2026-12-08'})
+ assert.equal(filteredOut.length,0)
+})
+test('Gelombang 5: api.ts, AdminPages.tsx, MasterEmployeeWorkspace.tsx, and firestore.rules wire unified offline-ready audit & employee_org_audit',()=>{
+ const api=read('src/api.ts')
+ const adminPages=read('src/AdminPages.tsx')
+ const emp=read('src/MasterEmployeeWorkspace.tsx')
+ const rules=read('firestore.rules')
+ assert.match(api,/projectUnreadAuditRecords/)
+ assert.match(api,/qc_fertilizer_owner_corrections/)
+ assert.match(api,/qc_archive_markers/)
+ assert.match(api,/master_activity_catalog_history/)
+ assert.match(api,/employee_org_audit/)
+ assert.match(api,/unit_events/)
+ assert.match(api,/ACTIVITY_LOG_CACHE_PREFIX/)
+ assert.match(api,/fromCache:true/)
+ assert.match(adminPages,/filterAuditLogs\(/)
+ assert.match(adminPages,/Dari tanggal WIT/)
+ assert.match(adminPages,/Sampai tanggal WIT/)
+ assert.match(adminPages,/Filter sumber catatan/)
+ assert.match(adminPages,/data-readonly-audit="true"/)
+ assert.match(emp,/writeBatch\(firestoreDb\)/)
+ assert.match(emp,/employee_org_audit/)
+ assert.match(rules,/match \/qc_fertilizer_owner_corrections\/\{auditId\}[\s\S]{0,120}allow list: if nativeRegistrationOwner\(\);/)
+ const empAuditBlock=rules.match(/match \/employee_org_audit\/\{auditId\}\s*\{[\s\S]*?\n\s{4}\}/)
+ assert.ok(empAuditBlock,'missing employee_org_audit rules block')
+ assert.match(empAuditBlock[0],/allow update, delete: if false;/)
+})
+
 
 
 
