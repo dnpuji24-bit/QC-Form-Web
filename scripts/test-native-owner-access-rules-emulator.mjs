@@ -78,6 +78,14 @@ try{
  await assertSucceeds(addUserChange(owner,ownerUid,{karyawan_id:'emp_owner_1'},id(17),'setKaryawan','','emp_owner_1'))
  assert.equal((await getDoc(ownerRef)).data().karyawan_id,'emp_owner_1')
  await assertFails(addUserChange(mandor,managerUid,{karyawan_id:'emp_02'},id(18),'setKaryawan','','emp_02'))
+ // Owner password-reset audit on approved non-Owner user succeeds; non-Owner, self-Owner, or forged audit fails.
+ await assertFails(updateDoc(managerRef,{passwordResetSentAt:serverTimestamp()}))
+ await assertFails(addUserChange(mandor,managerUid,{passwordResetSentAt:serverTimestamp()},id(26),'resetPassword','requested','link_sent'))
+ await assertFails(addUserChange(owner,ownerUid,{passwordResetSentAt:serverTimestamp()},id(27),'resetPassword','requested','link_sent'))
+ await assertFails(addUserChange(owner,managerUid,{passwordResetSentAt:serverTimestamp()},id(28),'resetPassword','requested','wrong_after'))
+ await assertSucceeds(addUserChange(owner,managerUid,{passwordResetSentAt:serverTimestamp()},id(29),'resetPassword','requested','link_sent'))
+ assert.equal((await getDoc(auditDoc(owner,id(29)))).data().action,'resetPassword')
+ assert.equal((await getDoc(auditDoc(owner,id(29)))).data().after,'link_sent')
  // Complete and validated role template including ubah_rekaman_final, data_bbm_request, and tindak_lanjut.batalkan.
  const template=(db,roleId,entry,idValue)=>{
    const batch=writeBatch(db)

@@ -137,17 +137,24 @@ service cloud.firestore {
         && old.role != 'owner' && old.status in ['approved','APPROVED']
         && adminManagedRole(next.role) && next.active is bool
         && next.adminUpdatedBy == request.auth.uid && next.adminUpdatedAt == request.time
-        && next.diff(old).affectedKeys().hasOnly(['role','active','karyawan_id','adminUpdatedBy','adminUpdatedAt','adminAuditId'])
+        && next.diff(old).affectedKeys().hasOnly(['role','active','karyawan_id','passwordResetSentAt','adminUpdatedBy','adminUpdatedAt','adminAuditId'])
         && ((next.role != old.role && next.active == old.active && next.get('karyawan_id','') == old.get('karyawan_id','')
+             && !next.diff(old).affectedKeys().hasAny(['passwordResetSentAt'])
              && adminAuditMatches(next.adminAuditId,'setRole',uid,old.role,next.role))
          || (next.role == old.role && next.active != old.active && next.get('karyawan_id','') == old.get('karyawan_id','')
+             && !next.diff(old).affectedKeys().hasAny(['passwordResetSentAt'])
              && adminAuditMatches(next.adminAuditId,'setActive',uid,
                 old.active ? 'active':'inactive',next.active ? 'active':'inactive'))
          || (next.role == old.role && next.active == old.active
              && next.get('karyawan_id','') != old.get('karyawan_id','')
+             && !next.diff(old).affectedKeys().hasAny(['passwordResetSentAt'])
              && validKaryawanIdValue(next.karyawan_id)
              && adminAuditMatches(next.adminAuditId,'setKaryawan',uid,
-                old.get('karyawan_id',''),next.karyawan_id)));
+                old.get('karyawan_id',''),next.karyawan_id))
+         || (next.role == old.role && next.active == old.active
+             && next.get('karyawan_id','') == old.get('karyawan_id','')
+             && next.passwordResetSentAt == request.time
+             && adminAuditMatches(next.adminAuditId,'resetPassword',uid,'requested','link_sent')));
     }
     function validOwnerSelfKaryawanChange(uid) {
       let next = request.resource.data;
@@ -273,7 +280,7 @@ service cloud.firestore {
         && request.resource.data.before is string && request.resource.data.before.size() <= 500
         && request.resource.data.after is string && request.resource.data.after.size() <= 500
         && request.resource.data.before != request.resource.data.after
-        && ((request.resource.data.action in ['setRole','setActive','setKaryawan']
+        && ((request.resource.data.action in ['setRole','setActive','setKaryawan','resetPassword']
               && existsAfter(/databases/$(database)/documents/users/$(request.resource.data.target))
               && getAfter(/databases/$(database)/documents/users/$(request.resource.data.target)).data.adminAuditId == auditId)
          || (request.resource.data.action == 'setPermissions'

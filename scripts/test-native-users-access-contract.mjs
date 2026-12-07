@@ -148,6 +148,16 @@ test('account operations (karyawan_id linking, account creation), detailed audit
  assert.match(block('rekaman_ubah'),/request\.resource\.data\.nilai_lama != request\.resource\.data\.nilai_baru[\s\S]*allow update, delete: if false;/)
  assert.match(block('rekaman_hapus'),/resource\.data\.get\('dipulihkan_oleh',''\) == ''[\s\S]*allow delete: if false;/)
  assert.match(block('import_batch'),/request\.resource\.data\.retention_state == 'full'[\s\S]*allow update, delete: if false;/)
+ // Gelombang 3 (urutan 6 & 7): password reset link service + audited button in user table
+ assert.match(service,/import \{sendPasswordResetEmail\} from 'firebase\/auth'/)
+ assert.match(service,/export async function sendNativeUserPasswordReset\(/)
+ assert.match(service,/action:'resetPassword'/)
+ assert.match(ui,/sendNativeUserPasswordReset\(/)
+ assert.match(ui,/resetPassword:'Atur Ulang Sandi'/)
+ assert.match(ui,/onClick=\{\(\)=>void resetPassword\(row\)\}>Atur Ulang Sandi</)
+ assert.match(rules,/next\.passwordResetSentAt == request\.time/)
+ assert.match(rules,/adminAuditMatches\(next\.adminAuditId,'resetPassword',uid,'requested','link_sent'\)/)
+ assert.match(block('qc_admin_audit'),/'resetPassword'/)
 })
 
 
