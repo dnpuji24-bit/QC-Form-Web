@@ -78,4 +78,37 @@ test('all client Firestore users collection reads and writes are centralized in 
  scan(srcRoot)
  assert.deepEqual(violations,[],'Direct Firestore users collection access must go through src/userRepository.ts')
 })
+test('Task 1 Pengguna & Hak Akses exposes 4 touch-friendly tabs, Add/Reset UI, Matrix view, and strictly read-only Riwayat',()=>{
+ const ui=read('src/NativeUsersAccess.tsx')
+ const css=read('src/native-users-access.css')
+ // 4 tabs & 360px 2x2 grid touch targets
+ for(const label of ['Kelola Pengguna','Hak Akses Role','Registrasi','Riwayat']){
+   assert.ok(ui.includes(`label:'${label}'`),'missing tab '+label)
+ }
+ assert.match(ui,/className="ua-page-tabs"/)
+ assert.match(css,/@media\(max-width:520px\)[\s\S]*\.ua-page-tabs\{display:grid!important;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
+ assert.match(css,/\.ua-page-tabs \.prd-page-tab\{[^}]*min-height:48px/)
+ // Kelola Pengguna: Add User form & display-only Reset Password button
+ assert.match(ui,/\+ Tambah Pengguna/)
+ assert.match(ui,/Atur Ulang Sandi/)
+ assert.doesNotMatch(ui,/sendPasswordResetEmail|updatePassword/)
+ // Matriks Hak Akses: roles as columns, permissions as rows, checkmarks
+ assert.match(ui,/Matriks Hak Akses/)
+ assert.match(ui,/ua-matrix-table/)
+ assert.match(ui,/ua-check-edit[^>]*>✓</)
+ // Persetujuan Pendaftaran: Setujui & Tolak
+ assert.match(ui,/Persetujuan Pendaftaran/)
+ assert.match(ui,/>Setujui</)
+ assert.match(ui,/>Tolak</)
+ // Tab Riwayat (NativeAdminLogs): strictly read-only, zero edit/delete actions
+ const logsStart=ui.indexOf('export function NativeAdminLogs()')
+ const logsEnd=ui.indexOf('export default function NativeUsersAccess()')
+ assert.ok(logsStart>=0&&logsEnd>logsStart)
+ const logsBlock=ui.slice(logsStart,logsEnd)
+ assert.match(logsBlock,/data-readonly-audit="true"/)
+ assert.match(logsBlock,/Hanya-baca · Permanen/)
+ assert.doesNotMatch(logsBlock,/>(?:Ubah|Edit|Hapus|Delete|Simpan|Setujui|Tolak)</i)
+ assert.doesNotMatch(logsBlock,/updateDoc|deleteDoc|setDoc|addDoc/)
+})
+
 
