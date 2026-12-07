@@ -3,7 +3,7 @@ import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import {collection,getDocsFromServer} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
-import {listNativeRegistrations,reviewNativeRegistration,submitNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
+import {listNativeRegistrations,registerNativeAccount,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
 import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
 import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserKaryawan,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
 import {listAllUsersFromServer} from './userRepository'
@@ -223,7 +223,7 @@ export default function NativeUsersAccess(){
      'Hak akses role '+selectedRole+' sudah disimpan di Firestore. Akun terkait akan menerima izin baru setelah sesi diperbarui.')
  }
  async function review(row:NativeRegistrationRequest,decision:'approve'|'reject'){
-   const nextRole=requestRoles[row.uid]||row.requestedRole
+   const nextRole=requestRoles[row.uid]||(nativeRegistrationRoles.includes(row.approvedRole as NativeRegistrationRole)?row.approvedRole as NativeRegistrationRole:row.requestedRole)
    let rejectionReason=''
    if(decision==='reject'){
      const input=window.prompt('Masukkan alasan penolakan registrasi @'+row.username+' (wajib, minimal 3 karakter):','')
@@ -231,15 +231,15 @@ export default function NativeUsersAccess(){
      rejectionReason=input.trim()
      if(rejectionReason.length<3){setError(true);setMessage('Alasan penolakan wajib diisi minimal 3 karakter.');return}
    }else{
-     if(!window.confirm('Setujui registrasi @'+row.username+' sebagai role '+nextRole+'? Persetujuan belum mengaktifkan akun Firebase.'))return
+     if(!window.confirm('Setujui dan aktifkan akun @'+row.username+' sebagai role '+nextRole+'? Pendaftar akan langsung dapat masuk ke web.'))return
    }
    await run(()=>reviewNativeRegistration(row.uid,decision,nextRole,rejectionReason),
      decision==='approve'
-       ?'Keputusan persetujuan registrasi disimpan. Aktivasi akun baru masih membutuhkan backend administrasi.'
+       ?'Registrasi @'+row.username+' disetujui sebagai '+nextRole+'. Akun sudah aktif dan langsung bisa login ke web.'
        :'Registrasi @'+row.username+' ditolak dengan alasan tercatat.')
  }
  const active=users.filter(u=>u.active).length
- const pending=requests.filter(r=>r.status==='pending').length
+ const pending=requests.filter(r=>r.status==='pending'||r.status==='approved_for_provisioning').length
  const matrixRoles=['owner',...nativeRegistrationRoles] as const
  function handleResetPasswordNotice(row:Row){
    setError(false)
@@ -267,11 +267,13 @@ export default function NativeUsersAccess(){
      return
    }
    await run(async()=>{
-     await submitNativeRegistration({username:uname,fullName:name,email:mail,password,requestedRole:role})
+     const created=await registerNativeAccount({username:uname,fullName:name,email:mail,password,requestedRole:role})
+     if(created.status!=='approved'){
+       await reviewNativeRegistration(created.uid,'approve',role)
+     }
      setShowAddUser(false)
      setNewUserDraft({fullName:'',username:'',email:'',password:'',confirmPassword:'',role:'pengunjung'})
-     setView('registrations')
-   },'Pendaftaran akun @'+uname+' ('+role+') berhasil dibuat di Firebase Auth & masuk antrean Registrasi. Setujui di tab Registrasi; aktivasi akun tetap menunggu layanan backend.')
+   },'Akun baru @'+uname+' ('+role+') berhasil dibuat dan langsung aktif! Pengguna sudah bisa login sekarang.')
  }
  return <div className="ua-workspace">
    <div className="ua-intro">
@@ -281,7 +283,7 @@ export default function NativeUsersAccess(){
    <div className="ua-stats">
      {[{label:'Total Pengguna',value:users.length},{label:'Aktif',value:active},{label:'Nonaktif',value:users.length-active},{label:'Registrasi Pending',value:pending}].map(x=><div key={x.label}><small>{x.label}</small><strong>{x.value}</strong></div>)}
    </div>
-   <div className="ua-info"><strong>Role, tautan karyawan & permission dapat disimpan sekarang.</strong> Perubahan aktif/nonaktif mengendalikan akses aplikasi melalui Firestore Rules, bukan menghapus/men-disable akun Firebase Authentication. Izin <code>ubah_rekaman_final</code> hanya dapat diberikan oleh Owner dan tidak otomatis aktif untuk Admin.</div>
+   <div className="ua-info"><strong>Role, tautan karyawan, persetujuan akun & permission dapat disimpan sekarang.</strong> Begitu Owner menekan Setujui pada tab Registrasi atau membuat akun baru, akun langsung aktif di Firestore dan bisa langsung masuk ke web. Izin <code>ubah_rekaman_final</code> hanya dapat diberikan oleh Owner dan tidak otomatis aktif untuk Admin.</div>
    {message&&<p role="status" className={'ua-message '+(error?'ua-error':'ua-ok')}>{message}</p>}
    <PageTabs<'users'|'permissions'|'registrations'|'logs'>
      ariaLabel="Pengelolaan pengguna"
@@ -306,7 +308,7 @@ export default function NativeUsersAccess(){
      {showAddUser&&<form className="ua-add-panel" onSubmit={e=>void handleAddUserSubmit(e)}>
        <div className="ua-add-head">
          <strong>Tambah Pengguna Baru</strong>
-         <small>{endpoint?'Membuat akun baru langsung melalui layanan administrasi backend.':'Membuat akun Firebase Auth di sesi terpisah dan mendaftarkannya ke antrean Persetujuan Pendaftaran tanpa memutus sesi Owner.'}</small>
+         <small>{endpoint?'Membuat akun baru langsung melalui layanan administrasi backend.':'Membuat akun Firebase Auth di sesi terpisah dan langsung mengaktifkannya tanpa memutus sesi Owner.'}</small>
        </div>
        <div className="ua-filters">
          <label>Nama Lengkap<input type="text" required minLength={2} maxLength={120} value={newUserDraft.fullName} onChange={e=>setNewUserDraft(p=>({...p,fullName:e.target.value}))} placeholder="Contoh: Budi Santoso"/></label>
@@ -317,7 +319,7 @@ export default function NativeUsersAccess(){
          <label>Konfirmasi Sandi<input type="password" required minLength={8} autoComplete="new-password" value={newUserDraft.confirmPassword} onChange={e=>setNewUserDraft(p=>({...p,confirmPassword:e.target.value}))} placeholder="Ulangi kata sandi"/></label>
        </div>
        <div className="ua-actions">
-         <button type="submit" className="ua-primary" disabled={busy}>{endpoint?'Buat Akun Sekarang':'Daftarkan Akun Baru'}</button>
+         <button type="submit" className="ua-primary" disabled={busy}>Buat & Aktifkan Akun</button>
          <button type="button" disabled={busy} onClick={()=>setShowAddUser(false)}>Batal</button>
        </div>
      </form>}
@@ -420,18 +422,23 @@ export default function NativeUsersAccess(){
      </>}
    </section>}
    {view==='registrations'&&<section className="ua-pane">
-     <div className="ua-section-bar"><div><h3>Persetujuan Pendaftaran</h3><p>Daftar pendaftar yang menunggu persetujuan Owner. Penolakan wajib mencantumkan alasan.</p></div><span>{requests.length} permintaan ({pending} menunggu)</span></div>
-     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama</th><th>Username / Email</th><th>Role Diminta</th><th>Status</th><th>Aksi / Catatan</th></tr></thead><tbody>{busy&&!requests.length?<TableSkeletonRows columns={5} label="Memuat registrasi…"/>:requests.map(row=><tr key={row.uid}>
+     <div className="ua-section-bar"><div><h3>Persetujuan Pendaftaran</h3><p>Daftar pendaftar yang menunggu persetujuan Owner. Menekan Setujui langsung mengaktifkan akun agar pendaftar bisa segera masuk ke web.</p></div><span>{requests.length} permintaan ({pending} menunggu)</span></div>
+     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama</th><th>Username / Email</th><th>Role Diminta</th><th>Status</th><th>Aksi / Catatan</th></tr></thead><tbody>{busy&&!requests.length?<TableSkeletonRows columns={5} label="Memuat registrasi…"/>:requests.map(row=>{
+       const defaultRole=nativeRegistrationRoles.includes(row.approvedRole as NativeRegistrationRole)?row.approvedRole as NativeRegistrationRole:row.requestedRole
+       return <tr key={row.uid}>
        <td>{row.fullName}</td><td>@{row.username}<small>{row.email}</small></td><td>{row.requestedRole}</td>
-       <td><span className={'ua-state '+(row.status==='pending'?'ua-state-pending':row.status==='approved_for_provisioning'?'ua-state-ready':'ua-state-off')}>{row.status==='pending'?'Menunggu':row.status==='approved_for_provisioning'?'Disetujui':'Ditolak'}</span></td>
+       <td><span className={'ua-state '+(row.status==='pending'||row.status==='approved_for_provisioning'?'ua-state-pending':row.status==='approved'?'ua-state-ready':'ua-state-off')}>{row.status==='pending'?'Menunggu':row.status==='approved_for_provisioning'?'Perlu Aktivasi':row.status==='approved'?'Aktif':'Ditolak'}</span></td>
        <td>{row.status==='pending'?<div className="ua-actions">
-         <select aria-label={'Role persetujuan '+row.username} value={requestRoles[row.uid]||row.requestedRole} disabled={busy} onChange={e=>setRequestRoles(old=>({...old,[row.uid]:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select>
+         <select aria-label={'Role persetujuan '+row.username} value={requestRoles[row.uid]||defaultRole} disabled={busy} onChange={e=>setRequestRoles(old=>({...old,[row.uid]:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select>
          <button type="button" disabled={busy} className="ua-primary" onClick={()=>void review(row,'approve')}>Setujui</button>
          <button type="button" disabled={busy} onClick={()=>void review(row,'reject')}>Tolak</button>
-       </div>:row.status==='approved_for_provisioning'?<span className="ua-muted">Menunggu aktivasi backend — belum dapat login operasional</span>:row.status==='rejected'&&row.rejectionReason?<span className="ua-muted">Alasan tolak: {row.rejectionReason}</span>:'—'}</td>
-     </tr>)}</tbody></table></div>
+       </div>:row.status==='approved_for_provisioning'?<div className="ua-actions">
+         <select aria-label={'Role aktivasi '+row.username} value={requestRoles[row.uid]||defaultRole} disabled={busy} onChange={e=>setRequestRoles(old=>({...old,[row.uid]:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select>
+         <button type="button" disabled={busy} className="ua-primary" onClick={()=>void review(row,'approve')}>Aktifkan Sekarang</button>
+       </div>:row.status==='approved'?<span className="ua-muted">Akun aktif ({row.approvedRole||row.requestedRole}) — sudah bisa login</span>:row.status==='rejected'&&row.rejectionReason?<span className="ua-muted">Alasan tolak: {row.rejectionReason}</span>:'—'}</td>
+     </tr>})}</tbody></table></div>
      {!requests.length&&!busy&&<p className="ua-muted">Belum ada permintaan registrasi.</p>}
-     {endpoint?<NativeNameReview review={command}/>:<p className="ua-info">Peninjauan nama dan aktivasi Firebase Authentication masih menunggu layanan backend. Tidak ada akun dibuat atau diaktifkan otomatis dari menu ini.</p>}
+     {endpoint?<NativeNameReview review={command}/>:<p className="ua-info">Persetujuan pendaftaran langsung mengaktifkan profil pengguna di Firestore secara atomik dan tercatat di Riwayat. Pendaftar bisa langsung login menggunakan email & sandi yang didaftarkan.</p>}
    </section>}
    {view==='logs'&&<NativeAdminLogs actorNames={actorNames}/>}
  </div>
