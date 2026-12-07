@@ -10,6 +10,9 @@ import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOpera
 import {blankMaterial,hasMaterial} from './bkmMaterial'
 import type {User} from './types'
 import {witToday} from './witTime'
+import {TableSkeletonRows} from './components/TableSkeletonRows'
+import {TablePaginationFooter} from './components/TablePaginationFooter'
+import {useProgressiveRows} from './hooks/useProgressiveRows'
 import './bkm.css'
 
 function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'}){
@@ -386,6 +389,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    try{window.print()}finally{document.body.classList.remove('qc-bkm-print')}
   },100)
  }
+ const savedPager=useProgressiveRows(saved,{getId:d=>d.id,resetKey:report.date})
  return <section className="bkm-workspace">
   {noticeHolder}
   {!serverAvailable&&<Alert type="warning" showIcon title="Mode offline · Rekap BKM aktif memakai draft & antrean lokal" description="Draft tetap dapat diedit, diekspor, dicetak, dan disimpan ke antrean kirim otomatis untuk dikirim saat sinyal kembali. Data sumber baru dari server memerlukan koneksi."/>}
@@ -401,7 +405,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    </div>
   </div>
   {error&&<Alert type="error" title={error} showIcon closable onClose={()=>setError('')}/>}
-  {view==='data'?<><div className="bkm-toolbar"><label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label><Button onClick={()=>void showSaved()} loading={busy}>Cari rekap</Button></div><div className="bkm-grid-scroll"><table className="bkm-grid"><thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Pekerjaan</th><th>Aksi</th></tr></thead><tbody>{saved.map(d=><tr key={d.id}><td>{d.number||'—'}</td><td>{d.company}</td><td>{d.division}</td><td>{d.date}</td><td>{actualRows(d).length}</td><td><Button onClick={()=>openSaved(d)}>Buka</Button></td></tr>)}</tbody></table></div>{!saved.length&&!busy&&<p>Belum ada rekap yang ditampilkan pada tanggal ini.</p>}</>:view==='preview'?<Paper report={report} onEditMaterial={editable&&!busy?()=>{
+  {view==='data'?<><div className="bkm-toolbar"><label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label><Button onClick={()=>void showSaved()} loading={busy}>Cari rekap</Button></div><div className="bkm-grid-scroll"><table className="bkm-grid"><thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Pekerjaan</th><th>Aksi</th></tr></thead><tbody>{busy&&!saved.length?<TableSkeletonRows columns={6} rows={5}/>:savedPager.visibleRows.map(d=><tr key={d.id}><td>{d.number||'—'}</td><td>{d.company}</td><td>{d.division}</td><td>{d.date}</td><td>{actualRows(d).length}</td><td><Button onClick={()=>openSaved(d)}>Buka</Button></td></tr>)}</tbody></table></div>{!saved.length&&!busy&&<p>Belum ada rekap yang ditampilkan pada tanggal ini.</p>}<TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/></>:view==='preview'?<Paper report={report} onEditMaterial={editable&&!busy?()=>{
    focusMaterial.current=true
    setView('input')
   }:undefined}/>:<>

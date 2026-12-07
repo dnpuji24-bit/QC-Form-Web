@@ -1,12 +1,17 @@
 import {NativeNameReview} from './NativeNameRequests'
 import {useEffect,useMemo,useState} from 'react'
-import {collection,getDocsFromServer,query,orderBy,limit} from 'firebase/firestore'
+import {collection,getDocsFromServer} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {listNativeRegistrations,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
 import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
 import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
 import PageTabs from './components/PageTabs'
+import {useDebouncedValue} from './hooks/useDebouncedValue'
+import {useProgressiveRows} from './hooks/useProgressiveRows'
+import {useFirestorePaginatedList} from './hooks/useFirestorePaginatedList'
+import {TableSkeletonRows} from './components/TableSkeletonRows'
+import {TablePaginationFooter} from './components/TablePaginationFooter'
 import './native-users-access.css'
 
 type Row={uid:string;username:string;fullName:string;email?:string;role:string;active:boolean;status:string}
@@ -46,25 +51,38 @@ export async function command(body:Record<string,unknown>,expectedUid?:string):P
  return result as Record<string,unknown>
 }
 export function NativeAdminLogs(){
- const [rows,setRows]=useState<Record<string,unknown>[]>([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
- async function load(){
-   setBusy(true);setRows([])
-   try{
-     const{db,uid}=await owner()
-     const snap=await getDocsFromServer(query(collection(db,'qc_admin_audit'),orderBy('createdAt','desc'),limit(100)))
-     if(firebaseAuth?.currentUser?.uid!==uid)throw Error('Sesi berubah.')
-     setRows(snap.docs.map(d=>({id:d.id,...d.data()})))
-     setMessage('')
-   }catch{setMessage('Log administrasi belum dapat dimuat atau akses ditolak.')}
-   finally{setBusy(false)}
- }
- useEffect(()=>{void load()},[])
+ const [verified,setVerified]=useState(false),[authError,setAuthError]=useState('')
+ useEffect(()=>{
+   let active=true
+   void owner().then(()=>{if(active){setVerified(true);setAuthError('')}}).catch(()=>{if(active){setVerified(false);setAuthError('Log administrasi belum dapat dimuat atau akses ditolak.')}})
+   return()=>{active=false}
+ },[])
+ const pager=useFirestorePaginatedList<Record<string,unknown>>({
+   db:firestoreDb,
+   collectionPath:'qc_admin_audit',
+   sortField:'createdAt',
+   sortDirection:'desc',
+   pageSize:50,
+   queryKey:'qc_admin_audit:desc',
+   enabled:verified,
+   mapDoc:d=>({id:d.id,...d.data()}),
+   getId:r=>String(r.id||''),
+ })
+ const message=authError||(pager.error?'Log administrasi belum dapat dimuat atau akses ditolak.':'')
  return <section className="ua-pane">
-   <div className="ua-section-bar"><div><h3>Riwayat perubahan akses</h3><p>100 tindakan administrasi terbaru. Hanya Owner yang dapat melihat.</p></div><button type="button" disabled={busy} onClick={()=>void load()}>↻ Refresh Log</button></div>
+   <div className="ua-section-bar"><div><h3>Riwayat perubahan akses</h3><p>Dimuat bertahap 50 tindakan per halaman dari Firestore. Hanya Owner yang dapat melihat.</p></div><button type="button" disabled={pager.loading||pager.loadingMore} onClick={()=>void pager.reload()}>↻ Refresh Log</button></div>
    {message&&<p role="status" className="ua-message">{message}</p>}
    <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Waktu</th><th>Tindakan</th><th>Target</th><th>Nilai lama</th><th>Nilai baru</th><th>Owner UID</th></tr></thead>
-     <tbody>{rows.map(row=><tr key={String(row.id)}><td>{String((row.createdAt as {toDate?:()=>Date}|undefined)?.toDate?.().toLocaleString('id-ID')||'—')}</td><td>{String(row.action||'—')}</td><td>{String(row.target||'—')}</td><td>{String(row.before||'—')}</td><td>{String(row.after||'—')}</td><td>{String(row.actorUid||'—')}</td></tr>)}</tbody>
-   </table></div>{!rows.length&&!busy&&<p className="ua-muted">Belum ada log perubahan.</p>}
+     <tbody>{pager.loading&&!pager.items.length?<TableSkeletonRows columns={6} label="Memuat riwayat akses…"/>:pager.items.map(row=><tr key={String(row.id)}><td>{String((row.createdAt as {toDate?:()=>Date}|undefined)?.toDate?.().toLocaleString('id-ID')||'—')}</td><td>{String(row.action||'—')}</td><td>{String(row.target||'—')}</td><td>{String(row.before||'—')}</td><td>{String(row.after||'—')}</td><td>{String(row.actorUid||'—')}</td></tr>)}</tbody>
+   </table></div>{!pager.items.length&&!pager.loading&&<p className="ua-muted">Belum ada log perubahan.</p>}
+   <TablePaginationFooter
+     visibleCount={pager.items.length}
+     hasMore={pager.hasMore}
+     loading={pager.loading}
+     loadingMore={pager.loadingMore}
+     itemLabel="riwayat"
+     onLoadMore={()=>void pager.loadMore()}
+   />
  </section>
 }
 export default function NativeUsersAccess(){
@@ -76,6 +94,8 @@ export default function NativeUsersAccess(){
  const [selectedRole,setSelectedRole]=useState<NativeRegistrationRole>('manager')
  const [view,setView]=useState<View>('users'),[queryText,setQueryText]=useState(''),[roleFilter,setRoleFilter]=useState('all')
  const [permissionSearch,setPermissionSearch]=useState(''),[permissionGroup,setPermissionGroup]=useState('all')
+ const debouncedQueryText=useDebouncedValue(queryText)
+ const debouncedPermissionSearch=useDebouncedValue(permissionSearch)
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(false)
  async function load(){
    const{db,uid}=await owner()
@@ -104,14 +124,19 @@ export default function NativeUsersAccess(){
  }
  useEffect(()=>{void run(async()=>{},'Data pengguna dan role berhasil dimuat.')},[])
  const filtered=useMemo(()=>users.filter(u=>{
-   const q=queryText.trim().toLowerCase()
+   const q=debouncedQueryText.trim().toLowerCase()
    return(roleFilter==='all'||roleFilter===u.role)&&(!q||[u.username,u.fullName,u.email,u.role,u.status].some(value=>String(value||'').toLowerCase().includes(q)))
- }),[users,queryText,roleFilter])
+ }),[users,debouncedQueryText,roleFilter])
+ const userPager=useProgressiveRows(filtered,{
+   sortComparator:(a,b)=>String(a.fullName||a.username).localeCompare(String(b.fullName||b.username),'id'),
+   getId:u=>u.uid,
+   resetKey:`${debouncedQueryText}|${roleFilter}`,
+ })
  const currentDraft=draftTemplates[selectedRole]||permissionsFor(selectedRole)
  const currentServer=serverTemplates[selectedRole]||permissionsFor(selectedRole)
  const dirtyPermissions=PERMISSION_CATALOG.filter(item=>currentDraft[item.key]!==currentServer[item.key]).length
  const permissionRows=PERMISSION_CATALOG.filter(item=>(permissionGroup==='all'||item.group===permissionGroup)
-   &&(!permissionSearch.trim()||[item.group,item.menu,item.subMenu,item.key].some(x=>x.toLowerCase().includes(permissionSearch.trim().toLowerCase()))))
+   &&(!debouncedPermissionSearch.trim()||[item.group,item.menu,item.subMenu,item.key].some(x=>x.toLowerCase().includes(debouncedPermissionSearch.trim().toLowerCase()))))
  async function saveRole(row:Row){
    const proposed=draftRoles[row.uid]||row.role
    if(proposed===row.role)return
@@ -176,7 +201,7 @@ export default function NativeUsersAccess(){
        <label>Filter Role<select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">Semua Role</option>{['owner',...nativeRegistrationRoles].map(r=><option key={r} value={r}>{r}</option>)}</select></label>
      </div>
      <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama / Username</th><th>Email</th><th>Role Saat Ini</th><th>Ubah Role</th><th>Status</th><th>Aksi</th></tr></thead>
-       <tbody>{filtered.map(row=>{
+       <tbody>{busy&&!users.length?<TableSkeletonRows columns={6} label="Memuat daftar pengguna…"/>:userPager.visibleRows.map(row=>{
          const locked=row.role==='owner'||!['approved','APPROVED'].includes(row.status)
          const chosen=draftRoles[row.uid]||row.role,changed=chosen!==row.role
          return <tr key={row.uid}>
@@ -191,6 +216,14 @@ export default function NativeUsersAccess(){
            </div></td>
          </tr>})}</tbody></table></div>
      {!filtered.length&&!busy&&<p className="ua-muted">Tidak ada pengguna yang cocok dengan pencarian.</p>}
+     <TablePaginationFooter
+       visibleCount={userPager.visibleCount}
+       totalCount={userPager.totalCount}
+       hasMore={userPager.hasMore}
+       loading={busy}
+       itemLabel="pengguna"
+       onLoadMore={userPager.loadMore}
+     />
    </section>}
    {view==='permissions'&&<section className="ua-pane">
      <div className="ua-section-bar"><div><h3>Permission per Role</h3><p>Owner selalu punya akses penuh. Izin laporan berlaku untuk role yang dipilih.</p></div><button className="ua-primary" type="button" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan {dirtyPermissions?dirtyPermissions+' Perubahan':'Permission'}</button></div>
@@ -213,7 +246,7 @@ export default function NativeUsersAccess(){
    </section>}
    {view==='registrations'&&<section className="ua-pane">
      <div className="ua-section-bar"><div><h3>Permintaan Registrasi</h3><p>Review registrasi hanya tahap persetujuan. Penolakan wajib mencantumkan alasan.</p></div><span>{requests.length} permintaan</span></div>
-     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama</th><th>Username / Email</th><th>Role Diminta</th><th>Status</th><th>Aksi / Catatan</th></tr></thead><tbody>{requests.map(row=><tr key={row.uid}>
+     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama</th><th>Username / Email</th><th>Role Diminta</th><th>Status</th><th>Aksi / Catatan</th></tr></thead><tbody>{busy&&!requests.length?<TableSkeletonRows columns={5} label="Memuat registrasi…"/>:requests.map(row=><tr key={row.uid}>
        <td>{row.fullName}</td><td>@{row.username}<small>{row.email}</small></td><td>{row.requestedRole}</td><td>{row.status}</td>
        <td>{row.status==='pending'?<div className="ua-actions">
          <select aria-label={'Role persetujuan '+row.username} value={requestRoles[row.uid]||row.requestedRole} disabled={busy} onChange={e=>setRequestRoles(old=>({...old,[row.uid]:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select>

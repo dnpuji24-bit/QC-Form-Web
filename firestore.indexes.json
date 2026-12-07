@@ -1,4 +1,142 @@
 {
-  "indexes": [],
+  "indexes": [
+    {
+      "collectionGroup": "qc_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "inputtedBy", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "qc_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "inputtedBy", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "qc_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "formType", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "qc_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "formType", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "qc_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "inputtedBy", "order": "ASCENDING" },
+        { "fieldPath": "formType", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "daily_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "monthKey", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "daily_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "date", "order": "ASCENDING" },
+        { "fieldPath": "shift", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "daily_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "monthKey", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "daily_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sourceOrigin", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "monthly_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "monthKey", "order": "ASCENDING" },
+        { "fieldPath": "pid", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bbm_requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "tanggal", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "unit_assignments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "date", "order": "DESCENDING" },
+        { "fieldPath": "shift", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "rekaman_hapus",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tabel", "order": "ASCENDING" },
+        { "fieldPath": "waktu", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "rekaman_ubah",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tabel", "order": "ASCENDING" },
+        { "fieldPath": "waktu", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "import_batch",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "modul", "order": "ASCENDING" },
+        { "fieldPath": "waktu", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "master_paddocks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "farm", "order": "ASCENDING" },
+        { "fieldPath": "pid", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "master_activities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "department", "order": "ASCENDING" },
+        { "fieldPath": "operationCode", "order": "ASCENDING" }
+      ]
+    }
+  ],
   "fieldOverrides": []
 }

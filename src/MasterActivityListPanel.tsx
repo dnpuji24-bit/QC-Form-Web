@@ -5,6 +5,10 @@ import type { User } from './types'
 import { canEditAccess } from './accessControl'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_ACTIVITY } from './excelExchange'
 
 type ActivityComponent={sequence:number;label:string;activeIngredient:string;dosePerHa:number;unit:string}
@@ -49,6 +53,7 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
   const[activities,setActivities]=useState<ActivityRow[]>([]),[materials,setMaterials]=useState<MaterialRow[]>([]),[logs,setLogs]=useState<ImportLog[]>([])
   const[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const[query,setQuery]=useState(''),[type,setType]=useState('ALL'),[category,setCategory]=useState('ALL'),[status,setStatus]=useState('ALL'),[scope,setScope]=useState('ALL')
+  const debouncedQuery=useDebouncedValue(query)
   const[selectedId,setSelectedId]=useState(''),[editMode,setEditMode]=useState(false),[editComponents,setEditComponents]=useState<ActivityComponent[]>([])
 
   async function load(nextMessage=''){
@@ -84,7 +89,7 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
   },[activities,materials])
 
   const filtered=useMemo(()=>{
-    const needle=normalize(query)
+    const needle=normalize(debouncedQuery)
     return activities.filter(item=>{
       if(type!=='ALL'&&item.type!==type)return false
       if(category!=='ALL'&&item.activityCategory!==category)return false
@@ -95,7 +100,8 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
       const products=item.components.flatMap(component=>(ingredientProducts.get(normalize(component.activeIngredient))||[]).map(product=>product.materialName))
       return normalize(`${item.activityCode} ${item.description} ${item.activity} ${item.type} ${item.activityCategory} ${item.components.map(component=>component.activeIngredient).join(' ')} ${products.join(' ')}`).includes(needle)
     })
-  },[activities,ingredientProducts,query,type,category,status,scope])
+  },[activities,ingredientProducts,debouncedQuery,type,category,status,scope])
+  const rowPager=useProgressiveRows(filtered,{getId:r=>r.id,resetKey:`${debouncedQuery}|${type}|${category}|${status}|${scope}`})
   const counts=useMemo(()=>({active:activities.filter(item=>item.active).length,inactive:activities.filter(item=>!item.active).length,spray:activities.filter(item=>item.type==='SPRAY').length,fertilizer:activities.filter(item=>item.type==='FERTILIZER').length}),[activities])
   const selected=useMemo(()=>activities.find(row=>row.id===selectedId)||null,[activities,selectedId])
   const selectedProducts=useMemo(()=>selected?selected.components.reduce((total,component)=>total+(ingredientProducts.get(normalize(component.activeIngredient))||[]).length,0):0,[selected,ingredientProducts])
@@ -185,7 +191,7 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
     <div className="panel master-activity-table-panel">
       <div className="section-head master-activity-table-head"><div><h3>Daftar Activity</h3></div><span className="badge">{filtered.length} activity</span></div>
       <div className="table-wrap master-activity-table-wrap"><table><thead><tr><th>Code</th><th>Deskripsi</th><th>Activity</th><th>Type / Category</th><th>Scope</th><th>Status</th><th>Bahan</th><th>Detail</th></tr></thead><tbody>
-        {filtered.map(row=><tr key={row.id}>
+        {busy&&!activities.length?<TableSkeletonRows columns={8} label="Memuat Master Activity…"/>:rowPager.visibleRows.map(row=><tr key={row.id}>
           <td><strong>{row.activityCode||'-'}</strong></td>
           <td><strong>{row.description}</strong></td>
           <td>{row.activity}</td>
@@ -195,8 +201,9 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
           <td>{row.components.length?<><strong>{row.components.length} bahan</strong><div className="muted">{row.components.map(component=>component.activeIngredient).join(' • ')}</div></>:<span className="muted">Belum ada komposisi</span>}</td>
           <td><button type="button" onClick={()=>selectAndScroll(row.id)}>{selectedId===row.id?'Sedang dilihat':'Lihat Komposisi'}</button></td>
         </tr>)}
-        {!filtered.length&&<tr><td colSpan={8} className="empty">Belum ada Activity sesuai filter.</td></tr>}
+        {!busy&&!filtered.length&&<tr><td colSpan={8} className="empty">Belum ada Activity sesuai filter.</td></tr>}
       </tbody></table></div>
+      <TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="activity" onLoadMore={rowPager.loadMore}/>
     </div>
 
     <div className="panel" id="activity-composition-detail">

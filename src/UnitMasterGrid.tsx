@@ -5,6 +5,10 @@ import {canEditAccess} from './accessControl'
 import type {User} from './types'
 import {conditionAt,dateMinute,key,normalizeEvent,type UnitCondition,type UnitEvent,type UnitNumber} from './unitDispatchModel'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import {TableSkeletonRows} from './components/TableSkeletonRows'
+import {TablePaginationFooter} from './components/TablePaginationFooter'
+import {useDebouncedValue} from './hooks/useDebouncedValue'
+import {useProgressiveRows} from './hooks/useProgressiveRows'
 import {SCHEMA_MASTER_UNIT} from './excelExchange'
 
 type Kind={id:string;name:string}
@@ -29,6 +33,7 @@ function editableRow(u:UnitNumber,kinds:Kind[],events:UnitEvent[]):Editable{
 export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
   const editor=isEditor(user)
   const [query,setQuery]=useState(''),[filter,setFilter]=useState('ALL'),[drafts,setDrafts]=useState<Record<string,Editable>>({})
+  const debouncedQuery=useDebouncedValue(query)
   const [newOpen,setNewOpen]=useState(false),[newCode,setNewCode]=useState(''),[newRow,setNewRow]=useState<Editable>({kindId:'',implement:'',brand:'',model:'',notes:'',year:'',serialNo:'',status:'READY'})
   const [busy,setBusy]=useState(false),[message,setMessage]=useState('')
   useEffect(()=>{setDrafts({})},[units,events,kinds])
@@ -41,10 +46,11 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
   }
   const filtered=useMemo(()=>units.filter(u=>{
     const row=drafts[u.id]||editableRow(u,kinds,events)
-    const q=query.trim().toLowerCase()
+    const q=debouncedQuery.trim().toLowerCase()
     const matches=!q||[u.code,u.kind,row.implement,row.brand,row.model,row.notes,row.year,row.serialNo].some(v=>v.toLowerCase().includes(q))
     return matches&&(filter==='ALL'||row.status===filter)
-  }),[units,drafts,query,filter,events,kinds])
+  }),[units,drafts,debouncedQuery,filter,events,kinds])
+  const unitPager=useProgressiveRows(filtered,{getId:u=>u.id,resetKey:`${debouncedQuery}|${filter}`})
   async function actor(){
     if(!firestoreDb||!firebaseAuth)throw Error('Firebase belum tersedia.')
     await firebaseAuthPersistenceReady
@@ -214,28 +220,38 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
       <table style={{width:'100%',minWidth:1110,borderCollapse:'separate',borderSpacing:0,fontSize:13}}>
         <thead><tr>{['No','Kode Unit','Jenis Equipment','Implement','Brand','Model','Tahun','Serial No','Kondisi','Shift','Keterangan','Aksi'].map(h=>
           <th key={h} style={{...cellStyle,position:'sticky',top:0,background:'#eaf0f7',zIndex:1,whiteSpace:'nowrap'}}>{h}</th>)}</tr></thead>
-        <tbody>{filtered.map((u,i)=>{
-          const row=draftsFor(u),changedRow=dirty(u)
-          const field=(name:keyof Editable,placeholder='')=><input aria-label={name+' '+u.code} style={fieldStyle} value={row[name]} placeholder={placeholder} disabled={!editor||busy} onChange={e=>patch(u,name,e.target.value)}/>
-          return <tr key={u.id} style={{background:changedRow?'#fff8e4':i%2?'#f8fafc':'#fff'}}>
-            <td style={cellStyle}>{i+1}</td><td style={{...cellStyle,whiteSpace:'nowrap'}}><strong>{u.code}</strong></td>
-            <td style={cellStyle}><select style={fieldStyle} disabled={!editor||busy} value={row.kindId} onChange={e=>patch(u,'kindId',e.target.value)}>{!row.kindId&&<option value="">Pilih</option>}{kinds.map(k=><option key={k.id} value={k.id}>{k.name}</option>)}</select></td>
-            <td style={cellStyle}>{field('implement')}</td>
-            <td style={cellStyle}>{field('brand')}</td>
-            <td style={cellStyle}>{field('model')}</td>
-            <td style={cellStyle}>{field('year')}</td>
-            <td style={cellStyle}>{field('serialNo')}</td>
-            <td style={cellStyle}><select style={{...fieldStyle,minWidth:140,fontWeight:600}} disabled={!editor||busy} value={row.status} onChange={e=>patch(u,'status',e.target.value)}>
-              <option value="READY">Ready</option><option value="BREAKDOWN">Breakdown</option><option value="MAINTENANCE">Maintenance</option><option value="OUT_OF_SERVICE">Out of Service</option>
-            </select></td>
-            <td style={{...cellStyle,whiteSpace:'nowrap'}}>1 &amp; 2</td>
-            <td style={cellStyle}><textarea aria-label={'Keterangan '+u.code} rows={2} style={{...fieldStyle,minWidth:210,resize:'vertical'}} value={row.notes} disabled={!editor||busy} onChange={e=>patch(u,'notes',e.target.value)}/></td>
-            <td style={cellStyle}>{editor&&<button type="button" disabled={!changedRow||busy} onClick={()=>void saveRows([u])}>Simpan</button>}{changedRow&&<span style={{display:'block',fontSize:11,color:'#a16207'}}>Belum disimpan</span>}</td>
-          </tr>
-        })}</tbody>
+        <tbody>
+          {busy&&!units.length?<TableSkeletonRows columns={12} rows={5}/>:unitPager.visibleRows.map((u,i)=>{
+            const row=draftsFor(u),changedRow=dirty(u)
+            const field=(name:keyof Editable,placeholder='')=><input aria-label={name+' '+u.code} style={fieldStyle} value={row[name]} placeholder={placeholder} disabled={!editor||busy} onChange={e=>patch(u,name,e.target.value)}/>
+            return <tr key={u.id} style={{background:changedRow?'#fff8e4':i%2?'#f8fafc':'#fff'}}>
+              <td style={cellStyle}>{i+1}</td><td style={{...cellStyle,whiteSpace:'nowrap'}}><strong>{u.code}</strong></td>
+              <td style={cellStyle}><select style={fieldStyle} disabled={!editor||busy} value={row.kindId} onChange={e=>patch(u,'kindId',e.target.value)}>{!row.kindId&&<option value="">Pilih</option>}{kinds.map(k=><option key={k.id} value={k.id}>{k.name}</option>)}</select></td>
+              <td style={cellStyle}>{field('implement')}</td>
+              <td style={cellStyle}>{field('brand')}</td>
+              <td style={cellStyle}>{field('model')}</td>
+              <td style={cellStyle}>{field('year')}</td>
+              <td style={cellStyle}>{field('serialNo')}</td>
+              <td style={cellStyle}><select style={{...fieldStyle,minWidth:140,fontWeight:600}} disabled={!editor||busy} value={row.status} onChange={e=>patch(u,'status',e.target.value)}>
+                <option value="READY">Ready</option><option value="BREAKDOWN">Breakdown</option><option value="MAINTENANCE">Maintenance</option><option value="OUT_OF_SERVICE">Out of Service</option>
+              </select></td>
+              <td style={{...cellStyle,whiteSpace:'nowrap'}}>1 &amp; 2</td>
+              <td style={cellStyle}><textarea aria-label={'Keterangan '+u.code} rows={2} style={{...fieldStyle,minWidth:210,resize:'vertical'}} value={row.notes} disabled={!editor||busy} onChange={e=>patch(u,'notes',e.target.value)}/></td>
+              <td style={cellStyle}>{editor&&<button type="button" disabled={!changedRow||busy} onClick={()=>void saveRows([u])}>Simpan</button>}{changedRow&&<span style={{display:'block',fontSize:11,color:'#a16207'}}>Belum disimpan</span>}</td>
+            </tr>
+          })}
+        </tbody>
       </table>
     </div>
     {!filtered.length&&<p className="muted">Tidak ada unit sesuai pencarian.</p>}
-    <small className="muted">Menampilkan {filtered.length} dari {units.length} unit. Geser tabel secara horizontal untuk melihat seluruh kolom. Kode unit yang sudah tercatat tidak diedit agar relasi Daily Plan tetap aman.</small>
+    <TablePaginationFooter
+      visibleCount={unitPager.visibleCount}
+      totalCount={unitPager.totalCount}
+      hasMore={unitPager.hasMore}
+      loading={busy&&!units.length}
+      onLoadMore={unitPager.loadMore}
+      itemLabel="unit"
+    />
+    <small className="muted">Total {units.length} unit terdaftar. Geser tabel secara horizontal untuk melihat seluruh kolom. Kode unit yang sudah tercatat tidak diedit agar relasi Daily Plan tetap aman.</small>
   </section>
 }

@@ -4,6 +4,10 @@ import { firebaseAuth, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_PADDOCK } from './excelExchange'
 import { canEditAccess } from './accessControl'
 import type { User } from './types'
@@ -91,6 +95,7 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
   const[logs,setLogs]=useState<ImportLog[]>([])
   const[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[stage,setStage]=useState('ALL'),[query,setQuery]=useState('')
+  const debouncedQuery=useDebouncedValue(query)
   const[dateFrom,setDateFrom]=useState(''),[dateTo,setDateTo]=useState('')
 
   async function load(){
@@ -116,14 +121,15 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
     return[...values].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).slice(0,800)
   },[rows,company,farm,stage])
   const filtered=useMemo(()=>{
-    const needle=query.trim().toLowerCase(),hasDate=Boolean(dateFrom||dateTo)
+    const needle=debouncedQuery.trim().toLowerCase(),hasDate=Boolean(dateFrom||dateTo)
     return rows.filter(row=>{
       const base=(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(stage==='ALL'||row.currentStage===stage)&&(!needle||`${row.pid} ${row.companyCode} ${row.farm} ${row.block} ${row.paddock} ${row.variety} ${row.varietyBreakdown.map(item=>item.variety).join(' ')}`.toLowerCase().includes(needle))
       if(!base)return false
       if(!hasDate)return true
       return row.plantProgress.some(item=>inRange(item.date,dateFrom,dateTo))||row.harvestProgress.some(item=>inRange(item.date,dateFrom,dateTo))
     })
-  },[rows,company,farm,stage,query,dateFrom,dateTo])
+  },[rows,company,farm,stage,debouncedQuery,dateFrom,dateTo])
+  const rowPager=useProgressiveRows(filtered,{getId:r=>r.pid,resetKey:`${company}|${farm}|${stage}|${debouncedQuery}|${dateFrom}|${dateTo}`})
   const totalArea=useMemo(()=>filtered.reduce((sum,row)=>sum+row.areaPlantedHa,0),[filtered])
   const totalHarvest=useMemo(()=>filtered.reduce((sum,row)=>sum+row.harvestedCurrentStageHa,0),[filtered])
   const plantRangeTotal=useMemo(()=>filtered.reduce((sum,row)=>sum+progressInRange(row.plantProgress,dateFrom,dateTo),0),[filtered,dateFrom,dateTo])
@@ -207,8 +213,9 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
       <div className="table-wrap"><table><thead><tr><th>Company</th><th>Farm</th><th>PID</th><th>Area Plan</th><th>Plant Progress</th><th>Harvest Progress</th><th>PC</th><th>R1</th><th>R2</th></tr></thead><tbody>{farmSummary.map(item=><tr key={`${item.company}-${item.farm}`}><td>{item.company}</td><td>{item.farm||'-'}</td><td>{item.pids}</td><td>{formatHa(item.area,4)}</td><td>{formatHa(item.plantRange,4)}</td><td>{formatHa(item.harvestRange,4)}</td><td>{item.pc}</td><td>{item.r1}</td><td>{item.r2}</td></tr>)}{!farmSummary.length&&<tr><td colSpan={9} className="empty">Belum ada Master Paddock sesuai filter.</td></tr>}</tbody></table></div>
     </div>
     <div className="panel">
-      <div className="section-head"><div><h3>Detail Master Paddock</h3><p className="muted">{filtered.length} paddock ditampilkan. Luas per variety dan Total Progress PID dihitung dari penjumlahan Progres (Ha) Area Plant pada crop cycle aktif. Baris Sulam ikut dihitung; Area Paddock hanya referensi.</p></div></div>
-      <div className="table-wrap"><table><thead><tr><th>Company</th><th>Farm</th><th>PID</th><th>Block</th><th>Paddock</th><th>Variety / Luas Tertanam</th><th>Total Variety</th><th>Total Progress PID</th><th>Sisa ke Total</th><th>Plant Progress</th><th>Harvest Progress</th><th>Stage</th><th>Harvest Stage</th><th>Sisa Stage</th><th>Last Harvest</th><th>Source</th></tr></thead><tbody>{filtered.map(row=>{const varietyTotal=row.varietyAreaTotalHa||row.varietyBreakdown.reduce((sum,item)=>sum+item.areaHa,0),areaGap=Math.max(row.areaPlantedHa-varietyTotal,0);return <tr key={row.pid}><td>{row.companyCode}</td><td>{row.farm||'-'}</td><td><strong>{row.pid}</strong></td><td>{row.block||'-'}</td><td>{row.paddock||'-'}</td><td>{row.varietyBreakdown.length?<div className="status-stack">{row.varietyBreakdown.map(item=><span key={item.variety}><strong>{item.variety}</strong> · {formatHa(item.areaHa,4)}</span>)}</div>:<div className="status-stack"><span><strong>{row.variety||'-'}</strong></span>{row.variety&&<small>Upload ulang Master Paddock untuk merekam luas per variety.</small>}</div>}</td><td>{varietyTotal>0?formatHa(varietyTotal,4):'-'}</td><td><strong>{formatHa(row.areaPlantedHa,4)}</strong></td><td>{varietyTotal>0?formatHa(areaGap,4):'-'}</td><td>{formatHa(progressInRange(row.plantProgress,dateFrom,dateTo),4)}</td><td>{formatHa(progressInRange(row.harvestProgress,dateFrom,dateTo),4)}</td><td><span className="badge">{row.currentStage}</span></td><td>{formatHa(row.harvestedCurrentStageHa,4)}</td><td>{formatHa(row.remainingHarvestCurrentStageHa,4)}</td><td>{formatDate(row.lastHarvestDate)}</td><td>{row.sourceFileName||'-'}</td></tr>})}{!filtered.length&&<tr><td colSpan={16} className="empty">Belum ada Master Paddock tersimpan atau tidak ada data sesuai filter.</td></tr>}</tbody></table></div>
+      <div className="section-head"><div><h3>Detail Master Paddock</h3><p className="muted">{filtered.length} paddock cocok. Luas per variety dan Total Progress PID dihitung dari penjumlahan Progres (Ha) Area Plant pada crop cycle aktif. Baris Sulam ikut dihitung; Area Paddock hanya referensi.</p></div></div>
+      <div className="table-wrap"><table><thead><tr><th>Company</th><th>Farm</th><th>PID</th><th>Block</th><th>Paddock</th><th>Variety / Luas Tertanam</th><th>Total Variety</th><th>Total Progress PID</th><th>Sisa ke Total</th><th>Plant Progress</th><th>Harvest Progress</th><th>Stage</th><th>Harvest Stage</th><th>Sisa Stage</th><th>Last Harvest</th><th>Source</th></tr></thead><tbody>{busy&&!rows.length?<TableSkeletonRows columns={16} label="Memuat Master Paddock…"/>:rowPager.visibleRows.map(row=>{const varietyTotal=row.varietyAreaTotalHa||row.varietyBreakdown.reduce((sum,item)=>sum+item.areaHa,0),areaGap=Math.max(row.areaPlantedHa-varietyTotal,0);return <tr key={row.pid}><td>{row.companyCode}</td><td>{row.farm||'-'}</td><td><strong>{row.pid}</strong></td><td>{row.block||'-'}</td><td>{row.paddock||'-'}</td><td>{row.varietyBreakdown.length?<div className="status-stack">{row.varietyBreakdown.map(item=><span key={item.variety}><strong>{item.variety}</strong> · {formatHa(item.areaHa,4)}</span>)}</div>:<div className="status-stack"><span><strong>{row.variety||'-'}</strong></span>{row.variety&&<small>Upload ulang Master Paddock untuk merekam luas per variety.</small>}</div>}</td><td>{varietyTotal>0?formatHa(varietyTotal,4):'-'}</td><td><strong>{formatHa(row.areaPlantedHa,4)}</strong></td><td>{varietyTotal>0?formatHa(areaGap,4):'-'}</td><td>{formatHa(progressInRange(row.plantProgress,dateFrom,dateTo),4)}</td><td>{formatHa(progressInRange(row.harvestProgress,dateFrom,dateTo),4)}</td><td><span className="badge">{row.currentStage}</span></td><td>{formatHa(row.harvestedCurrentStageHa,4)}</td><td>{formatHa(row.remainingHarvestCurrentStageHa,4)}</td><td>{formatDate(row.lastHarvestDate)}</td><td>{row.sourceFileName||'-'}</td></tr>})}{!busy&&!filtered.length&&<tr><td colSpan={16} className="empty">Belum ada Master Paddock tersimpan atau tidak ada data sesuai filter.</td></tr>}</tbody></table></div>
+      <TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="paddock" onLoadMore={rowPager.loadMore}/>
     </div>
     <div className="panel">
       <div className="section-head"><div><h3>Riwayat Import Terakhir</h3><p className="muted">20 batch Master Paddock terbaru.</p></div></div>

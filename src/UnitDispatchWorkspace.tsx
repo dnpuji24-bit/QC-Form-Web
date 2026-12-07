@@ -8,6 +8,10 @@ import UnitMasterGrid from './UnitMasterGrid'
 import PageTabs from './components/PageTabs'
 import PlanOfflineBanner from './PlanOfflineBanner'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_UNIT_DISPATCH } from './excelExchange'
 import { witNowParts } from './witTime'
 import {supportUnitRows} from './dailyUnitSupport'
@@ -222,8 +226,15 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
     refresh()
     return {applied,skipped,message:`Impor Unit Dispatch selesai: ${applied} penugasan ditambahkan${skipped?`, ${skipped} dilewati (unit/jadwal tidak valid atau bentrok)`:''}.`}
   }
-  const filterText=search.toLowerCase()
-  const filteredUnits=units.filter(u=>(implementFilter==='ALL'||u.implement===implementFilter)&&(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText))
+  const debouncedSearch=useDebouncedValue(search)
+  const debouncedDispatchSearch=useDebouncedValue(dispatchSearch)
+  const filterText=debouncedSearch.toLowerCase()
+  const filteredUnits=useMemo(()=>units.filter(u=>(implementFilter==='ALL'||u.implement===implementFilter)&&(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText)),[units,implementFilter,filterText])
+  const filteredDayRequirements=useMemo(()=>dayRequirements.filter(r=>[r.activity,r.woNumber,r.pids.join(' '),r.unitName].some(v=>v.toLowerCase().includes(debouncedDispatchSearch.toLowerCase()))),[dayRequirements,debouncedDispatchSearch])
+  const dispatchPager=useProgressiveRows(filteredDayRequirements,{getId:r=>r.id,resetKey:`${date}|${shift}|${debouncedDispatchSearch}`})
+  const standbyUnitPager=useProgressiveRows(filteredUnits,{getId:u=>u.id,resetKey:`${implementFilter}|${debouncedSearch}`})
+  const filteredEvents=useMemo(()=>[...events].filter(e=>!focusUnit||e.unitId===focusUnit).reverse(),[events,focusUnit])
+  const eventPager=useProgressiveRows(filteredEvents,{getId:e=>e.id,resetKey:`${date}|${focusUnit}`})
   const unitFocus=units.find(u=>u.id===focusUnit)
   return <section className="unit-dispatch-workspace">
     <PlanOfflineBanner />
@@ -257,11 +268,11 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
         <label>Cari WO, PID, Activity, atau jenis unit
           <input type="search" value={dispatchSearch} onChange={e=>setDispatchSearch(e.target.value)} placeholder="Cari pekerjaan atau unit…"/>
         </label>
-        {!dayRequirements.length&&<p className="muted">Belum ada Daily Plan pada tanggal ini.</p>}
+        {!loading&&!dayRequirements.length&&<p className="muted">Belum ada Daily Plan pada tanggal ini.</p>}
         <div className="table-wrap" style={{maxHeight:600,overflow:'auto',marginTop:10,border:'1px solid #dce5ef',borderRadius:8}}>
           <table style={{width:'100%',minWidth:850,borderCollapse:'separate',borderSpacing:0,fontSize:13}}>
             <thead><tr>{['Shift','WO','PID','Activity','Jenis Unit','Required','Assigned','Shortage','Aksi'].map(title=><th key={title} style={{position:'sticky',top:0,zIndex:1,background:'#eaf0f7',borderBottom:'1px solid #dce5ef',padding:9,textAlign:'left'}}>{title}</th>)}</tr></thead>
-            <tbody>{dayRequirements.filter(r=>[r.activity,r.woNumber,r.pids.join(' '),r.unitName].some(v=>v.toLowerCase().includes(dispatchSearch.toLowerCase()))).map(r=>{
+            <tbody>{loading&&!dayRequirements.length?<TableSkeletonRows columns={9} rows={5}/>:dispatchPager.visibleRows.map(r=>{
               const covered=slotCoverage(r,assignments,events)
               return <tr key={r.id}><td colSpan={9} style={{padding:0}}>
                 <table style={{width:'100%',minWidth:850,borderCollapse:'collapse'}}><tbody>
@@ -317,6 +328,14 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
             })}</tbody>
           </table>
         </div>
+        <TablePaginationFooter
+          visibleCount={dispatchPager.visibleCount}
+          totalCount={dispatchPager.totalCount}
+          hasMore={dispatchPager.hasMore}
+          loading={loading&&!dayRequirements.length}
+          onLoadMore={dispatchPager.loadMore}
+          itemLabel="kebutuhan unit"
+        />
       </div>
       <div className="panel"><h3>Unit Fisik & Standby Otomatis</h3>
         <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
@@ -326,7 +345,7 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
             {implementOptions.map(imp=><option key={imp} value={imp}>{imp}</option>)}
           </select>}
         </div>
-        <div style={{maxHeight:360,overflowY:'auto',marginTop:10,display:'grid',gap:6}}>{filteredUnits.map(u=>{
+        <div style={{maxHeight:360,overflowY:'auto',marginTop:10,display:'grid',gap:6}}>{standbyUnitPager.visibleRows.map(u=>{
           const state=conditionAt(events,u.id,nowMinute)
           const busy=activeAtTime(u.id)
           const display=state==='READY'?(busy?'Assigned / Working':'Standby'):eventConditionLabel(state)
@@ -335,6 +354,14 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
             <div style={{display:'flex',gap:7,alignItems:'center'}}><span style={{fontSize:12,fontWeight:600,color:state==='READY'?'#27704f':'#9d493d'}}>{display}</span><button type="button" onClick={()=>{setFocusUnit(u.id);setTab('events')}}>Detail</button></div>
           </div>
         })}</div>
+        <TablePaginationFooter
+          visibleCount={standbyUnitPager.visibleCount}
+          totalCount={standbyUnitPager.totalCount}
+          hasMore={standbyUnitPager.hasMore}
+          loading={loading&&!units.length}
+          onLoadMore={standbyUnitPager.loadMore}
+          itemLabel="unit fisik"
+        />
       </div>
     </div>}
     {tab==='import'&&<MasterResourceImportPanel user={user} kind="unit" onImported={refresh}/>}
@@ -359,11 +386,19 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
         </div>}
       </div>
       <div className="panel"><h3>Riwayat Kejadian</h3>
-        {[...events].filter(e=>!focusUnit||e.unitId===focusUnit).reverse().slice(0,60).map(e=><div key={e.id} style={{borderBottom:'1px solid #e2e8f0',padding:'9px 0'}}>
+        {eventPager.visibleRows.map(e=><div key={e.id} style={{borderBottom:'1px solid #e2e8f0',padding:'9px 0'}}>
           <strong>{units.find(u=>u.id===e.unitId)?.code||e.unitId} · {e.type.replaceAll('_',' ')}</strong>
           <small style={{display:'block',color:'#64748b'}}>{e.date} · Shift {e.shift} · {e.note}</small>
         </div>)}
-        {!events.length&&<p className="muted">Belum ada kejadian tercatat.</p>}
+        {!filteredEvents.length&&<p className="muted">Belum ada kejadian tercatat.</p>}
+        <TablePaginationFooter
+          visibleCount={eventPager.visibleCount}
+          totalCount={eventPager.totalCount}
+          hasMore={eventPager.hasMore}
+          loading={loading&&!events.length}
+          onLoadMore={eventPager.loadMore}
+          itemLabel="kejadian unit"
+        />
       </div>
     </div>}
   </section>

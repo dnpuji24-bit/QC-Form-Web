@@ -7,6 +7,10 @@ import { exportAllPlanSummary } from './planSummaryExcelExport'
 import { aggregateActivityShares, calculateMonthlyActivityAchievement, type MonthlyAchievementActualRow, type MonthlyActivityAchievement } from './activityAchievement'
 import { monthDays, weekFromDate } from './planWeek'
 import { witNowParts } from './witTime'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 
 type JobType='ALL'|'SPRAY'|'FERTILIZER'
 type ActivityBasis='ACTUAL'|'PLAN'
@@ -269,13 +273,15 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}
 
   const activityNames=useMemo(()=>[...new Set([...monthlyScope.map(x=>x.activity),...dailyScope.map(x=>x.activity),...actualScope.map(x=>x.activity)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[monthlyScope,dailyScope,actualScope])
   const dayMatrixRows=useMemo(()=>activityNames.map(activityName=>({activity:activityName,days:selectedDays.map(date=>({date,plan:dailyScope.filter(x=>x.activity===activityName&&x.date===date).reduce((sum,x)=>sum+x.areaHa,0),actual:actualScope.filter(x=>x.activity===activityName&&x.date===date).reduce((sum,x)=>sum+x.actualAreaHa,0)}))})),[activityNames,selectedDays,dailyScope,actualScope])
+  const dayMatrixPager=useProgressiveRows(dayMatrixRows,{getId:r=>r.activity,resetKey:`${monthKey}|${selectedWeek}|${company}|${farm}|${shift}|${foreman}|${jobType}`})
 
-  const filteredMasterPaddocks=useMemo(()=>{const needle=paddockFilter.trim().toUpperCase();return needle?masterPaddocks.filter(row=>row.pid.includes(needle)):masterPaddocks},[masterPaddocks,paddockFilter])
+  const debouncedPaddockFilter=useDebouncedValue(paddockFilter)
+  const filteredMasterPaddocks=useMemo(()=>{const needle=debouncedPaddockFilter.trim().toUpperCase();return needle?masterPaddocks.filter(row=>row.pid.includes(needle)):masterPaddocks},[masterPaddocks,debouncedPaddockFilter])
   const paddockPageCount=Math.max(1,Math.ceil(filteredMasterPaddocks.length/paddockPageSize))
   const visibleMasterPaddocks=useMemo(()=>{const safePage=Math.min(paddockPage,paddockPageCount),start=(safePage-1)*paddockPageSize;return filteredMasterPaddocks.slice(start,start+paddockPageSize)},[filteredMasterPaddocks,paddockPage,paddockPageCount,paddockPageSize])
   const visiblePidKey=visibleMasterPaddocks.map(row=>row.pid).join('|')
   useEffect(()=>{if(paddockPage>paddockPageCount)setPaddockPage(paddockPageCount)},[paddockPage,paddockPageCount])
-  useEffect(()=>{setPaddockPage(1)},[paddockFilter,paddockPageSize])
+  useEffect(()=>{setPaddockPage(1)},[debouncedPaddockFilter,paddockPageSize])
   useEffect(()=>{void loadPaddockHistoryForPids(visibleMasterPaddocks.map(row=>row.pid))},[visiblePidKey,paddockHistoryRefreshKey])
 
   const matrixMonthly=paddockHistoryMonthly
@@ -373,10 +379,18 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}
     <MonthlyPlanPdfReport monthKey={monthKey}/>
 
     <section className="panel summary-day-matrix-panel">
-      <div className="section-head"><div><div className="eyebrow">PLAN VS AKTUAL HARIAN</div><h3>Summary Activity per Tanggal</h3><p className="muted">Semua activity ditampilkan. Filter sama dengan grafik Produktivitas Harian.</p></div><strong>{activityNames.length} activity</strong></div>
+      <div className="section-head"><div><div className="eyebrow">PLAN VS AKTUAL HARIAN</div><h3>Summary Activity per Tanggal</h3><p className="muted">Semua activity ditampilkan bertahap per 50 baris. Filter sama dengan grafik Produktivitas Harian.</p></div><strong>{activityNames.length} activity</strong></div>
       <div className="summary-matrix-scope summary-matrix-scope-inline"><span>Periode</span><strong>{monthKey}{selectedWeek!=='ALL'?' · '+selectedWeek:''}</strong><small>{company==='ALL'?'Semua Company':company} · {farm==='ALL'?'Semua Farm':farm} · {shift==='ALL'?'Semua Shift':'Shift '+shift} · {foreman==='ALL'?'Semua Mandor':foreman} · {jobType==='ALL'?'Semua Jenis':jobType==='SPRAY'?'Spray':'Fertilizer'}</small></div>
-      <div className="summary-wide-table"><table className="summary-plan-report-table"><thead><tr><th rowSpan={2} className="summary-sticky-col first">Kegiatan / Activity</th>{selectedDays.map(date=><th key={date} colSpan={2}>{dayLabel(date)}</th>)}</tr><tr>{selectedDays.map(date=><Fragment key={date}><th>Plan</th><th>Aktual</th></Fragment>)}</tr></thead><tbody>{dayMatrixRows.map(row=><tr key={row.activity}><td className="summary-sticky-col first"><strong>{row.activity}</strong></td>{row.days.map(cell=><Fragment key={row.activity+'|'+cell.date}><td className={cell.plan>0?'summary-plan-cell':''}>{cell.plan>0?fmtNumber(cell.plan):'-'}</td><td className={cell.actual<=0&&cell.plan>0?'summary-actual-low':cell.actual>0&&cell.plan>0&&cell.actual>=cell.plan?'summary-actual-good':cell.actual>0?'summary-actual-only':''}>{cell.actual>0?fmtNumber(cell.actual):cell.plan>0?'0':'-'}</td></Fragment>)}</tr>)}</tbody></table></div>
-      {!dayMatrixRows.length&&<div className="daily-draft-empty">Belum ada activity pada kombinasi filter ini.</div>}
+      <div className="summary-wide-table"><table className="summary-plan-report-table"><thead><tr><th rowSpan={2} className="summary-sticky-col first">Kegiatan / Activity</th>{selectedDays.map(date=><th key={date} colSpan={2}>{dayLabel(date)}</th>)}</tr><tr>{selectedDays.map(date=><Fragment key={date}><th>Plan</th><th>Aktual</th></Fragment>)}</tr></thead><tbody>{busy&&!dayMatrixRows.length?<TableSkeletonRows columns={1+selectedDays.length*2} rows={5}/>:dayMatrixPager.visibleRows.map(row=><tr key={row.activity}><td className="summary-sticky-col first"><strong>{row.activity}</strong></td>{row.days.map(cell=><Fragment key={row.activity+'|'+cell.date}><td className={cell.plan>0?'summary-plan-cell':''}>{cell.plan>0?fmtNumber(cell.plan):'-'}</td><td className={cell.actual<=0&&cell.plan>0?'summary-actual-low':cell.actual>0&&cell.plan>0&&cell.actual>=cell.plan?'summary-actual-good':cell.actual>0?'summary-actual-only':''}>{cell.actual>0?fmtNumber(cell.actual):cell.plan>0?'0':'-'}</td></Fragment>)}</tr>)}</tbody></table></div>
+      {!busy&&!dayMatrixRows.length&&<div className="daily-draft-empty">Belum ada activity pada kombinasi filter ini.</div>}
+      <TablePaginationFooter
+        visibleCount={dayMatrixPager.visibleCount}
+        totalCount={dayMatrixPager.totalCount}
+        hasMore={dayMatrixPager.hasMore}
+        loading={busy&&!dayMatrixRows.length}
+        onLoadMore={dayMatrixPager.loadMore}
+        itemLabel="activity harian"
+      />
       <div className="summary-matrix-note"><span className="good">Hijau</span> Aktual ≥ Plan · <span className="low">Merah</span> Aktual &lt; Plan · Progress manual/historis tidak dimasukkan ke tanggal karena tidak memiliki tanggal kerja asli.</div>
     </section>
 
@@ -387,8 +401,9 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}
       <div className="summary-paddock-pager"><div><span>Baris per halaman</span><select value={paddockPageSize} onChange={e=>setPaddockPageSize(Number(e.target.value))}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option></select></div><strong>Halaman {Math.min(paddockPage,paddockPageCount)} / {paddockPageCount}</strong><div className="summary-paddock-pager-actions"><button type="button" disabled={paddockPage<=1||paddockHistoryBusy} onClick={()=>setPaddockPage(page=>Math.max(1,page-1))}>← Sebelumnya</button><button type="button" disabled={paddockPage>=paddockPageCount||paddockHistoryBusy} onClick={()=>setPaddockPage(page=>Math.min(paddockPageCount,page+1))}>Berikutnya →</button></div></div>
       {paddockHistoryBusy&&<div className="alert summary-paddock-loading">Memuat histori untuk {visibleMasterPaddocks.length} paddock pada halaman ini…</div>}
       {paddockHistoryError&&<div className="alert danger">{paddockHistoryError}</div>}
-      <div className="summary-wide-table summary-paddock-table-scroll"><table className="summary-paddock-activity-table"><colgroup><col className="summary-col-paddock"/><col className="summary-col-paddock-area"/>{matrixActivities.map(name=><Fragment key={name}><col className="summary-col-activity-area"/><col className="summary-col-activity-date"/></Fragment>)}</colgroup><thead><tr><th rowSpan={2} className="summary-sticky-col first">Paddock</th><th rowSpan={2} className="summary-sticky-col second">Luas Paddock</th>{matrixActivities.map(name=><th key={name} colSpan={2} className="summary-activity-head">{name}</th>)}</tr><tr>{matrixActivities.map(name=><Fragment key={name}><th>Luas</th><th>Tanggal</th></Fragment>)}</tr></thead><tbody>{paddockActivityMatrix.map(row=><tr key={row.pid}><td className="summary-sticky-col first"><strong>{row.pid}</strong><br/><span className="muted">{row.farm||'-'}</span></td><td className="summary-sticky-col second"><strong>{row.paddockAreaHa?fmtHa(row.paddockAreaHa):'-'}</strong></td>{row.cells.map(cell=><Fragment key={row.pid+'|'+cell.activity}><td className={cell.area>0?'summary-worked-cell':''}>{cell.area>0?fmtHa(cell.area):'-'}{cell.manual>0&&<small className="summary-manual-tag">Manual {fmtHa(cell.manual)}</small>}</td><td>{cell.dates.length?cell.dates.map(shortDate).join(', '):cell.manual>0?'Manual':'-'}</td></Fragment>)}</tr>)}</tbody></table></div>
+      <div className="summary-wide-table summary-paddock-table-scroll"><table className="summary-paddock-activity-table"><colgroup><col className="summary-col-paddock"/><col className="summary-col-paddock-area"/>{matrixActivities.map(name=><Fragment key={name}><col className="summary-col-activity-area"/><col className="summary-col-activity-date"/></Fragment>)}</colgroup><thead><tr><th rowSpan={2} className="summary-sticky-col first">Paddock</th><th rowSpan={2} className="summary-sticky-col second">Luas Paddock</th>{matrixActivities.map(name=><th key={name} colSpan={2} className="summary-activity-head">{name}</th>)}</tr><tr>{matrixActivities.map(name=><Fragment key={name}><th>Luas</th><th>Tanggal</th></Fragment>)}</tr></thead><tbody>{paddockHistoryBusy?<TableSkeletonRows columns={2+Math.max(2,matrixActivities.length*2)} rows={6}/>:paddockActivityMatrix.map(row=><tr key={row.pid}><td className="summary-sticky-col first"><strong>{row.pid}</strong><br/><span className="muted">{row.farm||'-'}</span></td><td className="summary-sticky-col second"><strong>{row.paddockAreaHa?fmtHa(row.paddockAreaHa):'-'}</strong></td>{row.cells.map(cell=><Fragment key={row.pid+'|'+cell.activity}><td className={cell.area>0?'summary-worked-cell':''}>{cell.area>0?fmtHa(cell.area):'-'}{cell.manual>0&&<small className="summary-manual-tag">Manual {fmtHa(cell.manual)}</small>}</td><td>{cell.dates.length?cell.dates.map(shortDate).join(', '):cell.manual>0?'Manual':'-'}</td></Fragment>)}</tr>)}</tbody></table></div>
       {!visibleMasterPaddocks.length&&<div className="daily-draft-empty">Tidak ada paddock yang cocok dengan filter <strong>{paddockFilter||'-'}</strong>.</div>}
+      {!paddockHistoryBusy&&visibleMasterPaddocks.length>0&&paddockPage>=paddockPageCount&&<div className="prd-table-footer" role="status" aria-live="polite"><span className="prd-table-footer-count">Menampilkan <strong>{visibleMasterPaddocks.length}</strong> paddock pada halaman terakhir (total <strong>{filteredMasterPaddocks.length}</strong> paddock)</span><span className="prd-end-of-data-badge">✓ Akhir data — semua halaman paddock sudah ditampilkan</span></div>}
     </section>
   </section>
 }

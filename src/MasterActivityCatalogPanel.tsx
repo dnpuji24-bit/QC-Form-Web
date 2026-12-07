@@ -6,6 +6,10 @@ import type { User } from './types'
 import { ACTIVITY_COA_COLLECTION, ACTIVITY_CATALOG_HISTORY, ACTIVITY_COLUMNS,
   catalogValuesEqual, catText, opCatalogId, parseActivityCatalogImport, parseCoaActivity,
   type ActivityCatalogInput, type CoaActivity } from './activityCatalogModel'
+import { TableSkeletonRows } from './components/TableSkeletonRows'
+import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
+import { useProgressiveRows } from './hooks/useProgressiveRows'
 
 export { ACTIVITY_COA_COLLECTION, parseCoaActivity, type CoaActivity } from './activityCatalogModel'
 
@@ -21,6 +25,7 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
  const [busy,setBusy]=useState(false)
  const [message,setMessage]=useState('')
  const [search,setSearch]=useState('')
+ const debouncedSearch=useDebouncedValue(search)
  const [status,setStatus]=useState<'ACTIVE'|'ARCHIVED'|'ALL'>('ACTIVE')
  const [preview,setPreview]=useState<PreviewRow[]>([])
  const [errors,setErrors]=useState<string[]>([])
@@ -28,7 +33,8 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
  const editable=canEditAccess(user,'data_master_activity_resources')
  const selected=rows.find(r=>r.id===editing)
  const shown=useMemo(()=>rows.filter(r=>(status==='ALL'||(status==='ACTIVE'?r.active:!r.active))&&
-   [r.department,r.operationCode,r.coaCode,r.activityCategory,r.name].join(' ').toLowerCase().includes(search.trim().toLowerCase())),[rows,status,search])
+   [r.department,r.operationCode,r.coaCode,r.activityCategory,r.name].join(' ').toLowerCase().includes(debouncedSearch.trim().toLowerCase())),[rows,status,debouncedSearch])
+ const catalogPager=useProgressiveRows(shown,{getId:r=>r.id,resetKey:`${debouncedSearch}|${status}`})
 
  async function load(note=''){
    if(!firestoreDb)return
@@ -210,9 +216,17 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
    <div className="panel form-stack">
      <div className="section-head"><div><h3>Daftar Activity</h3><p className="muted">Hapus diganti Arsipkan. Data dan seluruh riwayat tetap tersimpan.</p></div><button type="button" disabled={busy} onClick={()=>void load()}>Refresh</button></div>
      <div className="form-grid"><label>Cari di semua kolom<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Activity / Operation / COA"/></label><label>Status<select value={status} onChange={e=>setStatus(e.target.value as typeof status)}><option value="ACTIVE">ACTIVE</option><option value="ARCHIVED">ARSIP</option><option value="ALL">Semua / Legacy</option></select></label></div>
-     <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}<th>Status</th><th>Aksi</th></tr></thead><tbody>{shown.map(r=><tr key={r.id}>
+     <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}<th>Status</th><th>Aksi</th></tr></thead><tbody>{busy&&!rows.length?<TableSkeletonRows columns={headers.length+2} rows={5}/>:catalogPager.visibleRows.map(r=><tr key={r.id}>
        <td>{r.department||'Legacy'}</td><td><code>{r.operationCode||'-'}</code></td><td><code>{r.coaCode||'-'}</code></td><td>{r.activityCategory||'-'}</td><td><strong>{r.name}</strong></td><td>{r.active?'ACTIVE':'ARSIP'}</td><td><div className="row-actions"><button type="button" disabled={!editable||busy||!r.operationCode} onClick={()=>startEdit(r)}>Edit</button><button type="button" disabled={!editable||busy} onClick={()=>void archive(r)}>{r.active?'Arsipkan':'Aktifkan'}</button></div></td>
-     </tr>)}{!shown.length&&<tr><td colSpan={7} className="empty">Tidak ada Activity sesuai filter.</td></tr>}</tbody></table></div>
+     </tr>)}{!busy&&!shown.length&&<tr><td colSpan={7} className="empty">Tidak ada Activity sesuai filter.</td></tr>}</tbody></table></div>
+     <TablePaginationFooter
+       visibleCount={catalogPager.visibleCount}
+       totalCount={catalogPager.totalCount}
+       hasMore={catalogPager.hasMore}
+       loading={busy&&!rows.length}
+       onLoadMore={catalogPager.loadMore}
+       itemLabel="activity"
+     />
    </div>
  </section>
 }
