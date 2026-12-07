@@ -153,8 +153,8 @@ export function ActivityLogs({ user }: { user?: User }) {
       </div>
       <YinYangRefreshButton busy={busy} label="Refresh" onClick={() => void load()} />
     </div>
-    <p>Menyatukan seluruh jejak aktivitas (operasional QC, perubahan akses &amp; registrasi, struktur karyawan, koreksi &amp; arsip QC, katalog aktivitas, kondisi unit, rekaman final, hapus lembut, impor/ekspor, serta retensi otomatis). Semua waktu dalam WIT (UTC+9) dan bersifat hanya-tambah.</p>
-    {fromCache && <div className="alert" role="status">Mode offline · menampilkan salinan riwayat terakhir tersinkron{syncedAtWit ? ` (${syncedAtWit})` : ''}. Sambungkan internet lalu tekan Refresh untuk memperbarui.</div>}
+    <p>Menampilkan jejak aktivitas sesuai ruang lingkup (operasional QC, perubahan pengguna/peran/persetujuan akun, perubahan jabatan/atasan karyawan, rekaman final, hapus lembut, serta riwayat sistem). Semua waktu dalam WIT (UTC+9) dan bersifat hanya-tambah.</p>
+    {fromCache && <div className="alert" role="status">Mode offline · menampilkan ringkasan riwayat terakhir tersinkron (pelaku, tindakan, waktu{syncedAtWit ? ` · ${syncedAtWit}` : ''}). Rincian sebelum → sesudah hanya dimuat saat online.</div>}
     {message && <div className="alert" role="status">{message}</div>}
     <div className="filters">
       <input placeholder="Cari pelaku, aksi, target, nilai sebelum/sesudah…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -194,7 +194,7 @@ export function ActivityLogs({ user }: { user?: User }) {
         </table>
       </div>
     </div>}
-    <div className="table-wrap activity-log-table" data-readonly-audit="true"><table><thead><tr><th>Waktu (WIT)</th><th>Pelaku</th><th>Role</th><th>Tindakan</th><th>Rincian / Sebelum → Sesudah</th><th>Perangkat</th><th>Sumber</th></tr></thead><tbody>{busy && !logs.length ? <TableSkeletonRows columns={7} label="Memuat riwayat aktivitas…" /> : logPager.visibleRows.map((log, i) => <tr key={String(log.AuditId || i)}><td><span className="log-time">{formatLogTime(log.Timestamp)}</span></td><td>{String(log.FullName || log.Username || '-')}<br /><small>{String(log.Username || '')}</small></td><td>{String(log.Role || '-')}</td><td>{String(log.ActionType || '-')}</td><td>{String(log.Description || '-')}</td><td>{String(log.IP_Device || '-')}</td><td>{String(log.Source || '-')}</td></tr>)}{!busy && !filtered.length && <tr><td colSpan={7} className="empty">Tidak ada log yang cocok.</td></tr>}</tbody></table></div>
+    <div className="table-wrap activity-log-table" data-readonly-audit="true"><table><thead><tr><th>Waktu (WIT)</th><th>Pelaku</th><th>Role</th><th>Tindakan</th><th>Rincian / Sebelum → Sesudah</th><th>Perangkat</th><th>Sumber</th></tr></thead><tbody>{busy && !logs.length ? <TableSkeletonRows columns={7} label="Memuat riwayat aktivitas…" /> : logPager.visibleRows.map((log, i) => <tr key={String(log.AuditId || i)}><td><span className="log-time">{formatLogTime(log.Timestamp)}</span></td><td>{String(log.FullName || log.Username || '-')}<br /><small>{String(log.Username || '')}</small></td><td>{String(log.Role || '-')}</td><td>{String(log.ActionType || '-')}</td><td>{log.OfflineSummaryOnly ? <span className="muted">Rincian sebelum → sesudah hanya dimuat saat online</span> : String(log.Description || '-')}</td><td>{String(log.IP_Device || '-')}</td><td>{String(log.Source || '-')}</td></tr>)}{!busy && !filtered.length && <tr><td colSpan={7} className="empty">Tidak ada log yang cocok.</td></tr>}</tbody></table></div>
     <TablePaginationFooter
       visibleCount={logPager.visibleCount}
       totalCount={logPager.totalCount}

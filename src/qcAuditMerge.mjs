@@ -23,15 +23,6 @@ function resolveName(uidOrName, actorNames = {}) {
   return actorNames[raw] || raw
 }
 
-function compactObject(obj) {
-  if (!obj || typeof obj !== 'object') return ''
-  const parts = Object.entries(obj)
-    .filter(([, v]) => v !== undefined && v !== null && v !== '')
-    .map(([k, v]) => `${k}:${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-  const joined = parts.join(', ')
-  return joined.length > 220 ? joined.slice(0, 217) + '...' : joined
-}
-
 export function mergeQcAuditLogs(legacy, operational, administration = [], options = {}) {
   const actorNames = options?.actorNames || {}
   const rows = [
@@ -89,100 +80,24 @@ export function mergeQcAuditLogs(legacy, operational, administration = [], optio
     .sort((a, b) => (Date.parse(b.Timestamp) || 0) - (Date.parse(a.Timestamp) || 0) || a.AuditId.localeCompare(b.AuditId))
 }
 
-export function projectUnreadAuditRecords(sources = {}, options = {}) {
+export function projectEmployeeOrgAuditRecords(records = [], options = {}) {
   const actorNames = options?.actorNames || {}
   const out = []
-
-  for (const x of sources.ownerCorrections || []) {
-    const changedKeys = x.changes && typeof x.changes === 'object' ? Object.keys(x.changes).join(', ') : ''
-    out.push({
-      AuditId: 'ownercorr:' + x.id,
-      Timestamp: isoTime(x.createdAt) || String(x.Timestamp || ''),
-      Username: resolveName(x.actorUid, actorNames),
-      FullName: resolveName(x.actorUid, actorNames),
-      Role: 'owner',
-      ActionType: 'KOREKSI_QC_OWNER',
-      Description: `[${String(x.recordId || '-')}] rev ${String(x.revision || '-')}${changedKeys ? ` · kolom: ${changedKeys}` : ''} (Alasan: ${String(x.reason || '-')})`,
-      BeforeValue: compactObject(x.beforeQc),
-      AfterValue: compactObject(x.changes),
-      IP_Device: 'Web',
-      Source: 'qc_fertilizer_owner_corrections',
-    })
-  }
-
-  for (const x of sources.archiveMarkers || []) {
-    out.push({
-      AuditId: 'archmarker:' + x.id,
-      Timestamp: isoTime(x.archivedAt) || isoTime(x.createdAt) || String(x.Timestamp || ''),
-      Username: resolveName(x.actorUid, actorNames),
-      FullName: resolveName(x.actorUid, actorNames),
-      Role: '-',
-      ActionType: 'ARSIP_QC',
-      Description: `[${String(x.formType || 'qc')} · ${String(x.recordId || x.id)}] rev ${String(x.baseRevision || '-')} (Alasan: ${String(x.reason || '-')})`,
-      IP_Device: 'Web',
-      Source: 'qc_archive_markers',
-    })
-  }
-
-  for (const x of sources.archiveHistory || []) {
-    out.push({
-      AuditId: 'archhist:' + x.id,
-      Timestamp: isoTime(x.createdAt) || isoTime(x.archivedAt) || String(x.Timestamp || ''),
-      Username: resolveName(x.actorUid, actorNames),
-      FullName: resolveName(x.actorUid, actorNames),
-      Role: 'owner',
-      ActionType: 'RIWAYAT_ARSIP_QC',
-      Description: `[${String(x.recordId || x.operationId || x.id)}] ${String(x.reason || x.status || 'Arsip QC')}`,
-      IP_Device: 'Backend',
-      Source: 'qc_archive_history',
-    })
-  }
-
-  for (const x of sources.catalogHistory || []) {
-    const beforeStr = compactObject(x.before)
-    const afterStr = compactObject(x.after)
-    out.push({
-      AuditId: 'cathist:' + x.id,
-      Timestamp: isoTime(x.createdAt) || String(x.Timestamp || ''),
-      Username: String(x.createdBy || '-'),
-      FullName: String(x.createdBy || '-'),
-      Role: '-',
-      ActionType: 'KATALOG_AKTIVITAS_' + String(x.action || 'UBAH').toUpperCase(),
-      Description: `[${String(x.catalogId || '-')}] ${beforeStr ? `${beforeStr} → ` : ''}${afterStr || '-'}`,
-      BeforeValue: beforeStr,
-      AfterValue: afterStr,
-      IP_Device: 'Web',
-      Source: 'master_activity_catalog_history',
-    })
-  }
-
-  for (const x of sources.unitEvents || []) {
-    const unitLabel = String(x.unitCode || x.unitId || '-')
-    const evType = String(x.type || 'EVENT').toUpperCase()
-    out.push({
-      AuditId: 'unitev:' + x.id,
-      Timestamp: isoTime(x.createdAt) || String(x.Timestamp || ''),
-      Username: String(x.actorName || resolveName(x.actorUid, actorNames)),
-      FullName: String(x.actorName || resolveName(x.actorUid, actorNames)),
-      Role: '-',
-      ActionType: 'KONDISI_UNIT_' + evType,
-      Description: `[Unit ${unitLabel} · ${String(x.date || '-')} Shift ${String(x.shift || '-')}] ${String(x.note || '-')}`,
-      IP_Device: 'Web',
-      Source: 'unit_events',
-    })
-  }
-
-  for (const x of sources.employeeOrgAudit || []) {
-    const empLabel = x.employeeId ? `${String(x.employeeName || '-')} (${String(x.employeeId)})` : String(x.employeeName || x.employeeDocId || '-')
+  for (const x of records || []) {
+    const empLabel = x.employeeId
+      ? `${String(x.employeeName || '-')} (${String(x.employeeId)})`
+      : String(x.employeeName || x.employeeDocId || '-')
+    const jobChanged = x.beforeJobTitle !== x.afterJobTitle
+    const supChanged =
+      x.beforeSupervisorEmployeeId !== x.afterSupervisorEmployeeId ||
+      x.beforeSupervisorName !== x.afterSupervisorName
     const beforeParts = [
-      x.beforeJobTitle !== x.afterJobTitle ? `Jabatan: ${String(x.beforeJobTitle || '—')}` : '',
-      (x.beforeSupervisorEmployeeId !== x.afterSupervisorEmployeeId || x.beforeSupervisorName !== x.afterSupervisorName)
-        ? `Atasan: ${String(x.beforeSupervisorName || x.beforeSupervisorEmployeeId || '—')}` : '',
+      jobChanged ? `Jabatan: ${String(x.beforeJobTitle || '—')}` : '',
+      supChanged ? `Atasan: ${String(x.beforeSupervisorName || x.beforeSupervisorEmployeeId || '—')}` : '',
     ].filter(Boolean)
     const afterParts = [
-      x.beforeJobTitle !== x.afterJobTitle ? `Jabatan: ${String(x.afterJobTitle || '—')}` : '',
-      (x.beforeSupervisorEmployeeId !== x.afterSupervisorEmployeeId || x.beforeSupervisorName !== x.afterSupervisorName)
-        ? `Atasan: ${String(x.afterSupervisorName || x.afterSupervisorEmployeeId || '—')}` : '',
+      jobChanged ? `Jabatan: ${String(x.afterJobTitle || '—')}` : '',
+      supChanged ? `Atasan: ${String(x.afterSupervisorName || x.afterSupervisorEmployeeId || '—')}` : '',
     ].filter(Boolean)
     const beforeStr = beforeParts.join('; ') || '—'
     const afterStr = afterParts.join('; ') || '—'
@@ -200,44 +115,6 @@ export function projectUnreadAuditRecords(sources = {}, options = {}) {
       Source: 'employee_org_audit',
     })
   }
-
-  for (const x of sources.resourceImportLogs || []) {
-    const kind = String(x.kind || 'resource').toUpperCase()
-    out.push({
-      AuditId: 'resimp:' + x.id,
-      Timestamp: isoTime(x.createdAt) || String(x.Timestamp || ''),
-      Username: String(x.createdBy || resolveName(x.createdByUid, actorNames)),
-      FullName: String(x.createdBy || resolveName(x.createdByUid, actorNames)),
-      Role: '-',
-      ActionType: 'IMPOR_MASTER_' + kind,
-      Description: `[${String(x.fileName || '-')}${x.sheetName ? ` / ${String(x.sheetName)}` : ''}] ${Number(x.createdCount || 0)} baru, ${Number(x.existingSkipped || 0)} dilewati, ${Number(x.invalidCount || 0)} tidak valid`,
-      IP_Device: 'Web',
-      Source: 'master_resource_import_logs',
-    })
-  }
-
-  for (const x of sources.moduleImportLogs || []) {
-    const srcCol = String(x.sourceCollection || 'import_logs')
-    const counts = [
-      x.created !== undefined ? `${Number(x.created)} baru` : '',
-      x.updated !== undefined ? `${Number(x.updated)} diubah` : '',
-      x.unchanged !== undefined ? `${Number(x.unchanged)} tetap` : '',
-      Number(x.warnings || 0) > 0 ? `${Number(x.warnings)} peringatan` : '',
-      Number(x.errors || 0) > 0 ? `${Number(x.errors)} gagal` : '',
-    ].filter(Boolean).join(', ')
-    out.push({
-      AuditId: `modimp:${srcCol}:${x.id}`,
-      Timestamp: isoTime(x.importedAt) || isoTime(x.createdAt) || String(x.Timestamp || ''),
-      Username: String(x.importedBy || x.createdBy || '-'),
-      FullName: String(x.importedBy || x.createdBy || '-'),
-      Role: '-',
-      ActionType: 'IMPOR_MODUL',
-      Description: `[${srcCol}${x.companyCode ? ` · ${String(x.companyCode)}` : ''}] ${String(x.sourceFileName || x.fileName || x.batchId || '-')}${counts ? ` — ${counts}` : ''}`,
-      IP_Device: 'Web',
-      Source: srcCol,
-    })
-  }
-
   const seen = new Set()
   return out
     .filter(row => {
@@ -246,6 +123,22 @@ export function projectUnreadAuditRecords(sources = {}, options = {}) {
       return true
     })
     .sort((a, b) => (Date.parse(b.Timestamp) || 0) - (Date.parse(a.Timestamp) || 0) || a.AuditId.localeCompare(b.AuditId))
+}
+
+/**
+ * Strips all sensitive before/after details, descriptions, targets, and device metadata
+ * before persisting a minimal offline summary to browser storage:
+ * ONLY actor name, action type, timestamp, and source label are retained offline.
+ */
+export function sanitizeAuditLogsForOfflineCache(logs = []) {
+  return (logs || []).slice(0, 300).map(row => ({
+    AuditId: String(row?.AuditId || ''),
+    Timestamp: String(row?.Timestamp || ''),
+    Username: String(row?.Username || row?.FullName || '-'),
+    ActionType: String(row?.ActionType || '-'),
+    Source: String(row?.Source || '-'),
+    OfflineSummaryOnly: true,
+  }))
 }
 
 export function filterAuditLogs(logs, filters = {}) {

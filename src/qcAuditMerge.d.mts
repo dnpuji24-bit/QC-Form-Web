@@ -2,15 +2,13 @@ export interface AuditMergeOptions {
   actorNames?: Record<string, string>
 }
 
-export interface UnreadAuditSources {
-  ownerCorrections?: Record<string, unknown>[]
-  archiveMarkers?: Record<string, unknown>[]
-  archiveHistory?: Record<string, unknown>[]
-  catalogHistory?: Record<string, unknown>[]
-  unitEvents?: Record<string, unknown>[]
-  employeeOrgAudit?: Record<string, unknown>[]
-  resourceImportLogs?: Record<string, unknown>[]
-  moduleImportLogs?: Record<string, unknown>[]
+export interface OfflineAuditSummaryRow {
+  AuditId: string
+  Timestamp: string
+  Username: string
+  ActionType: string
+  Source: string
+  OfflineSummaryOnly: true
 }
 
 export interface AuditLogFilterOptions {
@@ -30,10 +28,14 @@ export function mergeQcAuditLogs(
   options?: AuditMergeOptions,
 ): Record<string, unknown>[]
 
-export function projectUnreadAuditRecords(
-  sources?: UnreadAuditSources,
+export function projectEmployeeOrgAuditRecords(
+  records?: Record<string, unknown>[],
   options?: AuditMergeOptions,
 ): Record<string, unknown>[]
+
+export function sanitizeAuditLogsForOfflineCache(
+  logs?: Record<string, unknown>[],
+): OfflineAuditSummaryRow[]
 
 export function filterAuditLogs(
   logs: Record<string, unknown>[],

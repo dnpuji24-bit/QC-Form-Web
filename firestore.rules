@@ -620,7 +620,6 @@ service cloud.firestore {
         && (before.get('multiPaddockMode',false) == false || qcOwnerMultiShape(a.recordId,before,after));
     }
     match /qc_fertilizer_owner_corrections/{auditId} {
-      allow list: if nativeRegistrationOwner();
       allow get: if nativeRegistrationOwner()
         || activeUser() && auditId.matches('^qc-v2-[A-Za-z0-9_-]+:owner_[A-Za-z0-9_-]{1,80}$')
           && (resource != null && resource.data.actorUid == request.auth.uid

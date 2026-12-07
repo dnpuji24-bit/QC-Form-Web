@@ -1,4 +1,4 @@
-import {mergeQcAuditLogs,projectUnreadAuditRecords} from './qcAuditMerge.mjs'
+import {mergeQcAuditLogs,projectEmployeeOrgAuditRecords,sanitizeAuditLogsForOfflineCache} from './qcAuditMerge.mjs'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {loadQcMasterDataFirestore} from './qcMasterDataFirestore'
 import {collection, getDocs, getDocsFromCache, getDocsFromServer, query, where, orderBy, limit} from 'firebase/firestore'
@@ -21,7 +21,8 @@ function readCachedActivityLogs(uid:string):{syncedAtWit:string;logs:Record<stri
     if(!raw)return null
     const parsed=JSON.parse(raw) as {syncedAtWit?:unknown;logs?:unknown}
     if(!Array.isArray(parsed?.logs))return null
-    return {syncedAtWit:String(parsed.syncedAtWit||''),logs:parsed.logs as Record<string,unknown>[]}
+    const sanitized=sanitizeAuditLogsForOfflineCache(parsed.logs as Record<string,unknown>[]) as unknown as Record<string,unknown>[]
+    return {syncedAtWit:String(parsed.syncedAtWit||''),logs:sanitized}
   }catch{
     return null
   }
@@ -30,10 +31,23 @@ function readCachedActivityLogs(uid:string):{syncedAtWit:string;logs:Record<stri
 function writeCachedActivityLogs(uid:string,logs:Record<string,unknown>[],syncedAtWit:string){
   try{
     if(typeof localStorage==='undefined'||!uid)return
-    localStorage.setItem(ACTIVITY_LOG_CACHE_PREFIX+uid,JSON.stringify({syncedAtWit,logs:logs.slice(0,300)}))
+    const minimal=sanitizeAuditLogsForOfflineCache(logs)
+    localStorage.setItem(ACTIVITY_LOG_CACHE_PREFIX+uid,JSON.stringify({syncedAtWit,logs:minimal}))
   }catch{
     // Ignore browser storage quota errors; online view still works.
   }
+}
+
+export function clearCachedActivityLogs(){
+  try{
+    if(typeof localStorage==='undefined')return
+    const keys:string[]=[]
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i)
+      if(k&&k.startsWith(ACTIVITY_LOG_CACHE_PREFIX))keys.push(k)
+    }
+    for(const k of keys)localStorage.removeItem(k)
+  }catch{}
 }
 
 async function records():Promise<ApiResponse<QcRecord[]>>{
@@ -74,9 +88,7 @@ export const qcApi={
       getDocsFromServer(query(collection(db,col),orderBy(orderField,'desc'),limit(max))).catch(()=>null)
     const [
       snap,legacy,admin,ubahSnap,hapusSnap,batchSnap,activitySnap,
-      usersSnap,ownerCorrSnap,archiveMarkerSnap,archiveHistorySnap,
-      catalogHistorySnap,unitEventsSnap,employeeOrgSnap,resourceImportSnap,
-      paddockImportSnap,activityImportSnap,monthlyImportSnap,dailyImportSnap,actualImportSnap,
+      usersSnap,employeeOrgSnap,
     ]=await Promise.all([
       getDocsFromServer(query(collection(db,'qc_operational_audit'),orderBy('createdAt','desc'),limit(100))),
       historyEnabled?safeFetch('qc_legacy_activity_logs','Timestamp',100):Promise.resolve(null),
@@ -86,18 +98,7 @@ export const qcApi={
       safeFetch('import_batch','waktu',100),
       getDocsFromServer(query(collection(firestoreDb,'activity_logs'),orderBy('Timestamp','desc'),limit(100))).catch(()=>null),
       isOwner?listAllUsersFromServer(db).catch(()=>null):Promise.resolve(null),
-      isOwner?safeFetch('qc_fertilizer_owner_corrections','createdAt',50):Promise.resolve(null),
-      isOwner?safeFetch('qc_archive_markers','archivedAt',50):Promise.resolve(null),
-      isOwner?safeFetch('qc_archive_history','createdAt',50):Promise.resolve(null),
-      safeFetch('master_activity_catalog_history','createdAt',50),
-      safeFetch('unit_events','createdAt',50),
       safeFetch('employee_org_audit','createdAt',100),
-      safeFetch('master_resource_import_logs','createdAt',50),
-      safeFetch('master_import_logs','importedAt',30),
-      safeFetch('master_activity_import_logs','importedAt',30),
-      safeFetch('monthly_plan_import_logs','importedAt',30),
-      safeFetch('daily_plan_import_logs','importedAt',30),
-      safeFetch('actual_plan_import_logs','importedAt',30),
     ])
     if(firebaseAuth?.currentUser?.uid!==user.firebaseUid)throw Error('Sesi berubah.')
     const fresh=await readApprovedFirebaseSession()
@@ -123,24 +124,10 @@ export const qcApi={
       admin?.docs.map(project)||[],
       {actorNames},
     )
-    const mapCol=(s:typeof paddockImportSnap,sourceCollection:string)=>
-      (s?.docs||[]).map(d=>({id:d.id,sourceCollection,...d.data()}))
-    const unreadLogs=projectUnreadAuditRecords({
-      ownerCorrections:ownerCorrSnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
-      archiveMarkers:archiveMarkerSnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
-      archiveHistory:archiveHistorySnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
-      catalogHistory:catalogHistorySnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
-      unitEvents:unitEventsSnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
-      employeeOrgAudit:employeeOrgSnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
-      resourceImportLogs:resourceImportSnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
-      moduleImportLogs:[
-        ...mapCol(paddockImportSnap,'master_import_logs'),
-        ...mapCol(activityImportSnap,'master_activity_import_logs'),
-        ...mapCol(monthlyImportSnap,'monthly_plan_import_logs'),
-        ...mapCol(dailyImportSnap,'daily_plan_import_logs'),
-        ...mapCol(actualImportSnap,'actual_plan_import_logs'),
-      ],
-    },{actorNames})
+    const employeeOrgLogs=projectEmployeeOrgAuditRecords(
+      employeeOrgSnap?.docs.map(d=>({id:d.id,...d.data()}))||[],
+      {actorNames},
+    )
     const ubahLogs=(ubahSnap?.docs||[]).map(d=>{
       const x=d.data() as Record<string,unknown>
       return {
@@ -202,7 +189,7 @@ export const qcApi={
       }
     })
     const seen=new Set<string>()
-    const logs=[...baseLogs,...unreadLogs,...ubahLogs,...hapusLogs,...batchLogs,...systemActivityLogs]
+    const logs=[...baseLogs,...employeeOrgLogs,...ubahLogs,...hapusLogs,...batchLogs,...systemActivityLogs]
       .filter(item=>{const key=String(item.AuditId||'');if(!key||seen.has(key))return false;seen.add(key);return true})
       .sort((a,b)=>String(b.Timestamp||'').localeCompare(String(a.Timestamp||'')))
     const syncedAtWit=formatWitTimestamp(Date.now())

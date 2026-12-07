@@ -35,6 +35,7 @@ import { applyUserPreferences, hydrateUserPreferencesFromFirestore, loadUserPref
 import { formatOfflineVerifiedAge, formatWitTimestamp } from './witTime'
 import { revokeSessionBestEffort } from './qcSessionRevokeClient'
 import { extractRequestedPortalRoute, resolvePortalRouteAccess } from './portalRouteGuard.mjs'
+import { clearCachedActivityLogs } from './api'
 import './native-sidebar.css'
 
 const CultivatorForm=lazy(()=>import('./CultivatorForm'))
@@ -194,6 +195,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
    // Server-side session revocation on logout (runs immediately when online; queues when offline).
    await revokeSessionBestEffort(firebaseAuth.currentUser)
    await signOut(firebaseAuth);try{localStorage.removeItem(OFFLINE_PROFILE_KEY)}catch{}
+   clearCachedActivityLogs()
   }
   catch{setError('Keluar belum berhasil. Coba kembali.')}
   finally{setLogoutBusy(false)}

@@ -238,8 +238,8 @@ try{
  await assertFails(setDoc(doc(owner,'employee_org_audit','emp-audit-extra'),{...validEmpAudit,injected:true}))
  await assertFails(updateDoc(empAuditRef,{afterSupervisorName:'Diubah'}))
  await assertFails(deleteDoc(empAuditRef))
- // Owner can list qc_fertilizer_owner_corrections for unified Activity Logs; Mandor cannot.
- await assertSucceeds(getDocs(collection(owner,'qc_fertilizer_owner_corrections')))
+ // qc_fertilizer_owner_corrections remains get-only (no allow list relaxation for any user, including Owner).
+ await assertFails(getDocs(collection(owner,'qc_fertilizer_owner_corrections')))
  await assertFails(getDocs(collection(mandor,'qc_fertilizer_owner_corrections')))
  process.stdout.write('PASS: Owner-only audited role/status/karyawan_id/resetPassword, 31-key templates, diff audit, preferences schema, registration instant activation, and append-only audit collections\n')
 }finally{await env.cleanup()}
