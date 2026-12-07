@@ -155,7 +155,7 @@ export default function NativePortalSession({children}:{children:(user:User)=>Re
    if(!navigator.onLine)throw Error('OFFLINE_LOGIN_REQUIRES_PREVIOUS_SESSION')
    if(register){
     const status=await submitNativeRegistration({email:String(data.get('email')||''),password:String(data.get('password')||''),username:String(data.get('username')||''),fullName:String(data.get('fullName')||''),requestedRole:String(data.get('role')) as NativeRegistrationRole},data.get('resume')==='on')
-    setMessage('Status: '+status+'. Verifikasi email dan tunggu aktivasi Owner.');form.reset();setRegister(false)
+    setMessage(status==='approved'?'Akun Anda sudah disetujui! Silakan langsung masuk dengan email dan sandi Anda.':'Pendaftaran berhasil dikirim! Setelah Owner menekan Setujui, Anda dapat langsung masuk menggunakan email dan sandi tersebut.');form.reset();setRegister(false)
    }else{
     // Do not sign out an existing authenticated session before a new login
     // succeeds. Firebase signInWithEmailAndPassword replaces it on success.

@@ -176,9 +176,37 @@ service cloud.firestore {
         && next.updatedAt == request.time && next.updatedBy == request.auth.uid
         && adminAuditMatchesDiff(next.adminAuditId,'setPermissions',roleId);
     }
+    function registrationRequestPath(uid) {
+      return /databases/$(database)/documents/firebase_registration_requests/$(uid);
+    }
+    function validOwnerUserProvision(uid) {
+      let next = request.resource.data;
+      let reqBefore = get(registrationRequestPath(uid)).data;
+      let reqAfter = getAfter(registrationRequestPath(uid)).data;
+      return nativeRegistrationOwner() && uid != request.auth.uid
+        && exists(registrationRequestPath(uid))
+        && reqBefore.status in ['pending','approved_for_provisioning']
+        && reqAfter.status == 'approved'
+        && reqAfter.approvedRole == next.role
+        && reqAfter.adminAuditId == next.adminAuditId
+        && next.keys().hasAll(['username','fullName','email','role','active','status','firebaseUid','createdAt','approvedBy','approvedAt','adminAuditId'])
+        && next.keys().hasOnly(['username','fullName','email','role','active','status','firebaseUid','createdAt','approvedBy','approvedAt','adminAuditId'])
+        && next.username == reqBefore.username
+        && next.fullName == reqBefore.fullName
+        && next.email == reqBefore.email
+        && adminManagedRole(next.role)
+        && next.active == true
+        && next.status == 'approved'
+        && next.firebaseUid == uid
+        && next.createdAt == request.time
+        && next.approvedBy == request.auth.uid
+        && next.approvedAt == request.time
+        && adminAuditMatches(next.adminAuditId,'approveRegistration',uid,reqBefore.status,next.role);
+    }
     match /users/{uid} {
       allow read: if activeUser() && (request.auth.uid == uid || role() == 'owner');
-      allow create, delete: if false;
+      allow create: if validOwnerUserProvision(uid);
+      allow delete: if false;
       allow update: if validOwnerUserChange(uid)
         || validOwnerSelfKaryawanChange(uid)
         || (activeUser() && request.auth.uid == uid
@@ -217,7 +245,8 @@ service cloud.firestore {
       allow delete: if activeUser() && role() == 'owner';
     }
 
-    // Candidate Firebase-native registration: requests never grant operational privileges.
+    // Firebase-native registration: pending/rejected requests grant zero access;
+    // Owner approval atomically provisions users/{uid} + audit so the applicant can log in immediately.
     function nativeRegistrationOwner() {
       return activeUser() && role() == 'owner' && profile().data.status in ['approved','APPROVED'];
     }
@@ -274,19 +303,24 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.source == 'firebase_native';
       allow update: if nativeRegistrationOwner() && request.auth.uid != uid
-        && resource.data.status == 'pending'
+        && resource.data.status in ['pending','approved_for_provisioning']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedRole','rejectionReason','reviewedBy','reviewedAt','adminAuditId'])
         && request.resource.data.keys().hasAll(['status','approvedRole','reviewedBy','reviewedAt','adminAuditId'])
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt == request.time
-        && ((request.resource.data.status == 'approved_for_provisioning'
-          && request.resource.data.approvedRole in ['manager','admin','asisten','mandor_spraying','mandor_fertilizer','pengunjung']
-          && adminAuditMatches(request.resource.data.adminAuditId,'approveRegistration',uid,'pending',request.resource.data.approvedRole))
-          || (request.resource.data.status == 'rejected'
+        && ((request.resource.data.status == 'approved'
+          && adminManagedRole(request.resource.data.approvedRole)
+          && !exists(/databases/$(database)/documents/users/$(uid))
+          && existsAfter(/databases/$(database)/documents/users/$(uid))
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.adminAuditId == request.resource.data.adminAuditId
+          && adminAuditMatches(request.resource.data.adminAuditId,'approveRegistration',uid,resource.data.status,request.resource.data.approvedRole))
+          || (resource.data.status == 'pending'
+            && request.resource.data.status == 'rejected'
             && request.resource.data.approvedRole == ''
             && request.resource.data.get('rejectionReason','') is string
             && request.resource.data.get('rejectionReason','').size() >= 3
             && request.resource.data.get('rejectionReason','').size() <= 500
+            && !existsAfter(/databases/$(database)/documents/users/$(uid))
             && adminAuditMatches(request.resource.data.adminAuditId,'rejectRegistration',uid,'pending','rejected')));
       allow delete: if false;
     }

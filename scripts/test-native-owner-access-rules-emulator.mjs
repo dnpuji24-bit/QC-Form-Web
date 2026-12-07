@@ -33,10 +33,14 @@ try{
    await setDoc(doc(db,'firebase_registration_requests','pending-reg-2'),{
      username:'calon2',fullName:'Calon Dua',email:'calon2@example.test',requestedRole:'manager',status:'pending',createdAt:serverTimestamp(),source:'firebase_native'
    })
+   await setDoc(doc(db,'firebase_registration_requests','legacy-reg-3'),{
+     username:'calon3',fullName:'Calon Tiga',email:'calon3@example.test',requestedRole:'pengunjung',approvedRole:'pengunjung',status:'approved_for_provisioning',createdAt:serverTimestamp(),source:'firebase_native'
+   })
  })
  const owner=env.authenticatedContext(ownerUid).firestore()
  const manager=env.authenticatedContext(managerUid).firestore()
  const mandor=env.authenticatedContext(mandorUid).firestore()
+ const applicant1=env.authenticatedContext('pending-reg-1',{email:'calon1@example.test'}).firestore()
  const managerRef=doc(owner,'users',managerUid)
  const ownerRef=doc(owner,'users',ownerUid)
  const addUserChange=(db,target,props,auditId,action,before,after)=>{
@@ -105,14 +109,38 @@ try{
  await assertFails(setDoc(doc(manager,'user_preferences',managerUid),{...validPref,tema:'gelap_invalid'}))
  await assertFails(setDoc(doc(manager,'user_preferences',managerUid),{...validPref,extraField:true}))
  await assertFails(deleteDoc(doc(manager,'user_preferences',managerUid)))
- // Registration review requires atomic approveRegistration / rejectRegistration audit.
+ // Registration approval atomically creates users/{uid} + approveRegistration audit so applicant can log in immediately.
  const reg1Ref=doc(owner,'firebase_registration_requests','pending-reg-1')
- await assertFails(updateDoc(reg1Ref,{status:'approved_for_provisioning',approvedRole:'asisten',reviewedBy:ownerUid,reviewedAt:serverTimestamp()}))
+ await assertFails(getDoc(doc(applicant1,'users','pending-reg-1')))
+ await assertFails(getDoc(doc(applicant1,'role_access','asisten')))
+ await assertFails(updateDoc(reg1Ref,{status:'approved',approvedRole:'asisten',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(20)}))
+ const forgedBatch=writeBatch(owner)
+ forgedBatch.update(reg1Ref,{status:'approved',approvedRole:'asisten',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(24)})
+ forgedBatch.set(doc(owner,'users','pending-reg-1'),{
+   username:'calon1',fullName:'Calon Satu',email:'forged@example.test',role:'asisten',active:true,status:'approved',
+   firebaseUid:'pending-reg-1',createdAt:serverTimestamp(),approvedBy:ownerUid,approvedAt:serverTimestamp(),adminAuditId:id(24)
+ })
+ forgedBatch.set(auditDoc(owner,id(24)),audit(ownerUid,'approveRegistration','pending-reg-1','pending','asisten'))
+ await assertFails(forgedBatch.commit())
  const approveBatch=writeBatch(owner)
- approveBatch.update(reg1Ref,{status:'approved_for_provisioning',approvedRole:'asisten',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(20)})
+ approveBatch.update(reg1Ref,{status:'approved',approvedRole:'asisten',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(20)})
+ approveBatch.set(doc(owner,'users','pending-reg-1'),{
+   username:'calon1',fullName:'Calon Satu',email:'calon1@example.test',role:'asisten',active:true,status:'approved',
+   firebaseUid:'pending-reg-1',createdAt:serverTimestamp(),approvedBy:ownerUid,approvedAt:serverTimestamp(),adminAuditId:id(20)
+ })
  approveBatch.set(auditDoc(owner,id(20)),audit(ownerUid,'approveRegistration','pending-reg-1','pending','asisten'))
  await assertSucceeds(approveBatch.commit())
  assert.equal((await getDoc(auditDoc(owner,id(20)))).data().action,'approveRegistration')
+ assert.equal((await getDoc(doc(applicant1,'users','pending-reg-1'))).data().status,'approved')
+ await assertSucceeds(getDoc(doc(applicant1,'role_access','asisten')))
+ const legacyBatch=writeBatch(owner)
+ legacyBatch.update(doc(owner,'firebase_registration_requests','legacy-reg-3'),{status:'approved',approvedRole:'pengunjung',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(25)})
+ legacyBatch.set(doc(owner,'users','legacy-reg-3'),{
+   username:'calon3',fullName:'Calon Tiga',email:'calon3@example.test',role:'pengunjung',active:true,status:'approved',
+   firebaseUid:'legacy-reg-3',createdAt:serverTimestamp(),approvedBy:ownerUid,approvedAt:serverTimestamp(),adminAuditId:id(25)
+ })
+ legacyBatch.set(auditDoc(owner,id(25)),audit(ownerUid,'approveRegistration','legacy-reg-3','approved_for_provisioning','pengunjung'))
+ await assertSucceeds(legacyBatch.commit())
  const reg2Ref=doc(owner,'firebase_registration_requests','pending-reg-2')
  const rejectBatch=writeBatch(owner)
  rejectBatch.update(reg2Ref,{status:'rejected',approvedRole:'',rejectionReason:'Data belum sesuai',reviewedBy:ownerUid,reviewedAt:serverTimestamp(),adminAuditId:id(21)})

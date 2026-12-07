@@ -55,11 +55,17 @@ test('role permission catalog is complete and only supported values are accepted
  assert.match(roles,/qc_admin_audit/)
  assert.match(src,/match \/user_preferences\/\{uid\}[\s\S]{0,600}request\.resource\.data\.tema in \['terang','kontras_tinggi'\]/)
 })
-test('new-account provisioning remains closed without trusted admin endpoint',()=>{
+test('Owner approval provisions users/{uid} atomically via Firestore rules without admin service account',()=>{
  const src=read('src/NativeUsersAccess.tsx')
- assert.match(src,/Menunggu aktivasi backend/)
+ const reg=read('src/qcNativeRegistration.ts')
+ const rules=read('firestore.rules')
+ assert.match(src,/Aktifkan Sekarang/)
  assert.match(src,/Layanan aktivasi akun baru belum dikonfigurasi/)
  assert.doesNotMatch(src,/command\(\{action:'setRole'/)
+ assert.match(reg,/export async function registerNativeAccount\(/)
+ assert.match(reg,/userDocRef\(db,targetUid\)/)
+ assert.match(rules,/function validOwnerUserProvision\(uid\)/)
+ assert.match(rules,/allow create: if validOwnerUserProvision\(uid\);/)
 })
 test('all client Firestore users collection reads and writes are centralized in src/userRepository.ts',()=>{
  const allowed=new Set(['userRepository.ts','qcOwnerFertilizerFirestore.mjs'])
@@ -122,8 +128,8 @@ test('account operations (karyawan_id linking, account creation), detailed audit
  assert.match(service,/export async function saveNativeUserKaryawan\(/)
  assert.match(service,/master_employees/)
  assert.match(service,/Satu karyawan hanya boleh ditautkan ke satu akun/)
- // Real account creation path (createUser backend or Firebase-native registration queue)
- assert.match(ui,/submitNativeRegistration\(/)
+ // Real account creation path (createUser backend or instant Firebase-native account + approval)
+ assert.match(ui,/registerNativeAccount\(/)
  assert.match(ui,/action:'createUser'/)
  // Detailed per-key permission diff audit + read-only log filters
  assert.match(service,/function summarizePermissionDiff\(/)
