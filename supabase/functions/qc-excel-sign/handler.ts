@@ -18,6 +18,7 @@ import {
   mayAccessOperationalExcel,
   parseAndValidateExcelStoragePath,
 } from '../_shared/qcExcelStorageAccess.mjs'
+import { resolveSupabaseSecretKey } from '../_shared/qcSupabaseSecretKey.mjs'
 
 const projectId = 'form-qc-unm'
 const storageUrl = 'https://mcfwnstdfhhtcbksgrlj.supabase.co'
@@ -215,14 +216,7 @@ export function createHandler(deps = defaults) {
       }
       if (!objectPath) throw new RequestError(400)
 
-      const namedSecrets = deps.env('SUPABASE_SECRET_KEYS') || '{}'
-      let parsedSecrets: Record<string, string>
-      try {
-        parsedSecrets = JSON.parse(namedSecrets)
-      } catch {
-        throw new RequestError(503)
-      }
-      const secret = parsedSecrets.default || deps.env('SUPABASE_SECRET_KEY') || ''
+      const secret = resolveSupabaseSecretKey(deps.env)
       const accountText = deps.env('GOOGLE_SERVICE_ACCOUNT_JSON') || ''
       if (!secret.startsWith('sb_secret_') || !accountText) throw new RequestError(503)
 

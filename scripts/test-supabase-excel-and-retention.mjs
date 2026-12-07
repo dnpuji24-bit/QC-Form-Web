@@ -431,4 +431,89 @@ test('Retention handler checks HTTP responses, Activity Logs reads activity_logs
   assert.match(pickerSrc, /getPhotoRetentionBadge/)
 })
 
+test('resolveSupabaseSecretKey prefers rotated named secret keys over legacy default for zero-downtime rotation', async () => {
+  const { resolveSupabaseSecretKey } = await import('../supabase/functions/_shared/qcSupabaseSecretKey.mjs')
+
+  // Both legacy default and rotated key present -> picks rotated key first
+  const dualEnv = key =>
+    key === 'SUPABASE_SECRET_KEYS'
+      ? JSON.stringify({ default: 'sb_secret_old_dummy_fixture', supabase_secret_keys: 'sb_secret_new_dummy_fixture' })
+      : ''
+  assert.equal(resolveSupabaseSecretKey(dualEnv), 'sb_secret_new_dummy_fixture')
+
+  // After legacy default is deleted -> still works with rotated named key
+  const rotatedOnlyEnv = key =>
+    key === 'SUPABASE_SECRET_KEYS'
+      ? JSON.stringify({ qc_form_uat: 'sb_secret_uat_rotated_fixture' })
+      : ''
+  assert.equal(resolveSupabaseSecretKey(rotatedOnlyEnv), 'sb_secret_uat_rotated_fixture')
+
+  // Only default present -> falls back to default
+  const defaultOnlyEnv = key =>
+    key === 'SUPABASE_SECRET_KEYS'
+      ? JSON.stringify({ default: 'sb_secret_default_only_fixture' })
+      : ''
+  assert.equal(resolveSupabaseSecretKey(defaultOnlyEnv), 'sb_secret_default_only_fixture')
+
+  // Rejects publishable or malformed keys
+  const badEnv = key =>
+    key === 'SUPABASE_SECRET_KEYS'
+      ? JSON.stringify({ default: 'sb_publishable_not_secret' })
+      : ''
+  assert.equal(resolveSupabaseSecretKey(badEnv), '')
+})
+
+test('Repository contains zero real hardcoded server secrets across code, workflows, and docs', () => {
+  const repoRoot = new URL('..', import.meta.url).pathname
+  const scanRoots = ['src', 'supabase', '.github', 'docs', 'scripts', 'server']
+  const secretPatterns = [
+    { name: 'supabase_pat_sbp', re: /\bsbp_[A-Za-z0-9_-]{12,}/ },
+    { name: 'supabase_jwt', re: /\beyJhbGciOi[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/ },
+    { name: 'github_token', re: /\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{12,}/ },
+    { name: 'bikinpakeai_token', re: /\bbpk_[A-Za-z0-9_-]{12,}/ },
+    { name: 'hardcoded_retention_secret', re: /QC_RETENTION_JOB_SECRET\s*[:=]\s*['"][^'"${}]{8,}['"]/ },
+    { name: 'hardcoded_x_retention_header', re: /X-Retention-Job-Secret['"]?\s*[:=]\s*['"][^'"${}]{8,}['"]/ },
+  ]
+  const realSbSecretRe = /\bsb_secret_([A-Za-z0-9_-]{8,})/g
+  const pemBlockRe = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=]{20,}/
+  const violations = []
+
+  function scanDir(dir) {
+    for (const entry of readdirSync(dir)) {
+      if (entry.startsWith('.env') || entry === 'node_modules') continue
+      const full = join(dir, entry)
+      const st = statSync(full)
+      if (st.isDirectory()) {
+        scanDir(full)
+        continue
+      }
+      if (!/\.(ts|tsx|js|mjs|cjs|yml|yaml|json|toml|md|sh|css)$/.test(entry)) continue
+      const text = readFileSync(full, 'utf8')
+      const rel = full.slice(repoRoot.length)
+      for (const pat of secretPatterns) {
+        if (pat.re.test(text)) violations.push(`${rel}:${pat.name}`)
+      }
+      if (pemBlockRe.test(text)) {
+        violations.push(`${rel}:private_key_pem_body`)
+      }
+      realSbSecretRe.lastIndex = 0
+      let m
+      while ((m = realSbSecretRe.exec(text)) !== null) {
+        const suffix = m[1]
+        const isSyntheticTestFixture = /(?:test|fake|dummy|mock|synthetic|example|fixture|placeholder)/i.test(suffix)
+        if (!isSyntheticTestFixture) {
+          violations.push(`${rel}:hardcoded_sb_secret`)
+          break
+        }
+      }
+    }
+  }
+
+  for (const root of scanRoots) {
+    scanDir(join(repoRoot, root))
+  }
+  assert.deepEqual(violations, [], `Hardcoded secrets detected: ${violations.join(', ')}`)
+})
+
+
 

@@ -139,7 +139,9 @@ Deno.serve(async(request:Request)=>{
     const sha256=await digest(bytes),slotHash=await digest(new TextEncoder().encode(slot))
     const photoId=slotHash.slice(0,24)+'_'+sha256
     const path=uid+'/qc/'+data.recordId+'/'+photoId+'.'+allowedTypes[data.contentType]
-    const secret=JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')||'{}').default||Deno.env.get('SUPABASE_SECRET_KEY')||''
+    const parsedSecrets=JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')||'{}') as Record<string,string>
+    const rotated=Object.entries(parsedSecrets).find(([k,v])=>k!=='default'&&typeof v==='string'&&v.startsWith('sb_secret_'))?.[1]
+    const secret=rotated||parsedSecrets.default||Deno.env.get('SUPABASE_SECRET_KEY')||''
     if(!secret.startsWith('sb_secret_'))throw new RequestError(503)
     const storage=createClient(storageUrl,secret,{auth:{persistSession:false,autoRefreshToken:false}}).storage.from(operationalBucket)
     // No overwrite, and even a duplicate must match the expected bytes.

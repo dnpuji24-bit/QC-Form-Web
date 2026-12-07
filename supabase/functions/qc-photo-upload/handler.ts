@@ -1,5 +1,6 @@
 import { photoUat } from '../_shared/qcPhotoUat.ts'
 import { isOperationalPhotoIdentityAllowed } from '../_shared/qcOperationalPhotoIdentity.mjs'
+import { resolveSupabaseSecretKey } from '../_shared/qcSupabaseSecretKey.mjs'
 // Candidate operational upload: requires an authorized existing QC or staging parent.
 // Platform verify_jwt is disabled only because callers send Firebase JWTs; this
 // handler verifies signature, audience, issuer, disabled/revoked state itself.
@@ -169,7 +170,7 @@ export function createHandler(deps=defaults,pilot=false,uat=false){
     const sha256=await digest(bytes),slotHash=await digest(new TextEncoder().encode(slot))
     const photoId=slotHash.slice(0,24)+'_'+sha256
     const path=uid+'/qc/'+data.recordId+'/'+photoId+'.'+allowedTypes[data.contentType]
-    const secret=JSON.parse(env('SUPABASE_SECRET_KEYS')||'{}').default||env('SUPABASE_SECRET_KEY')||''
+    const secret=resolveSupabaseSecretKey(env)
     if(!secret.startsWith('sb_secret_'))throw new RequestError(503)
     const storage=createClient(storageOrigin,secret,{auth:{persistSession:false,autoRefreshToken:false}}).storage.from(targetBucket)
     // No overwrite, and even a duplicate must match the expected bytes.

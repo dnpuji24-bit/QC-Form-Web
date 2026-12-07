@@ -1,6 +1,7 @@
 import { photoUat } from '../_shared/qcPhotoUat.ts'
 import { isOperationalPhotoIdentityAllowed } from '../_shared/qcOperationalPhotoIdentity.mjs'
 import { maySignOperationalQcPhoto } from '../_shared/qcOperationalPhotoAccess.mjs'
+import { resolveSupabaseSecretKey } from '../_shared/qcSupabaseSecretKey.mjs'
 import { resolveOperationalPhotoPath } from './manifest.ts'
 // Supabase Edge Function: Firebase ID Token -> current Firestore Data QC permission
 // -> temporary signed URL to an EXISTING private QC photo. Not deployed by this commit.
@@ -139,10 +140,7 @@ export function createHandler(deps=defaults,pilot=false,uat=false){
     // Only native operational record IDs; staging and legacy records have separate readers.
     if (!data.recordId.startsWith(prefix)) throw new RequestError(403)
     // Hosted Supabase injects named secret keys; do not create SUPABASE_* secrets manually.
-    const namedSecrets=env('SUPABASE_SECRET_KEYS')||'{}'
-    let parsedSecrets:Record<string,string>
-    try { parsedSecrets=JSON.parse(namedSecrets) } catch { throw new RequestError(503) }
-    const secret=parsedSecrets.default||env('SUPABASE_SECRET_KEY')||''
+    const secret=resolveSupabaseSecretKey(env)
     const accountText=env('GOOGLE_SERVICE_ACCOUNT_JSON')||''
     if(!secret.startsWith('sb_secret_')||!accountText)throw new RequestError(503)
     let account:ServiceAccount
