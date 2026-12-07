@@ -31,6 +31,7 @@ export type PermissionKey=
   |'data_master_employees'
   |'data_bbm_request'
   |'ubah_rekaman_final'
+  |'tindak_lanjut.batalkan'
 
 export type UserPermissions=Partial<Record<PermissionKey,AccessMode>>
 
@@ -43,6 +44,7 @@ export const PERMISSION_CATALOG:PermissionItem[]=[
   {key:'qc_cultivator',group:'Form QC',menu:'QC Cultivator',subMenu:'Input Cultivator',editable:true},
   {key:'qc_records',group:'Form QC',menu:'Data QC',subMenu:'Data QC / laporan',editable:true},
   {key:'ubah_rekaman_final',group:'Form QC',menu:'Data QC',subMenu:'Ubah / batalkan final rekaman final (khusus izin Owner)',editable:true},
+  {key:'tindak_lanjut.batalkan',group:'Form QC',menu:'Tindak Lanjut',subMenu:'Batalkan item tindak lanjut (PRD)',editable:true},
   {key:'qc_spray_report_edit',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Edit laporan',editable:true,reportAction:'edit'},
   {key:'qc_spray_report_delete',group:'Form QC',menu:'Data QC',subMenu:'Spraying · Hapus laporan',editable:true,reportAction:'delete'},
   {key:'qc_fertilizer_report_edit',group:'Form QC',menu:'Data QC',subMenu:'Fertilizer · Edit laporan',editable:true,reportAction:'edit'},
@@ -78,6 +80,7 @@ export function defaultPermissionsForRole(role:Role):UserPermissions{
   if(role==='owner')return setAll('edit')
   if(role==='asisten')return merge(setAll('none'),{
     qc_dashboard:'view',qc_spraying:'edit',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'edit',qc_logs:'view',qc_settings:'edit',
+    'tindak_lanjut.batalkan':'edit',
     data_plan_summary:'view',data_plan_monthly:'edit',data_plan_monthly_import:'edit',data_plan_daily:'edit',data_plan_daily_import:'edit',
     data_plan_actual:'edit',data_plan_actual_import:'edit',data_plan_reconciliation:'view',
     data_master_paddock_list:'view',data_master_paddock_import:'edit',
@@ -85,7 +88,7 @@ export function defaultPermissionsForRole(role:Role):UserPermissions{
     data_company:'view',data_unit_dispatch:'edit',data_master_employees:'view',data_bbm_request:'edit',
   } as UserPermissions)
   if(role==='manager')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'view',data_unit_dispatch:'view',data_master_employees:'view',data_bbm_request:'edit'} as UserPermissions)
-  if(role==='admin')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'edit',data_bbm_request:'edit'} as UserPermissions)
+  if(role==='admin')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'edit',data_bbm_request:'edit','tindak_lanjut.batalkan':'edit'} as UserPermissions)
   if(role==='mandor_spraying')return merge(setAll('none'),{qc_dashboard:'view',qc_spraying:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit'} as UserPermissions)
   if(role==='mandor_fertilizer')return merge(setAll('none'),{qc_dashboard:'view',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit'} as UserPermissions)
   if(role==='pengunjung')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'view',data_bbm_request:'view'} as UserPermissions)
@@ -108,6 +111,7 @@ export function accessMode(user:Pick<User,'role'|'permissions'>,key:PermissionKe
 export function canViewAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)!=='none'}
 export function canEditAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)==='edit'}
 export function canEditFinalRecord(user:Pick<User,'role'|'permissions'>){return user.role==='owner'||accessMode(user,'ubah_rekaman_final')==='edit'}
+export function canCancelFollowUp(user:Pick<User,'role'|'permissions'>){return user.role==='owner'||accessMode(user,'tindak_lanjut.batalkan')==='edit'}
 export function isQcMandor(role:Role){return role==='mandor_spraying'||role==='mandor_fertilizer'}
 export function qcReportPermissionMode(user:Pick<User,'role'|'permissions'>,key:QcReportPermission):AccessMode{
   if(user.role==='owner')return 'edit'
