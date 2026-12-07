@@ -105,17 +105,44 @@ export function selectAssetsForRetentionRun(assets, nowMs = Date.now(), retentio
  * Intentionally excludes and never mutates any numeric operational data fields.
  */
 export function buildDownscaledAssetMetadata({ originalSizeBytes, downscaledSizeBytes, nowMs = Date.now() }) {
+  const newSize = Number(downscaledSizeBytes || 0)
   return {
     retentionState: 'downscaled',
     retentionPolicyYears: STORAGE_FULL_RETENTION_YEARS,
     originalSizeBytes: Number(originalSizeBytes || 0),
-    sizeBytes: Number(downscaledSizeBytes || 0),
+    downscaledSizeBytes: newSize,
+    sizeBytes: newSize,
     downscaledAtWit: toWitTimestampString(nowMs),
     downscaledAtIso: new Date(nowMs).toISOString(),
     fullSizeRemoved: true,
     retryCount: 0,
     lastError: '',
     nextRetryAtMs: null,
+  }
+}
+
+/**
+ * Maps a retention metadata patch into Firestore snake_case fields stored under
+ * `photo_retention_meta.<slot>` (for QC photos) or top-level Excel batch metadata.
+ */
+export function buildRetentionFieldMap(patch) {
+  if (!patch || typeof patch !== 'object') return {}
+  const downscaledSize =
+    typeof patch.downscaledSizeBytes === 'number'
+      ? patch.downscaledSizeBytes
+      : typeof patch.sizeBytes === 'number'
+        ? patch.sizeBytes
+        : undefined
+  return {
+    retention_state: patch.retentionState,
+    ...(patch.downscaledAtWit ? { downscaled_at_wit: patch.downscaledAtWit } : {}),
+    ...(patch.downscaledAtIso ? { downscaled_at_iso: patch.downscaledAtIso } : {}),
+    ...(typeof patch.originalSizeBytes === 'number' ? { original_size_bytes: patch.originalSizeBytes } : {}),
+    ...(typeof downscaledSize === 'number' ? { downscaled_size_bytes: downscaledSize } : {}),
+    ...(typeof patch.fullSizeRemoved === 'boolean' ? { full_size_removed: patch.fullSizeRemoved } : {}),
+    ...(typeof patch.retryCount === 'number' ? { retry_count: patch.retryCount } : {}),
+    ...(patch.nextRetryAtMs !== undefined ? { next_retry_at_ms: patch.nextRetryAtMs } : {}),
+    ...(patch.lastError ? { retention_last_error: patch.lastError } : {}),
   }
 }
 

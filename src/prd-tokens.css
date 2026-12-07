@@ -835,3 +835,33 @@ button.primary:hover,
   }
 }
 
+.prd-photo-retention-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+}
+.prd-photo-retention-badge--downscaled {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.prd-photo-retention-badge--retry_pending {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+.prd-photo-retention-badge--full {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+

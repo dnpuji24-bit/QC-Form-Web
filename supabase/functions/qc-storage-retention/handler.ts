@@ -16,6 +16,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.80.0'
 import jpeg from 'npm:jpeg-js@0.4.4'
 import UPNG from 'npm:upng-js@2.1.0'
 import { runStorageRetentionBatch } from '../_shared/qcRetentionRunner.mjs'
+import { buildRetentionFieldMap } from '../_shared/qcRetentionPolicy.mjs'
 import { EXCEL_STORAGE_BUCKET } from '../_shared/qcExcelStorageAccess.mjs'
 import {
   PHOTO_DOWNSCALE_MAX_DIM,
@@ -193,19 +194,6 @@ async function discoverFirestorePhotoAssets(oauth: string): Promise<RetentionAss
   return discovered
 }
 
-function buildRetentionFieldMap(patch: Record<string, unknown>): Record<string, unknown> {
-  return {
-    retention_state: patch.retentionState,
-    ...(patch.downscaledAtWit ? { downscaled_at_wit: patch.downscaledAtWit } : {}),
-    ...(typeof patch.originalSizeBytes === 'number' ? { original_size_bytes: patch.originalSizeBytes } : {}),
-    ...(typeof patch.downscaledSizeBytes === 'number' ? { downscaled_size_bytes: patch.downscaledSizeBytes } : {}),
-    ...(typeof patch.fullSizeRemoved === 'boolean' ? { full_size_removed: patch.fullSizeRemoved } : {}),
-    ...(typeof patch.retryCount === 'number' ? { retry_count: patch.retryCount } : {}),
-    ...(patch.nextRetryAtMs !== undefined ? { next_retry_at_ms: patch.nextRetryAtMs } : {}),
-    ...(patch.lastError ? { retention_last_error: patch.lastError } : {}),
-  }
-}
-
 async function patchFirestoreRetentionMetadata(
   oauth: string,
   docPath: string,
@@ -226,7 +214,7 @@ async function patchFirestoreRetentionMetadata(
         [photoSlot]: fieldMap,
       }),
     }
-    await fetch(`${fsBaseUrl}/${docPath}?${mask}`, {
+    const resp = await fetch(`${fsBaseUrl}/${docPath}?${mask}`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${oauth}`,
@@ -234,14 +222,18 @@ async function patchFirestoreRetentionMetadata(
       },
       body: JSON.stringify({ fields }),
       signal: AbortSignal.timeout(10000),
-    }).catch(() => {})
+    })
+    if (!resp.ok) {
+      const detail = await resp.text().catch(() => '')
+      throw new Error(`FIRESTORE_RETENTION_METADATA_PATCH_FAILED_${resp.status}${detail ? `: ${detail.slice(0, 160)}` : ''}`)
+    }
     return
   }
 
   const mask = keys.map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&')
   const fields: Record<string, unknown> = {}
   for (const k of keys) fields[k] = encodeFsValue(fieldMap[k])
-  await fetch(`${fsBaseUrl}/${docPath}?${mask}`, {
+  const resp = await fetch(`${fsBaseUrl}/${docPath}?${mask}`, {
     method: 'PATCH',
     headers: {
       Authorization: `Bearer ${oauth}`,
@@ -249,7 +241,11 @@ async function patchFirestoreRetentionMetadata(
     },
     body: JSON.stringify({ fields }),
     signal: AbortSignal.timeout(10000),
-  }).catch(() => {})
+  })
+  if (!resp.ok) {
+    const detail = await resp.text().catch(() => '')
+    throw new Error(`FIRESTORE_RETENTION_METADATA_PATCH_FAILED_${resp.status}${detail ? `: ${detail.slice(0, 160)}` : ''}`)
+  }
 }
 
 async function appendFirestoreRetentionAudit(oauth: string, entry: Record<string, unknown>) {
@@ -265,7 +261,7 @@ async function appendFirestoreRetentionAudit(oauth: string, entry: Record<string
     IP_Device: encodeFsValue('supabase-edge-cron'),
     Source: encodeFsValue('qc-storage-retention'),
   }
-  await fetch(`${fsBaseUrl}/activity_logs`, {
+  const resp = await fetch(`${fsBaseUrl}/activity_logs`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${oauth}`,
@@ -273,7 +269,11 @@ async function appendFirestoreRetentionAudit(oauth: string, entry: Record<string
     },
     body: JSON.stringify({ fields }),
     signal: AbortSignal.timeout(10000),
-  }).catch(() => {})
+  })
+  if (!resp.ok) {
+    const detail = await resp.text().catch(() => '')
+    throw new Error(`FIRESTORE_RETENTION_AUDIT_WRITE_FAILED_${resp.status}${detail ? `: ${detail.slice(0, 160)}` : ''}`)
+  }
 }
 
 async function defaultGzipCompress(bytes: Uint8Array): Promise<Uint8Array> {
@@ -393,6 +393,7 @@ export function createHandler(deps = defaults) {
         })
 
     const metadataUpdates: Array<{ id: string; patch: Record<string, unknown> }> = []
+    const writeErrors: Array<{ stage: 'metadata' | 'audit'; target: string; error: string }> = []
     let latestAudit: Record<string, unknown> | null = null
 
     const summary = await runStorageRetentionBatch({
@@ -421,19 +422,32 @@ export function createHandler(deps = defaults) {
       updateAssetMetadata: async (asset: any, patch: Record<string, unknown>) => {
         metadataUpdates.push({ id: asset.id, patch })
         if (!dryRun && oauth && asset.firestoreDocPath) {
-          await deps.patchFirestoreRetentionMetadata(oauth, asset.firestoreDocPath, patch, asset.photoSlot)
+          try {
+            await deps.patchFirestoreRetentionMetadata(oauth, asset.firestoreDocPath, patch, asset.photoSlot)
+          } catch (cause) {
+            const msg = cause instanceof Error ? cause.message : String(cause || 'FIRESTORE_METADATA_WRITE_FAILED')
+            console.error('[qc-storage-retention] metadata write failed', asset.firestoreDocPath, asset.photoSlot || '', msg)
+            writeErrors.push({ stage: 'metadata', target: asset.firestoreDocPath, error: msg })
+          }
         }
       },
       writeAuditLog: async (entry: Record<string, unknown>) => {
         latestAudit = entry
         if (!dryRun && oauth && (Number(entry.processedCount || 0) > 0 || discoveredFromFirestore)) {
-          await deps.appendFirestoreRetentionAudit(oauth, entry)
+          try {
+            await deps.appendFirestoreRetentionAudit(oauth, entry)
+          } catch (cause) {
+            const msg = cause instanceof Error ? cause.message : String(cause || 'FIRESTORE_AUDIT_WRITE_FAILED')
+            console.error('[qc-storage-retention] audit log write failed', msg)
+            writeErrors.push({ stage: 'audit', target: 'activity_logs', error: msg })
+          }
         }
       },
     })
 
-    return json(200, {
-      ok: true,
+    const hasWriteErrors = writeErrors.length > 0
+    return json(hasWriteErrors ? 500 : 200, {
+      ok: !hasWriteErrors,
       dryRun,
       discoveredFromFirestore,
       scannedAssetsCount: assets.length,
@@ -442,6 +456,7 @@ export function createHandler(deps = defaults) {
       ...summary,
       metadataUpdates,
       auditEntry: latestAudit,
+      writeErrors,
     })
   }
 }
