@@ -101,7 +101,7 @@ test('Task 1 Pengguna & Hak Akses exposes 4 touch-friendly tabs, Add/Reset UI, M
  assert.match(ui,/>Setujui</)
  assert.match(ui,/>Tolak</)
  // Tab Riwayat (NativeAdminLogs): strictly read-only, zero edit/delete actions
- const logsStart=ui.indexOf('export function NativeAdminLogs()')
+ const logsStart=ui.indexOf('export function NativeAdminLogs(')
  const logsEnd=ui.indexOf('export default function NativeUsersAccess()')
  assert.ok(logsStart>=0&&logsEnd>logsStart)
  const logsBlock=ui.slice(logsStart,logsEnd)
@@ -110,5 +110,39 @@ test('Task 1 Pengguna & Hak Akses exposes 4 touch-friendly tabs, Add/Reset UI, M
  assert.doesNotMatch(logsBlock,/>(?:Ubah|Edit|Hapus|Delete|Simpan|Setujui|Tolak)</i)
  assert.doesNotMatch(logsBlock,/updateDoc|deleteDoc|setDoc|addDoc/)
 })
+test('account operations (karyawan_id linking, account creation), detailed audit, and 5 append-only log rules are wired',()=>{
+ const ui=read('src/NativeUsersAccess.tsx')
+ const service=read('src/nativeOwnerAccess.ts')
+ const rules=read('firestore.rules')
+ // Employee linking & uniqueness guard
+ assert.match(ui,/saveNativeUserKaryawan\(/)
+ assert.match(ui,/Tautan Karyawan/)
+ assert.match(ui,/Simpan Karyawan/)
+ assert.match(ui,/master_employees/)
+ assert.match(service,/export async function saveNativeUserKaryawan\(/)
+ assert.match(service,/master_employees/)
+ assert.match(service,/Satu karyawan hanya boleh ditautkan ke satu akun/)
+ // Real account creation path (createUser backend or Firebase-native registration queue)
+ assert.match(ui,/submitNativeRegistration\(/)
+ assert.match(ui,/action:'createUser'/)
+ // Detailed per-key permission diff audit + read-only log filters
+ assert.match(service,/function summarizePermissionDiff\(/)
+ assert.match(rules,/function adminAuditMatchesDiff\(/)
+ assert.match(rules,/adminAuditMatchesDiff\(next\.adminAuditId,'setPermissions',roleId\)/)
+ assert.match(ui,/AUDIT_ACTION_LABELS/)
+ assert.match(ui,/actorNames=\{actorNames\}/)
+ // 5 append-only log collections strictly guarded in firestore.rules
+ const block=name=>{
+   const m=rules.match(new RegExp(`match \\/${name}\\/\\{[^}]+\\}\\s*\\{[\\s\\S]*?\\n\\s{4}\\}`))
+   assert.ok(m,'missing rules block for '+name)
+   return m[0]
+ }
+ assert.match(block('qc_admin_audit'),/request\.resource\.data\.before != request\.resource\.data\.after[\s\S]*allow update, delete: if false;/)
+ assert.match(block('qc_operational_audit'),/request\.resource\.data\.formType in \['spray','fertilizer','cultivator'\][\s\S]*allow update, delete: if false;/)
+ assert.match(block('rekaman_ubah'),/request\.resource\.data\.nilai_lama != request\.resource\.data\.nilai_baru[\s\S]*allow update, delete: if false;/)
+ assert.match(block('rekaman_hapus'),/resource\.data\.get\('dipulihkan_oleh',''\) == ''[\s\S]*allow delete: if false;/)
+ assert.match(block('import_batch'),/request\.resource\.data\.retention_state == 'full'[\s\S]*allow update, delete: if false;/)
+})
+
 
 

@@ -3,9 +3,9 @@ import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import {collection,getDocsFromServer} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
-import {listNativeRegistrations,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
+import {listNativeRegistrations,reviewNativeRegistration,submitNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
 import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
-import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
+import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserKaryawan,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
 import {listAllUsersFromServer} from './userRepository'
 import PageTabs from './components/PageTabs'
 import {useDebouncedValue} from './hooks/useDebouncedValue'
@@ -15,7 +15,8 @@ import {TableSkeletonRows} from './components/TableSkeletonRows'
 import {TablePaginationFooter} from './components/TablePaginationFooter'
 import './native-users-access.css'
 
-type Row={uid:string;username:string;fullName:string;email?:string;role:string;active:boolean;status:string}
+type Row={uid:string;username:string;fullName:string;email?:string;role:string;active:boolean;status:string;karyawan_id?:string}
+type EmployeeOption={id:string;employeeId:string;fullName:string;jobTitle:string}
 type View='users'|'permissions'|'registrations'|'logs'
 const endpoint=import.meta.env.VITE_QC_NATIVE_ADMIN_URL as string|undefined
 const validMode=(v:unknown):v is AccessMode=>v==='none'||v==='view'||v==='edit'
@@ -51,8 +52,18 @@ export async function command(body:Record<string,unknown>,expectedUid?:string):P
  if(!response.ok||!result||result.ok!==true)throw Error(String(result?.error||'Perubahan gagal.'))
  return result as Record<string,unknown>
 }
-export function NativeAdminLogs(){
+const AUDIT_ACTION_LABELS:Record<string,string>={
+ setRole:'Ubah Role',
+ setActive:'Ubah Status Aktif',
+ setKaryawan:'Tautan Karyawan',
+ setPermissions:'Ubah Izin Role',
+ approveRegistration:'Setujui Registrasi',
+ rejectRegistration:'Tolak Registrasi',
+}
+export function NativeAdminLogs({actorNames={}}:{actorNames?:Record<string,string>}={}){
  const [verified,setVerified]=useState(false),[authError,setAuthError]=useState('')
+ const [logQuery,setLogQuery]=useState(''),[actionFilter,setActionFilter]=useState('all')
+ const debouncedLogQuery=useDebouncedValue(logQuery)
  useEffect(()=>{
    let active=true
    void owner().then(()=>{if(active){setVerified(true);setAuthError('')}}).catch(()=>{if(active){setVerified(false);setAuthError('Log administrasi belum dapat dimuat atau akses ditolak.')}})
@@ -69,15 +80,33 @@ export function NativeAdminLogs(){
    mapDoc:d=>({id:d.id,...d.data()}),
    getId:r=>String(r.id||''),
  })
+ const filteredLogs=useMemo(()=>{
+   const q=debouncedLogQuery.trim().toLowerCase()
+   return pager.items.filter(row=>{
+     const act=String(row.action||'')
+     if(actionFilter!=='all'&&act!==actionFilter)return false
+     if(!q)return true
+     const actorLabel=actorNames[String(row.actorUid||'')]||''
+     const targetLabel=actorNames[String(row.target||'')]||''
+     return [act,AUDIT_ACTION_LABELS[act]||'',row.target,targetLabel,row.before,row.after,row.actorUid,actorLabel].some(v=>String(v||'').toLowerCase().includes(q))
+   })
+ },[pager.items,actionFilter,debouncedLogQuery,actorNames])
  const message=authError||(pager.error?'Log administrasi belum dapat dimuat atau akses ditolak.':'')
  return <section className="ua-pane" data-readonly-audit="true">
-   <div className="ua-section-bar"><div><h3>Riwayat perubahan akses</h3><p>Daftar kejadian baca-saja (50 tindakan per halaman dari Firestore). Catatan permanen dan tidak dapat diubah atau dihapus.</p></div><div className="ua-section-bar-actions"><span className="ua-readonly-pill">Hanya-baca · Permanen</span><button type="button" disabled={pager.loading||pager.loadingMore} onClick={()=>void pager.reload()}>↻ Refresh Log</button></div></div>
+   <div className="ua-section-bar"><div><h3>Riwayat perubahan akses</h3><p>Daftar kejadian baca-saja (50 tindakan per halaman dari Firestore). Mencatat perubahan peran, status, tautan karyawan, rincian izin, dan persetujuan registrasi secara permanen.</p></div><div className="ua-section-bar-actions"><span className="ua-readonly-pill">Hanya-baca · Permanen</span><button type="button" disabled={pager.loading||pager.loadingMore} onClick={()=>void pager.reload()}>↻ Refresh Log</button></div></div>
    {message&&<p role="status" className="ua-message">{message}</p>}
-   <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Waktu</th><th>Tindakan</th><th>Target</th><th>Nilai lama</th><th>Nilai baru</th><th>Owner UID</th></tr></thead>
-     <tbody>{pager.loading&&!pager.items.length?<TableSkeletonRows columns={6} label="Memuat riwayat akses…"/>:pager.items.map(row=><tr key={String(row.id)}><td>{String((row.createdAt as {toDate?:()=>Date}|undefined)?.toDate?.().toLocaleString('id-ID')||'—')}</td><td>{String(row.action||'—')}</td><td>{String(row.target||'—')}</td><td>{String(row.before||'—')}</td><td>{String(row.after||'—')}</td><td>{String(row.actorUid||'—')}</td></tr>)}</tbody>
-   </table></div>{!pager.items.length&&!pager.loading&&<p className="ua-muted">Belum ada log perubahan.</p>}
+   <div className="ua-filters">
+     <label>Cari riwayat<input type="search" value={logQuery} onChange={e=>setLogQuery(e.target.value)} placeholder="Pelaku, target, nilai sebelum/sesudah…"/></label>
+     <label>Jenis tindakan<select value={actionFilter} onChange={e=>setActionFilter(e.target.value)}><option value="all">Semua Tindakan</option>{Object.entries(AUDIT_ACTION_LABELS).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>
+   </div>
+   <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Waktu</th><th>Tindakan</th><th>Target</th><th>Nilai lama</th><th>Nilai baru</th><th>Pelaku</th></tr></thead>
+     <tbody>{pager.loading&&!pager.items.length?<TableSkeletonRows columns={6} label="Memuat riwayat akses…"/>:filteredLogs.map(row=>{
+       const act=String(row.action||'—'),targetKey=String(row.target||'—'),actorUid=String(row.actorUid||'—')
+       return <tr key={String(row.id)}><td>{String((row.createdAt as {toDate?:()=>Date}|undefined)?.toDate?.().toLocaleString('id-ID')||'—')}</td><td>{AUDIT_ACTION_LABELS[act]||act}</td><td>{actorNames[targetKey]?`${actorNames[targetKey]} (${targetKey})`:targetKey}</td><td>{String(row.before||'—')}</td><td>{String(row.after||'—')}</td><td>{actorNames[actorUid]?`${actorNames[actorUid]} (${actorUid})`:actorUid}</td></tr>
+     })}</tbody>
+   </table></div>{!filteredLogs.length&&!pager.loading&&<p className="ua-muted">Belum ada log perubahan yang cocok.</p>}
    <TablePaginationFooter
-     visibleCount={pager.items.length}
+     visibleCount={filteredLogs.length}
      hasMore={pager.hasMore}
      loading={pager.loading}
      loadingMore={pager.loadingMore}
@@ -88,33 +117,40 @@ export function NativeAdminLogs(){
 }
 export default function NativeUsersAccess(){
  const [users,setUsers]=useState<Row[]>([]),[requests,setRequests]=useState<NativeRegistrationRequest[]>([])
+ const [employees,setEmployees]=useState<EmployeeOption[]>([])
  const [serverTemplates,setServerTemplates]=useState<Record<string,NativeRolePermissions>>({})
  const [draftTemplates,setDraftTemplates]=useState<Record<string,NativeRolePermissions>>({})
  const [draftRoles,setDraftRoles]=useState<Record<string,NativeRegistrationRole>>({})
+ const [draftKaryawan,setDraftKaryawan]=useState<Record<string,string>>({})
  const [requestRoles,setRequestRoles]=useState<Record<string,NativeRegistrationRole>>({})
  const [selectedRole,setSelectedRole]=useState<NativeRegistrationRole>('manager')
  const [view,setView]=useState<View>('users'),[queryText,setQueryText]=useState(''),[roleFilter,setRoleFilter]=useState('all')
  const [permissionSearch,setPermissionSearch]=useState(''),[permissionGroup,setPermissionGroup]=useState('all')
  const [permView,setPermView]=useState<'matrix'|'edit'>('matrix')
  const [showAddUser,setShowAddUser]=useState(false)
- const [newUserDraft,setNewUserDraft]=useState({fullName:'',username:'',email:'',role:'pengunjung' as NativeRegistrationRole})
+ const [newUserDraft,setNewUserDraft]=useState({fullName:'',username:'',email:'',password:'',confirmPassword:'',role:'pengunjung' as NativeRegistrationRole})
  const debouncedQueryText=useDebouncedValue(queryText)
  const debouncedPermissionSearch=useDebouncedValue(permissionSearch)
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(false)
  async function load(){
    const{db,uid}=await owner()
-   const [accounts,registrations,templates]=await Promise.all([
-     listAllUsersFromServer(db),listNativeRegistrations(),getDocsFromServer(collection(db,'role_access'))
+   const [accounts,registrations,templates,employeeSnap]=await Promise.all([
+     listAllUsersFromServer(db),listNativeRegistrations(),getDocsFromServer(collection(db,'role_access')),
+     getDocsFromServer(collection(db,'master_employees')).catch(()=>null),
    ])
    if(firebaseAuth?.currentUser?.uid!==uid)throw Error('Sesi Owner berubah.')
    const values=accounts.docs.map(d=>({...d.data(),uid:d.id} as Row)).sort((a,b)=>String(a.fullName||a.username).localeCompare(String(b.fullName||b.username),'id'))
+   const empList:EmployeeOption[]=employeeSnap?employeeSnap.docs.map(d=>{
+     const raw=d.data()
+     return {id:d.id,employeeId:String(raw?.employeeId||d.id).trim(),fullName:String(raw?.fullName||raw?.employeeId||d.id).trim(),jobTitle:String(raw?.jobTitle||'').trim()}
+   }).sort((a,b)=>a.fullName.localeCompare(b.fullName,'id',{numeric:true})):[]
    const mapped:Record<string,NativeRolePermissions>={}
    for(const role of nativeRegistrationRoles){
      const raw=templates.docs.find(d=>d.id===role)?.data()?.permissions as Record<string,unknown>|undefined
      mapped[role]=permissionsFor(role,raw)
    }
-   setUsers(values);setRequests(registrations);setServerTemplates(mapped);setDraftTemplates(mapped)
-   setDraftRoles({});setRequestRoles({})
+   setUsers(values);setRequests(registrations);setEmployees(empList);setServerTemplates(mapped);setDraftTemplates(mapped)
+   setDraftRoles({});setDraftKaryawan({});setRequestRoles({})
  }
  async function run(action:()=>Promise<void>,success='Perubahan berhasil disimpan dan diverifikasi dari server.'){
    setBusy(true);setMessage('');setError(false)
@@ -123,14 +159,27 @@ export default function NativeUsersAccess(){
    finally{setBusy(false)}
  }
  function refresh(){
-   if(!busy&&(dirtyPermissions>0||Object.keys(draftRoles).some(uid=>users.find(u=>u.uid===uid)?.role!==draftRoles[uid]))&&!window.confirm('Buang perubahan yang belum disimpan?'))return
+   const hasDirtyRole=Object.keys(draftRoles).some(uid=>users.find(u=>u.uid===uid)?.role!==draftRoles[uid])
+   const hasDirtyKaryawan=Object.keys(draftKaryawan).some(uid=>String(users.find(u=>u.uid===uid)?.karyawan_id||'').trim()!==draftKaryawan[uid])
+   if(!busy&&(dirtyPermissions>0||hasDirtyRole||hasDirtyKaryawan)&&!window.confirm('Buang perubahan yang belum disimpan?'))return
    void run(async()=>{},'Data terbaru dimuat dari Firestore.')
  }
  useEffect(()=>{void run(async()=>{},'Data pengguna dan role berhasil dimuat.')},[])
+ const actorNames=useMemo(()=>Object.fromEntries(users.map(u=>[u.uid,'@'+u.username])),[users])
+ const employeeById=useMemo(()=>Object.fromEntries(employees.map(e=>[e.id,e])),[employees])
+ const linkedOwnerByEmpId=useMemo(()=>{
+   const map:Record<string,string>={}
+   for(const u of users){
+     const kid=String(u.karyawan_id||'').trim()
+     if(kid)map[kid]=u.username
+   }
+   return map
+ },[users])
  const filtered=useMemo(()=>users.filter(u=>{
    const q=debouncedQueryText.trim().toLowerCase()
-   return(roleFilter==='all'||roleFilter===u.role)&&(!q||[u.username,u.fullName,u.email,u.role,u.status].some(value=>String(value||'').toLowerCase().includes(q)))
- }),[users,debouncedQueryText,roleFilter])
+   const linked=u.karyawan_id?employeeById[u.karyawan_id]:undefined
+   return(roleFilter==='all'||roleFilter===u.role)&&(!q||[u.username,u.fullName,u.email,u.role,u.status,u.karyawan_id,linked?.employeeId,linked?.fullName].some(value=>String(value||'').toLowerCase().includes(q)))
+ }),[users,debouncedQueryText,roleFilter,employeeById])
  const userPager=useProgressiveRows(filtered,{
    sortComparator:(a,b)=>String(a.fullName||a.username).localeCompare(String(b.fullName||b.username),'id'),
    getId:u=>u.uid,
@@ -146,6 +195,20 @@ export default function NativeUsersAccess(){
    if(proposed===row.role)return
    if(!window.confirm('Ubah role @'+row.username+' dari '+row.role+' menjadi '+proposed+'? Hak akses akan mengikuti role baru.'))return
    await run(()=>saveNativeUserRole(row.uid,proposed,row.role),'Role @'+row.username+' berhasil diubah menjadi '+proposed+'.')
+ }
+ async function saveKaryawan(row:Row){
+   const currentId=String(row.karyawan_id||'').trim()
+   const proposed=draftKaryawan[row.uid]!==undefined?draftKaryawan[row.uid]:currentId
+   if(proposed===currentId)return
+   const emp=proposed?employeeById[proposed]:undefined
+   const confirmText=proposed
+     ?`Tautkan akun @${row.username} ke karyawan ${emp?`${emp.fullName} (${emp.employeeId})`:proposed}?`
+     :`Lepaskan tautan karyawan dari akun @${row.username}?`
+   if(!window.confirm(confirmText))return
+   await run(()=>saveNativeUserKaryawan(row.uid,proposed,currentId),
+     proposed
+       ?`Tautan karyawan untuk @${row.username} berhasil disimpan (${emp?emp.fullName:proposed}).`
+       :`Tautan karyawan untuk @${row.username} berhasil dilepaskan.`)
  }
  async function toggleActive(row:Row){
    const target=!row.active
@@ -182,14 +245,33 @@ export default function NativeUsersAccess(){
    setError(false)
    setMessage('Atur ulang sandi untuk @'+row.username+' masih berupa tampilan; alur reset sandi dikerjakan pada task terpisah.')
  }
- function handleAddUserSubmit(e:FormEvent){
+ async function handleAddUserSubmit(e:FormEvent){
    e.preventDefault()
-   const name=newUserDraft.fullName.trim(),uname=newUserDraft.username.trim(),mail=newUserDraft.email.trim()
-   if(!name||!uname||!mail){setError(true);setMessage('Nama lengkap, username, dan email wajib diisi.');return}
-   setError(false)
-   setMessage('Rancangan akun @'+uname+' ('+newUserDraft.role+') dicatat pada pratinjau. Pembuatan akun Firebase baru tetap menunggu aktivasi backend atau lewat alur Registrasi.')
-   setShowAddUser(false)
-   setNewUserDraft({fullName:'',username:'',email:'',role:'pengunjung'})
+   const name=newUserDraft.fullName.trim()
+   const uname=newUserDraft.username.trim().toLowerCase()
+   const mail=newUserDraft.email.trim().toLowerCase()
+   const password=newUserDraft.password
+   if(name.length<2||name.length>120){setError(true);setMessage('Nama lengkap wajib diisi (2–120 karakter).');return}
+   if(!/^[a-z0-9_]{3,40}$/.test(uname)){setError(true);setMessage('Username wajib 3–40 karakter huruf kecil, angka, atau garis bawah (_).');return}
+   if(!mail||!mail.includes('@')){setError(true);setMessage('Email valid wajib diisi.');return}
+   if(password.length<8){setError(true);setMessage('Kata sandi awal minimal 8 karakter.');return}
+   if(password!==newUserDraft.confirmPassword){setError(true);setMessage('Konfirmasi kata sandi tidak cocok.');return}
+   if(users.some(u=>u.username.toLowerCase()===uname)){setError(true);setMessage('Username @'+uname+' sudah terdaftar.');return}
+   const role=newUserDraft.role
+   if(endpoint){
+     await run(async()=>{
+       await command({action:'createUser',fullName:name,username:uname,email:mail,password,role})
+       setShowAddUser(false)
+       setNewUserDraft({fullName:'',username:'',email:'',password:'',confirmPassword:'',role:'pengunjung'})
+     },'Akun baru @'+uname+' ('+role+') berhasil dibuat melalui layanan administrasi.')
+     return
+   }
+   await run(async()=>{
+     await submitNativeRegistration({username:uname,fullName:name,email:mail,password,requestedRole:role})
+     setShowAddUser(false)
+     setNewUserDraft({fullName:'',username:'',email:'',password:'',confirmPassword:'',role:'pengunjung'})
+     setView('registrations')
+   },'Pendaftaran akun @'+uname+' ('+role+') berhasil dibuat di Firebase Auth & masuk antrean Registrasi. Setujui di tab Registrasi; aktivasi akun tetap menunggu layanan backend.')
  }
  return <div className="ua-workspace">
    <div className="ua-intro">
@@ -199,7 +281,7 @@ export default function NativeUsersAccess(){
    <div className="ua-stats">
      {[{label:'Total Pengguna',value:users.length},{label:'Aktif',value:active},{label:'Nonaktif',value:users.length-active},{label:'Registrasi Pending',value:pending}].map(x=><div key={x.label}><small>{x.label}</small><strong>{x.value}</strong></div>)}
    </div>
-   <div className="ua-info"><strong>Role & permission dapat disimpan sekarang.</strong> Perubahan aktif/nonaktif mengendalikan akses aplikasi melalui Firestore Rules, bukan menghapus/men-disable akun Firebase Authentication. Izin <code>ubah_rekaman_final</code> hanya dapat diberikan oleh Owner dan tidak otomatis aktif untuk Admin.</div>
+   <div className="ua-info"><strong>Role, tautan karyawan & permission dapat disimpan sekarang.</strong> Perubahan aktif/nonaktif mengendalikan akses aplikasi melalui Firestore Rules, bukan menghapus/men-disable akun Firebase Authentication. Izin <code>ubah_rekaman_final</code> hanya dapat diberikan oleh Owner dan tidak otomatis aktif untuk Admin.</div>
    {message&&<p role="status" className={'ua-message '+(error?'ua-error':'ua-ok')}>{message}</p>}
    <PageTabs<'users'|'permissions'|'registrations'|'logs'>
      ariaLabel="Pengelolaan pengguna"
@@ -215,40 +297,60 @@ export default function NativeUsersAccess(){
    />
    {view==='users'&&<section className="ua-pane">
      <div className="ua-section-bar">
-       <div><h3>Daftar Pengguna</h3><p>Pilih role baru lalu klik Simpan pada baris yang bersangkutan. Akun Owner terlindungi.</p></div>
+       <div><h3>Daftar Pengguna</h3><p>Pilih role baru atau tautan karyawan lalu klik Simpan pada baris yang bersangkutan. Akun Owner terlindungi untuk role/status.</p></div>
        <div className="ua-section-bar-actions">
          <span>{filtered.length} dari {users.length} pengguna</span>
          <button type="button" className="ua-primary" disabled={busy} onClick={()=>setShowAddUser(open=>!open)}>{showAddUser?'Tutup Form':'+ Tambah Pengguna'}</button>
        </div>
      </div>
-     {showAddUser&&<form className="ua-add-panel" onSubmit={handleAddUserSubmit}>
-       <div className="ua-add-head"><strong>Tambah Pengguna Baru</strong><small>Akun baru terhubung ke alur registrasi & aktivasi backend.</small></div>
+     {showAddUser&&<form className="ua-add-panel" onSubmit={e=>void handleAddUserSubmit(e)}>
+       <div className="ua-add-head">
+         <strong>Tambah Pengguna Baru</strong>
+         <small>{endpoint?'Membuat akun baru langsung melalui layanan administrasi backend.':'Membuat akun Firebase Auth di sesi terpisah dan mendaftarkannya ke antrean Persetujuan Pendaftaran tanpa memutus sesi Owner.'}</small>
+       </div>
        <div className="ua-filters">
-         <label>Nama Lengkap<input type="text" required value={newUserDraft.fullName} onChange={e=>setNewUserDraft(p=>({...p,fullName:e.target.value}))} placeholder="Contoh: Budi Santoso"/></label>
-         <label>Username<input type="text" required value={newUserDraft.username} onChange={e=>setNewUserDraft(p=>({...p,username:e.target.value}))} placeholder="budi.santoso"/></label>
+         <label>Nama Lengkap<input type="text" required minLength={2} maxLength={120} value={newUserDraft.fullName} onChange={e=>setNewUserDraft(p=>({...p,fullName:e.target.value}))} placeholder="Contoh: Budi Santoso"/></label>
+         <label>Username<input type="text" required pattern="[a-z0-9_]{3,40}" value={newUserDraft.username} onChange={e=>setNewUserDraft(p=>({...p,username:e.target.value.toLowerCase()}))} placeholder="budi_santoso"/></label>
          <label>Email<input type="email" required value={newUserDraft.email} onChange={e=>setNewUserDraft(p=>({...p,email:e.target.value}))} placeholder="budi@perusahaan.co.id"/></label>
          <label>Peran<select value={newUserDraft.role} onChange={e=>setNewUserDraft(p=>({...p,role:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select></label>
+         <label>Kata Sandi Awal<input type="password" required minLength={8} autoComplete="new-password" value={newUserDraft.password} onChange={e=>setNewUserDraft(p=>({...p,password:e.target.value}))} placeholder="Minimal 8 karakter"/></label>
+         <label>Konfirmasi Sandi<input type="password" required minLength={8} autoComplete="new-password" value={newUserDraft.confirmPassword} onChange={e=>setNewUserDraft(p=>({...p,confirmPassword:e.target.value}))} placeholder="Ulangi kata sandi"/></label>
        </div>
        <div className="ua-actions">
-         <button type="submit" className="ua-primary" disabled={busy}>Simpan Pratinjau Akun</button>
-         <button type="button" onClick={()=>setShowAddUser(false)}>Batal</button>
+         <button type="submit" className="ua-primary" disabled={busy}>{endpoint?'Buat Akun Sekarang':'Daftarkan Akun Baru'}</button>
+         <button type="button" disabled={busy} onClick={()=>setShowAddUser(false)}>Batal</button>
        </div>
      </form>}
      <div className="ua-filters">
-       <label>Cari pengguna<input type="search" value={queryText} onChange={e=>setQueryText(e.target.value)} placeholder="Nama, username, email atau jabatan…"/></label>
+       <label>Cari pengguna<input type="search" value={queryText} onChange={e=>setQueryText(e.target.value)} placeholder="Nama, username, email, karyawan atau jabatan…"/></label>
        <label>Filter Role<select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">Semua Role</option>{['owner',...nativeRegistrationRoles].map(r=><option key={r} value={r}>{r}</option>)}</select></label>
      </div>
-     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama / Username</th><th>Email</th><th>Role Saat Ini</th><th>Ubah Role</th><th>Status</th><th>Aksi</th></tr></thead>
-       <tbody>{busy&&!users.length?<TableSkeletonRows columns={6} label="Memuat daftar pengguna…"/>:userPager.visibleRows.map(row=>{
+     <div className="ua-scroll"><table className="ua-table"><thead><tr><th>Nama / Username</th><th>Email</th><th>Role Saat Ini</th><th>Ubah Role</th><th>Tautan Karyawan</th><th>Status</th><th>Aksi</th></tr></thead>
+       <tbody>{busy&&!users.length?<TableSkeletonRows columns={7} label="Memuat daftar pengguna…"/>:userPager.visibleRows.map(row=>{
          const locked=row.role==='owner'||!['approved','APPROVED'].includes(row.status)
+         const canLinkKaryawan=row.role==='owner'||['approved','APPROVED'].includes(row.status)
          const chosen=draftRoles[row.uid]||row.role,changed=chosen!==row.role
-         return <tr key={row.uid}>
+         const currentKaryawan=String(row.karyawan_id||'').trim()
+         const chosenKaryawan=draftKaryawan[row.uid]!==undefined?draftKaryawan[row.uid]:currentKaryawan
+         const karyawanChanged=chosenKaryawan!==currentKaryawan
+         const missingCurrentEmployee=Boolean(currentKaryawan&&!employeeById[currentKaryawan])
+         return <tr key={row.uid} className={changed||karyawanChanged?'ua-modified':''}>
            <td><strong>{row.fullName||row.username}</strong><small>@{row.username}</small></td>
            <td>{row.email||'—'}</td><td><span className="ua-role-label">{row.role}</span></td>
            <td>{locked?<span className="ua-muted">{row.role==='owner'?'Owner dilindungi':'Belum approved'}</span>:
              <select aria-label={'Role baru '+row.username} value={chosen} disabled={busy} onChange={e=>setDraftRoles(prev=>({...prev,[row.uid]:e.target.value as NativeRegistrationRole}))}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select>}</td>
+           <td>{!canLinkKaryawan?<span className="ua-muted">Belum approved</span>:
+             <select aria-label={'Tautan karyawan '+row.username} value={chosenKaryawan} disabled={busy} onChange={e=>setDraftKaryawan(prev=>({...prev,[row.uid]:e.target.value}))}>
+               <option value="">— Belum ditautkan —</option>
+               {missingCurrentEmployee&&<option value={currentKaryawan}>{currentKaryawan} (tidak ada di master)</option>}
+               {employees.map(emp=>{
+                 const takenBy=linkedOwnerByEmpId[emp.id]&&linkedOwnerByEmpId[emp.id]!==row.username?linkedOwnerByEmpId[emp.id]:''
+                 return <option key={emp.id} value={emp.id} disabled={Boolean(takenBy)}>{emp.fullName} ({emp.employeeId}){takenBy?` — dipakai @${takenBy}`:''}</option>
+               })}
+             </select>}</td>
            <td><span className={'ua-state '+(row.active?'ua-state-ready':'ua-state-off')}>{row.active?'Aktif':'Nonaktif'}</span></td>
            <td><div className="ua-actions">
+             {canLinkKaryawan&&<button type="button" className="ua-secondary" disabled={busy||!karyawanChanged} onClick={()=>void saveKaryawan(row)}>Simpan Karyawan</button>}
              {!locked&&<><button type="button" className="ua-primary" disabled={busy||!changed} onClick={()=>void saveRole(row)}>Simpan Role</button>
              <button type="button" disabled={busy} onClick={()=>void toggleActive(row)}>{row.active?'Nonaktifkan':'Aktifkan'}</button>
              <button type="button" className="ua-secondary" disabled={busy} onClick={()=>handleResetPasswordNotice(row)}>Atur Ulang Sandi</button></>}
@@ -331,6 +433,6 @@ export default function NativeUsersAccess(){
      {!requests.length&&!busy&&<p className="ua-muted">Belum ada permintaan registrasi.</p>}
      {endpoint?<NativeNameReview review={command}/>:<p className="ua-info">Peninjauan nama dan aktivasi Firebase Authentication masih menunggu layanan backend. Tidak ada akun dibuat atau diaktifkan otomatis dari menu ini.</p>}
    </section>}
-   {view==='logs'&&<NativeAdminLogs/>}
+   {view==='logs'&&<NativeAdminLogs actorNames={actorNames}/>}
  </div>
 }

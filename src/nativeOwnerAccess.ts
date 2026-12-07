@@ -3,7 +3,7 @@ import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {PERMISSION_CATALOG,type AccessMode} from './accessControl'
 import {nativeRegistrationRoles,type NativeRegistrationRole} from './qcNativeRegistration'
-import {userDocRef} from './userRepository'
+import {listAllUsersFromServer,userDocRef} from './userRepository'
 
 export type NativeRolePermissions=Record<string,AccessMode>
 const validMode=(x:unknown):x is AccessMode=>x==='none'||x==='view'||x==='edit'
@@ -33,6 +33,15 @@ function validatedPermissions(value:NativeRolePermissions){
 }
 function ensureSession(uid:string){
  if(firebaseAuth?.currentUser?.uid!==uid)throw Error('Sesi Owner berubah. Refresh sebelum menyimpan lagi.')
+}
+function summarizePermissionDiff(previous:Record<string,unknown>,next:NativeRolePermissions){
+ const changed=permissionKeys.filter(key=>(validMode(previous[key])?previous[key]:'none')!==next[key])
+ if(!changed.length)return {before:'template',after:'initialized'}
+ const beforeFull=changed.map(key=>`${key}:${validMode(previous[key])?previous[key]:'none'}`).join(', ')
+ const afterFull=changed.map(key=>`${key}:${next[key]}`).join(', ')
+ const before=beforeFull.length>500?beforeFull.slice(0,497)+'...':beforeFull
+ const after=afterFull.length>500?afterFull.slice(0,497)+'...':afterFull
+ return before===after?{before:'template',after:'updated'}:{before,after}
 }
 export async function saveNativeUserRole(targetUid:string,newRole:string,expectedRole:string){
  const {db,actorUid}=await owner()
@@ -77,6 +86,43 @@ export async function saveNativeUserActive(targetUid:string,active:boolean,expec
  if(!verified.exists()||verified.data().active!==active||verified.data().adminAuditId!==id)
    throw Error('Status akses belum terkonfirmasi. Refresh terlebih dahulu.')
 }
+export async function saveNativeUserKaryawan(targetUid:string,karyawanId:string,expectedKaryawanId:string){
+ const {db,actorUid}=await owner()
+ if(!/^[A-Za-z0-9_-]{1,128}$/.test(targetUid))throw Error('Target pengguna tidak valid.')
+ const nextId=karyawanId.trim()
+ const prevId=expectedKaryawanId.trim()
+ if(nextId!==''&&!/^[A-Za-z0-9_-]{1,128}$/.test(nextId))throw Error('ID karyawan tidak valid.')
+ if(nextId===prevId)throw Error('Belum ada perubahan tautan karyawan.')
+ if(nextId!==''){
+   const [empSnap,allUsers]=await Promise.all([
+     getDocFromServer(doc(db,'master_employees',nextId)),
+     listAllUsersFromServer(db),
+   ])
+   ensureSession(actorUid)
+   if(!empSnap.exists())throw Error('Data karyawan tidak ditemukan di Master Karyawan.')
+   const conflict=allUsers.docs.find(d=>d.id!==targetUid&&String(d.data()?.karyawan_id||'').trim()===nextId)
+   if(conflict){
+     const takenBy=String(conflict.data()?.username||conflict.id)
+     throw Error('Karyawan ini sudah tertaut ke akun @'+takenBy+'. Satu karyawan hanya boleh ditautkan ke satu akun.')
+   }
+ }
+ const id=auditId(),ref=userDocRef(db,targetUid)
+ await runTransaction(db,async tx=>{
+   ensureSession(actorUid)
+   const snap=await tx.get(ref)
+   if(!snap.exists())throw Error('Pengguna tidak ditemukan.')
+   const current=snap.data()
+   if(targetUid!==actorUid&&!['approved','APPROVED'].includes(String(current.status||'')))throw Error('Akun belum approved.')
+   const actualPrev=String(current.karyawan_id||'').trim()
+   if(actualPrev!==prevId)throw Error('Tautan karyawan sudah berubah. Refresh dahulu.')
+   tx.update(ref,{karyawan_id:nextId,adminUpdatedAt:serverTimestamp(),adminUpdatedBy:actorUid,adminAuditId:id})
+   tx.set(doc(db,'qc_admin_audit',id),{actorUid,action:'setKaryawan',target:targetUid,before:prevId,after:nextId,createdAt:serverTimestamp()})
+ })
+ ensureSession(actorUid)
+ const verified=await getDocFromServer(ref)
+ if(!verified.exists()||String(verified.data().karyawan_id||'').trim()!==nextId||verified.data().adminAuditId!==id)
+   throw Error('Tautan karyawan belum terkonfirmasi dari server. Refresh sebelum mencoba kembali.')
+}
 export async function saveNativeRolePermissions(role:string,permissions:NativeRolePermissions){
  const {db,actorUid}=await owner()
  validatedRoles(role)
@@ -85,9 +131,12 @@ export async function saveNativeRolePermissions(role:string,permissions:NativeRo
    ensureSession(actorUid)
    const current=await tx.get(ref)
    if(current.exists()&&current.data().role!==role)throw Error('Dokumen role tidak cocok dengan role terpilih.')
+   const prevMap=(current.exists()&&current.data().permissions&&typeof current.data().permissions==='object'
+     ? current.data().permissions : {}) as Record<string,unknown>
+   const diff=summarizePermissionDiff(prevMap,next)
    tx.set(ref,{role,permissions:next,updatedAt:serverTimestamp(),updatedBy:actorUid,adminAuditId:id},{merge:true})
    tx.set(doc(db,'qc_admin_audit',id),{actorUid,action:'setPermissions',target:role,
-     before:'template',after:'updated',createdAt:serverTimestamp()})
+     before:diff.before,after:diff.after,createdAt:serverTimestamp()})
  })
  ensureSession(actorUid)
  const verified=await getDocFromServer(ref)

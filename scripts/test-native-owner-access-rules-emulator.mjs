@@ -119,5 +119,73 @@ try{
  rejectBatch.set(auditDoc(owner,id(21)),audit(ownerUid,'rejectRegistration','pending-reg-2','pending','rejected'))
  await assertSucceeds(rejectBatch.commit())
  assert.equal((await getDoc(auditDoc(owner,id(21)))).data().action,'rejectRegistration')
- process.stdout.write('PASS: Owner-only audited role/status/karyawan_id, 31-key templates, preferences schema, and registration audit\n')
+ // Detailed per-key diff in setPermissions audit succeeds, while identical before==after or delete fails.
+ const diffBatchOk=writeBatch(owner)
+ diffBatchOk.set(doc(owner,'role_access','asisten'),{role:'asisten',permissions:{...fullPermissions,qc_records:'edit',data_bbm_request:'edit'},updatedAt:serverTimestamp(),updatedBy:ownerUid,adminAuditId:id(22)})
+ diffBatchOk.set(auditDoc(owner,id(22)),audit(ownerUid,'setPermissions','asisten','qc_records:view, data_bbm_request:view','qc_records:edit, data_bbm_request:edit'))
+ await assertSucceeds(diffBatchOk.commit())
+ assert.equal((await getDoc(auditDoc(owner,id(22)))).data().after,'qc_records:edit, data_bbm_request:edit')
+ await assertFails(deleteDoc(auditDoc(owner,id(22))))
+ const diffBatchSame=writeBatch(owner)
+ diffBatchSame.set(doc(owner,'role_access','asisten'),{role:'asisten',permissions:{...fullPermissions,qc_records:'edit'},updatedAt:serverTimestamp(),updatedBy:ownerUid,adminAuditId:id(23)})
+ diffBatchSame.set(auditDoc(owner,id(23)),audit(ownerUid,'setPermissions','asisten','same','same'))
+ await assertFails(diffBatchSame.commit())
+ // Append-only qc_operational_audit rejects invalid formType and blocks update/delete.
+ const badOpBatch=writeBatch(owner)
+ badOpBatch.set(doc(owner,'qc_records','qc-v2-bad-form'),{
+   id:'qc-v2-bad-form',ownerUid,inputtedBy:'owner',clientRevision:'rev-bad-1',operationalSaveId:'op-bad-1',
+   formType:'unknown_form',saveType:'ready',date:'2026-12-07',updatedAt:serverTimestamp()
+ })
+ badOpBatch.set(doc(owner,'qc_operational_audit','qc-v2-bad-form:rev-bad-1'),{
+   recordId:'qc-v2-bad-form',revision:'rev-bad-1',actorUid:ownerUid,username:'owner',
+   formType:'unknown_form',saveType:'ready',createdAt:serverTimestamp()
+ })
+ await assertFails(badOpBatch.commit())
+ // Append-only rekaman_ubah: strict schema, authorized actor only, immutable forever.
+ const validUbah={
+   tabel:'qc_records',id_rekaman:'qc-v2-001',kolom:'actualAreaHa',
+   nilai_lama:'10',nilai_baru:'12',diubah_oleh:'owner',diubah_oleh_uid:ownerUid,
+   waktu_wit:'07 Des 2026, 21.00 WIT',tanggal_wit:'2026-12-07',waktu:serverTimestamp(),alasan:'Koreksi luas lapangan'
+ }
+ const ubahRef=doc(owner,'rekaman_ubah','ubah-1')
+ await assertSucceeds(setDoc(ubahRef,validUbah))
+ await assertFails(setDoc(doc(mandor,'rekaman_ubah','ubah-mandor'),{...validUbah,diubah_oleh:'mandor',diubah_oleh_uid:mandorUid}))
+ await assertFails(setDoc(doc(owner,'rekaman_ubah','ubah-same'),{...validUbah,nilai_baru:'10'}))
+ await assertFails(setDoc(doc(owner,'rekaman_ubah','ubah-extra'),{...validUbah,extraField:1}))
+ await assertFails(updateDoc(ubahRef,{alasan:'Diubah paksa'}))
+ await assertFails(deleteDoc(ubahRef))
+ // Append-only rekaman_hapus: append + one-time authorized restore only, never hard-deleted.
+ const validHapus={
+   tabel:'bbm_requests',id_rekaman:'bbm-001',alasan:'Duplikat input mandor',
+   dihapus_oleh:'mandor',dihapus_oleh_uid:mandorUid,waktu_wit:'07 Des 2026, 21.05 WIT',
+   waktu:serverTimestamp(),dipulihkan_oleh:'',waktu_pulih:null,snapshot:{id:'bbm-001'}
+ }
+ const hapusRefMandor=doc(mandor,'rekaman_hapus','hapus-1')
+ const hapusRefOwner=doc(owner,'rekaman_hapus','hapus-1')
+ await assertSucceeds(setDoc(hapusRefMandor,validHapus))
+ await assertFails(setDoc(doc(mandor,'rekaman_hapus','hapus-bad'),{...validHapus,dipulihkan_oleh:'mandor'}))
+ await assertFails(updateDoc(hapusRefMandor,{dipulihkan_oleh:'mandor',waktu_pulih_wit:'07 Des 2026, 21.10 WIT',waktu_pulih:serverTimestamp()}))
+ await assertSucceeds(updateDoc(hapusRefOwner,{dipulihkan_oleh:'owner',waktu_pulih_wit:'07 Des 2026, 21.10 WIT',waktu_pulih:serverTimestamp()}))
+ // Second restore attempt must fail (one-time restore).
+ await assertFails(updateDoc(hapusRefOwner,{dipulihkan_oleh:'owner2',waktu_pulih_wit:'07 Des 2026, 21.12 WIT',waktu_pulih:serverTimestamp()}))
+ await assertFails(deleteDoc(hapusRefOwner))
+ // Append-only import_batch: strict schema, optional storage metadata, immutable forever.
+ const validBatch={
+   username:'mandor',uid:mandorUid,modul:'master_paddocks',jenis:'ekspor',
+   berkas:'master_paddocks_semua_2026-12-07.xlsx',versi_format:'v1',
+   jumlah_baris:25,jumlah_gagal:0,status:'BERHASIL',
+   berkas_storage_path:'excel/export/master_paddocks/2026-12-07/file.xlsx',storage_bucket:'qc-excel-exports',
+   retention_state:'full',waktu_wit:'07 Des 2026, 21.15 WIT',tanggal_wit:'2026-12-07',waktu:serverTimestamp()
+ }
+ const batchRefMandor=doc(mandor,'import_batch','batch-1')
+ await assertSucceeds(setDoc(batchRefMandor,validBatch))
+ const {berkas_storage_path:_p,storage_bucket:_b,...validBatchMinimal}=validBatch
+ await assertSucceeds(setDoc(doc(mandor,'import_batch','batch-2'),validBatchMinimal))
+ await assertFails(setDoc(doc(mandor,'import_batch','batch-bad-status'),{...validBatch,status:'UNKNOWN'}))
+ await assertFails(setDoc(doc(mandor,'import_batch','batch-neg'),{...validBatch,jumlah_baris:-1}))
+ await assertFails(setDoc(doc(mandor,'import_batch','batch-extra'),{...validBatch,injected:true}))
+ await assertFails(updateDoc(doc(owner,'import_batch','batch-1'),{status:'GAGAL'}))
+ await assertFails(deleteDoc(doc(owner,'import_batch','batch-1')))
+ process.stdout.write('PASS: Owner-only audited role/status/karyawan_id, 31-key templates, diff audit, preferences schema, registration audit, and 5 append-only log collections\n')
 }finally{await env.cleanup()}
+
