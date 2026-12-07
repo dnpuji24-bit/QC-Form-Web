@@ -321,3 +321,114 @@ test('Server-side session revocation policy, config, Firestore rules, and client
   assert.match(hostingYml, /VITE_QC_SESSION_REVOKE_URL/)
 })
 
+test('Retention metadata field mapping persists downscaled_size_bytes, original_size_bytes, and WIT timestamp', async () => {
+  const {
+    buildDownscaledAssetMetadata,
+    buildRetentionFieldMap,
+  } = await import('../supabase/functions/_shared/qcRetentionPolicy.mjs')
+
+  const nowMs = Date.UTC(2026, 7, 10, 14, 50, 0) // 2026-08-10 23:50:00 WIT
+  const patch = buildDownscaledAssetMetadata({
+    originalSizeBytes: 1_048_576,
+    downscaledSizeBytes: 184_320,
+    nowMs,
+  })
+  assert.equal(patch.originalSizeBytes, 1_048_576)
+  assert.equal(patch.downscaledSizeBytes, 184_320)
+  assert.equal(patch.sizeBytes, 184_320)
+
+  const fields = buildRetentionFieldMap(patch)
+  assert.equal(fields.retention_state, 'downscaled')
+  assert.equal(fields.original_size_bytes, 1_048_576)
+  assert.equal(fields.downscaled_size_bytes, 184_320)
+  assert.equal(fields.downscaled_at_wit, '2026-08-10 23:50:00 WIT')
+  assert.equal(fields.full_size_removed, true)
+
+  // Legacy patches with only sizeBytes still map cleanly to downscaled_size_bytes
+  const legacyFields = buildRetentionFieldMap({
+    retentionState: 'downscaled',
+    originalSizeBytes: 500_000,
+    sizeBytes: 120_000,
+    downscaledAtWit: '2026-08-10 23:50:00 WIT',
+  })
+  assert.equal(legacyFields.downscaled_size_bytes, 120_000)
+})
+
+test('Photo retention badge formatter clearly distinguishes original, downscaled, and retry_pending photos', async () => {
+  const { getPhotoRetentionBadge } = await import('../src/qcPhotoRetentionBadge.mjs')
+
+  const downscaled = getPhotoRetentionBadge(
+    {
+      operationalPhotoManifest: { main: { size: 1_048_576 } },
+      photo_retention_meta: {
+        main: {
+          retention_state: 'downscaled',
+          original_size_bytes: 1_048_576,
+          downscaled_size_bytes: 184_320,
+          downscaled_at_wit: '2026-08-10 23:50:00 WIT',
+        },
+      },
+    },
+    'main',
+  )
+  assert.deepEqual(downscaled, {
+    state: 'downscaled',
+    label: 'Diperkecil · 1.00 MB → 180 KB · 2026-08-10 23:50:00 WIT',
+  })
+
+  const original = getPhotoRetentionBadge(
+    {
+      operationalPhotoManifest: { main: { size: 512_000 } },
+    },
+    'main',
+  )
+  assert.deepEqual(original, {
+    state: 'full',
+    label: 'Ukuran asli · 500 KB',
+  })
+
+  const retryPending = getPhotoRetentionBadge(
+    {
+      photo_retention_meta: {
+        hold_1: {
+          retention_state: 'retry_pending',
+          retry_count: 2,
+        },
+      },
+    },
+    'hold_1',
+  )
+  assert.deepEqual(retryPending, {
+    state: 'retry_pending',
+    label: 'Menunggu pengecilan ulang (percobaan ke-2)',
+  })
+
+  assert.equal(getPhotoRetentionBadge({}, 'main'), null)
+})
+
+test('Retention handler checks HTTP responses, Activity Logs reads activity_logs, and Data QC renders photo retention badges', () => {
+  const handlerSrc = readFileSync(
+    new URL('../supabase/functions/qc-storage-retention/handler.ts', import.meta.url),
+    'utf8',
+  )
+  const apiSrc = readFileSync(new URL('../src/api.ts', import.meta.url), 'utf8')
+  const rulesSrc = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8')
+  const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const pickerSrc = readFileSync(new URL('../src/QcSavedPhotoPicker.tsx', import.meta.url), 'utf8')
+
+  assert.match(handlerSrc, /buildRetentionFieldMap/)
+  assert.match(handlerSrc, /FIRESTORE_RETENTION_METADATA_PATCH_FAILED_/)
+  assert.match(handlerSrc, /FIRESTORE_RETENTION_AUDIT_WRITE_FAILED_/)
+  assert.match(handlerSrc, /writeErrors/)
+  assert.doesNotMatch(handlerSrc, /\/activity_logs[\s\S]{0,260}\.catch\(\(\) => \{\}\)/)
+
+  assert.match(apiSrc, /collection\(firestoreDb,'activity_logs'\)/)
+  assert.match(apiSrc, /systemActivityLogs/)
+  assert.match(rulesSrc, /match \/activity_logs\/\{auditId\}[\s\S]{0,220}allow write: if false;/)
+
+  assert.match(appSrc, /getPhotoRetentionBadge/)
+  assert.match(appSrc, /prd-photo-retention-badge/)
+  assert.match(pickerSrc, /getPhotoRetentionBadge/)
+})
+
+

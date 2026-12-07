@@ -31,13 +31,14 @@ export const qcApi={
     const user=await readApprovedFirebaseSession()
     if(!firestoreDb||!user.firebaseUid||(user.role!=='owner'&&!['view','edit'].includes(user.permissions?.qc_logs||'')))throw Error('Akses Activity Logs ditolak.')
     const historyEnabled=import.meta.env.VITE_QC_LEGACY_AUDIT==='true'
-    const [snap,legacy,admin,ubahSnap,hapusSnap,batchSnap]=await Promise.all([
+    const [snap,legacy,admin,ubahSnap,hapusSnap,batchSnap,activitySnap]=await Promise.all([
       getDocsFromServer(query(collection(firestoreDb,'qc_operational_audit'),orderBy('createdAt','desc'),limit(100))),
       historyEnabled?getDocsFromServer(query(collection(firestoreDb,'qc_legacy_activity_logs'),orderBy('Timestamp','desc'),limit(100))):Promise.resolve(null),
       user.role==='owner'?getDocsFromServer(query(collection(firestoreDb,'qc_admin_audit'),orderBy('createdAt','desc'),limit(100))):Promise.resolve(null),
       getDocsFromServer(query(collection(firestoreDb,'rekaman_ubah'),orderBy('waktu','desc'),limit(100))).catch(()=>null),
       getDocsFromServer(query(collection(firestoreDb,'rekaman_hapus'),orderBy('waktu','desc'),limit(100))).catch(()=>null),
       getDocsFromServer(query(collection(firestoreDb,'import_batch'),orderBy('waktu','desc'),limit(100))).catch(()=>null),
+      getDocsFromServer(query(collection(firestoreDb,'activity_logs'),orderBy('Timestamp','desc'),limit(100))).catch(()=>null),
     ])
     if(firebaseAuth?.currentUser?.uid!==user.firebaseUid)throw Error('Sesi berubah.')
     const fresh=await readApprovedFirebaseSession()
@@ -97,7 +98,21 @@ export const qcApi={
         Source:'import_batch',
       }
     })
-    const logs=[...baseLogs,...ubahLogs,...hapusLogs,...batchLogs].sort((a,b)=>String(b.Timestamp||'').localeCompare(String(a.Timestamp||'')))
+    const systemActivityLogs=(activitySnap?.docs||[]).map(d=>{
+      const x=d.data() as Record<string,unknown>
+      return {
+        AuditId:'activity_'+d.id,
+        Timestamp:isoTime(x.Timestamp)||String(x.Timestamp||''),
+        Username:String(x.Username||'system-retention'),
+        FullName:String(x.FullName||'Retensi Otomatis 2 Tahun WIT'),
+        Role:String(x.Role||'system'),
+        ActionType:String(x.ActionType||'STORAGE_RETENTION_DOWNSCALE'),
+        Description:String(x.Description||'-'),
+        IP_Device:String(x.IP_Device||'supabase-edge-cron'),
+        Source:String(x.Source||'qc-storage-retention'),
+      }
+    })
+    const logs=[...baseLogs,...ubahLogs,...hapusLogs,...batchLogs,...systemActivityLogs].sort((a,b)=>String(b.Timestamp||'').localeCompare(String(a.Timestamp||'')))
     return {ok:true,data:logs}
   },
 }
