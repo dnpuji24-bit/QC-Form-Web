@@ -5,7 +5,7 @@ import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb,appCheckSiteKey,fi
 import {fetchFirestoreDocumentViaREST,isRetryableFirestoreTransportError} from './qcFirestoreHttpFallback.mjs'
 import {PERMISSION_CATALOG} from './accessControl'
 import {resolveFirebaseProfile,isApprovedFirebaseProfile} from './qcFirebaseIdentity.mjs'
-import {USERS_COLLECTION,userDocRef} from './userRepository'
+import {USERS_COLLECTION,getUserProfileDoc} from './userRepository'
 /** Server-only read: SDK first, authenticated HTTPS transport if WebChannel is unavailable.
  * No cached profile, no client-side role bypass, no writes.
  */
@@ -14,8 +14,8 @@ async function readVerifiedProfileDocument(collectionName:'users'|'role_access',
  if(!db||!auth||!auth.currentUser)throw Error('AUTH_REQUIRED')
  const uid=auth.currentUser.uid
  try{
-   const ref=collectionName===USERS_COLLECTION?userDocRef(db,documentId):doc(db,collectionName,documentId)
-   return (await getDocFromServer(ref)).data()
+   if(collectionName===USERS_COLLECTION)return (await getUserProfileDoc(documentId,{db,source:'server'})).data()
+   return (await getDocFromServer(doc(db,collectionName,documentId))).data()
  }catch(error){
    if(!isRetryableFirestoreTransportError(error))throw error
    // Firestore WebChannel can be blocked by network proxies even while
