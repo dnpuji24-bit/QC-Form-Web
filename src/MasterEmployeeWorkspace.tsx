@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react'
-import {collection,doc,getDocs,serverTimestamp,setDoc,updateDoc} from 'firebase/firestore'
+import {collection,doc,getDocs,serverTimestamp,setDoc,writeBatch} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {canEditAccess,canViewAccess} from './accessControl'
 import type {User} from './types'
@@ -106,20 +106,45 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
     if(!editing||!firestoreDb||!canEdit)return
     const check=validateSupervisorAssignment(rows,editing.id,editSupervisorNik)
     if(!check.ok){setEditError(check.reason);return}
+    const cleanJob=editJobTitle.trim()
     const cleanNik=editSupervisorNik.trim()
     const supEmp=cleanNik?rows.find(r=>r.employeeId.trim().toUpperCase()===cleanNik.toUpperCase()):undefined
+    const nextSupNik=supEmp?supEmp.employeeId:''
+    const nextSupName=supEmp?supEmp.fullName:''
+    if(cleanJob===editing.jobTitle&&nextSupNik===editing.supervisorEmployeeId&&nextSupName===editing.supervisorName){
+      setEditError('Belum ada perubahan jabatan atau atasan langsung.')
+      return
+    }
+    const actorUid=firebaseAuth?.currentUser?.uid||user.firebaseUid||''
+    const actorName=user.username||user.fullName
     setSavingOrg(true);setEditError('')
     try{
-      await updateDoc(doc(firestoreDb,'master_employees',editing.id),{
-        jobTitle:editJobTitle.trim(),
-        supervisorEmployeeId:supEmp?supEmp.employeeId:'',
-        supervisorName:supEmp?supEmp.fullName:'',
-        updatedByUid:firebaseAuth?.currentUser?.uid||user.firebaseUid||'',
+      const batch=writeBatch(firestoreDb)
+      batch.update(doc(firestoreDb,'master_employees',editing.id),{
+        jobTitle:cleanJob,
+        supervisorEmployeeId:nextSupNik,
+        supervisorName:nextSupName,
+        updatedByUid:actorUid,
         updatedBy:user.username,
         updatedAt:serverTimestamp(),
       })
+      batch.set(doc(collection(firestoreDb,'employee_org_audit')),{
+        employeeDocId:editing.id,
+        employeeId:editing.employeeId,
+        employeeName:editing.fullName,
+        actorUid,
+        actorName,
+        beforeJobTitle:editing.jobTitle,
+        afterJobTitle:cleanJob,
+        beforeSupervisorEmployeeId:editing.supervisorEmployeeId,
+        afterSupervisorEmployeeId:nextSupNik,
+        beforeSupervisorName:editing.supervisorName,
+        afterSupervisorName:nextSupName,
+        createdAt:serverTimestamp(),
+      })
+      await batch.commit()
       setEditing(null)
-      setMessage(`Struktur pelaporan ${editing.fullName} berhasil diperbarui.`)
+      setMessage(`Struktur pelaporan ${editing.fullName} berhasil diperbarui dan tercatat di Riwayat.`)
       await load()
     }catch(e){
       setEditError(e instanceof Error?e.message:'Gagal menyimpan jabatan/atasan langsung.')

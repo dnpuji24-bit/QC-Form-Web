@@ -3,6 +3,7 @@ import {readdirSync,readFileSync,statSync} from 'node:fs'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {extractRequestedPortalRoute,normalizePortalRoute,resolvePortalRouteAccess} from '../src/portalRouteGuard.mjs'
+import {filterAuditLogs,mergeQcAuditLogs,projectEmployeeOrgAuditRecords,sanitizeAuditLogsForOfflineCache} from '../src/qcAuditMerge.mjs'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 test('Users & Access offers searchable spreadsheet-style controls and separate Owner confirmation',()=>{
  const ui=read('src/NativeUsersAccess.tsx')
@@ -206,6 +207,75 @@ test('Gelombang 4: portal route guard, defense-in-depth Owner denial, Users/Matr
  assert.match(css,/@media\(max-width:420px\)[\s\S]*\.ua-filters input,\.ua-filters select\{min-height:44px;font-size:16px\}/)
  assert.match(css,/@media\(max-width:420px\)[\s\S]*\.ua-sticky-col\{min-width:142px;max-width:164px/)
 })
+test('Gelombang 5: scoped audit projections & minimal offline cache strip before/after and sensitive details',()=>{
+ const merged=mergeQcAuditLogs([],[],[
+   {id:'a1',Timestamp:'2026-12-07T10:00:00.000Z',actorUid:'u-owner',action:'setRole',target:'u-budi',before:'pengunjung',after:'asisten'},
+ ],{actorNames:{'u-owner':'@owner','u-budi':'@budi'}})
+ assert.equal(merged.length,1)
+ assert.equal(merged[0].Source,'Firestore Admin')
+ assert.equal(merged[0].Username,'@owner')
+ assert.equal(merged[0].ActionType,'Ubah Role')
+ assert.match(String(merged[0].Description),/@budi/)
+ assert.match(String(merged[0].Description),/pengunjung → asisten/)
+ const empLogs=projectEmployeeOrgAuditRecords([
+   {id:'e1',employeeDocId:'emp-1',employeeId:'NIK01',employeeName:'Budi',actorUid:'u-owner',actorName:'owner',beforeJobTitle:'Mandor',afterJobTitle:'Asisten',beforeSupervisorEmployeeId:'NIK00',afterSupervisorEmployeeId:'NIK99',beforeSupervisorName:'Lama',afterSupervisorName:'Baru',Timestamp:'2026-12-07T04:00:00.000Z'},
+ ],{actorNames:{'u-owner':'@owner'}})
+ assert.equal(empLogs.length,1)
+ assert.equal(empLogs[0].Source,'employee_org_audit')
+ assert.match(String(empLogs[0].Description),/Jabatan: Mandor/)
+ assert.match(String(empLogs[0].Description),/Atasan: Baru/)
+ // Offline cache sanitizer MUST strip Description, BeforeValue, AfterValue, target, and device details
+ const offlineSafe=sanitizeAuditLogsForOfflineCache([...merged,...empLogs])
+ assert.equal(offlineSafe.length,2)
+ for(const row of offlineSafe){
+   assert.deepEqual(Object.keys(row).sort(),['ActionType','AuditId','OfflineSummaryOnly','Source','Timestamp','Username'])
+   assert.equal(row.OfflineSummaryOnly,true)
+   const serialized=JSON.stringify(row)
+   assert.doesNotMatch(serialized,/pengunjung|@budi|Atasan Lama|Atasan Baru|NIK01/)
+ }
+ const filteredRange=filterAuditLogs([...merged,...empLogs],{dateFrom:'2026-12-07',dateTo:'2026-12-07',source:'employee_org_audit'})
+ assert.equal(filteredRange.length,1)
+ assert.equal(filteredRange[0].ActionType,'UBAH_STRUKTUR_KARYAWAN')
+ const filteredOut=filterAuditLogs([...merged,...empLogs],{dateFrom:'2026-12-08'})
+ assert.equal(filteredOut.length,0)
+})
+test('Gelombang 5: 11 out-of-scope collections are excluded, no rules relaxation on qc_fertilizer_owner_corrections, and minimal offline cache is enforced',()=>{
+ const api=read('src/api.ts')
+ const merge=read('src/qcAuditMerge.mjs')
+ const adminPages=read('src/AdminPages.tsx')
+ const emp=read('src/MasterEmployeeWorkspace.tsx')
+ const rules=read('firestore.rules')
+ const portal=read('src/NativeSidebarPortal.tsx')
+ const forbiddenSources=[
+   'master_import_logs','master_activity_import_logs','master_resource_import_logs',
+   'monthly_plan_import_logs','daily_plan_import_logs','actual_plan_import_logs',
+   'unit_events','qc_fertilizer_owner_corrections','qc_archive_markers',
+   'qc_archive_history','master_activity_catalog_history',
+ ]
+ for(const col of forbiddenSources){
+   assert.ok(!api.includes(col),'api.ts must not read out-of-scope collection: '+col)
+   assert.ok(!merge.includes(col),'qcAuditMerge.mjs must not project out-of-scope collection: '+col)
+ }
+ const corrBlock=rules.match(/match \/qc_fertilizer_owner_corrections\/\{auditId\}\s*\{[\s\S]*?\n\s{4}\}/)
+ assert.ok(corrBlock,'missing qc_fertilizer_owner_corrections rules block')
+ assert.doesNotMatch(corrBlock[0],/allow list:/,'must not relax list permission on qc_fertilizer_owner_corrections')
+ assert.match(api,/projectEmployeeOrgAuditRecords/)
+ assert.match(api,/sanitizeAuditLogsForOfflineCache/)
+ assert.match(api,/employee_org_audit/)
+ assert.match(api,/clearCachedActivityLogs/)
+ assert.match(portal,/clearCachedActivityLogs\(\)/)
+ assert.match(adminPages,/filterAuditLogs\(/)
+ assert.match(adminPages,/Rincian sebelum → sesudah hanya dimuat saat online/)
+ assert.match(adminPages,/Dari tanggal WIT/)
+ assert.match(adminPages,/Sampai tanggal WIT/)
+ assert.match(adminPages,/data-readonly-audit="true"/)
+ assert.match(emp,/writeBatch\(firestoreDb\)/)
+ assert.match(emp,/employee_org_audit/)
+ const empAuditBlock=rules.match(/match \/employee_org_audit\/\{auditId\}\s*\{[\s\S]*?\n\s{4}\}/)
+ assert.ok(empAuditBlock,'missing employee_org_audit rules block')
+ assert.match(empAuditBlock[0],/allow update, delete: if false;/)
+})
+
 
 
 
