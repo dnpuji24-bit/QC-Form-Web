@@ -23,6 +23,7 @@ import {
   downscaleRgbaBilinear,
   extractPhotoRetentionAssetsFromQcDoc,
 } from '../_shared/qcPhotoRetentionDiscovery.mjs'
+import { resolveSupabaseSecretKey } from '../_shared/qcSupabaseSecretKey.mjs'
 
 const projectId = 'form-qc-unm'
 const storageUrl = 'https://mcfwnstdfhhtcbksgrlj.supabase.co'
@@ -349,14 +350,7 @@ export function createHandler(deps = defaults) {
     const nowMs = typeof body?.nowMs === 'number' && Number.isFinite(body.nowMs) ? body.nowMs : Date.now()
     const dryRun = body?.dryRun === true
 
-    const namedSecrets = deps.env('SUPABASE_SECRET_KEYS') || '{}'
-    let parsedSecrets: Record<string, string> = {}
-    try {
-      parsedSecrets = JSON.parse(namedSecrets)
-    } catch {
-      parsedSecrets = {}
-    }
-    const secret = parsedSecrets.default || deps.env('SUPABASE_SECRET_KEY') || ''
+    const secret = resolveSupabaseSecretKey(deps.env)
     if (!dryRun && !secret.startsWith('sb_secret_')) {
       return json(503, { error: 'STORAGE_NOT_CONFIGURED' })
     }

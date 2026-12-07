@@ -118,7 +118,8 @@ Deno.serve(async (request:Request)=>{
     const namedSecrets=Deno.env.get('SUPABASE_SECRET_KEYS')||'{}'
     let parsedSecrets:Record<string,string>
     try { parsedSecrets=JSON.parse(namedSecrets) } catch { throw new RequestError(503) }
-    const secret=parsedSecrets.default||Deno.env.get('SUPABASE_SECRET_KEY')||''
+    const rotated=Object.entries(parsedSecrets).find(([k,v])=>k!=='default'&&typeof v==='string'&&v.startsWith('sb_secret_'))?.[1]
+    const secret=rotated||parsedSecrets.default||Deno.env.get('SUPABASE_SECRET_KEY')||''
     const accountText=Deno.env.get('GOOGLE_SERVICE_ACCOUNT_JSON')||''
     if(!secret.startsWith('sb_secret_')||!accountText)throw new RequestError(503)
     let account:ServiceAccount
