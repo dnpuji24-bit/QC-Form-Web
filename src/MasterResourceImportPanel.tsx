@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDoc, getDocsFromServer, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocsFromServer, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import { canEditAccess } from './accessControl'
 import type { User } from './types'
@@ -73,7 +74,7 @@ export default function MasterResourceImportPanel({user,kind,onImported}:Props){
     if(typeof firebaseAuth.authStateReady==='function')await firebaseAuth.authStateReady()
     const current=firebaseAuth.currentUser
     if(!current)throw Error('Sesi Firebase tidak aktif, silakan login ulang.')
-    const profile=await getDoc(doc(firestoreDb,'users',current.uid))
+    const profile=await getUserProfileDoc(current.uid,{db:firestoreDb})
     if(!profile.exists()||profile.data().active!==true)throw Error('Profil tidak aktif.')
     return{db:firestoreDb,uid:current.uid,name:String(profile.data().username||'')}
   }

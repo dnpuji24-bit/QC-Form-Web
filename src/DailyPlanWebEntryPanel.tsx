@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { collection, doc, getDoc, getDocFromServer, query as fsQuery, limit, serverTimestamp, where, writeBatch } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocFromServer, query as fsQuery, limit, serverTimestamp, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import DailyActionIcon from './DailyPlanActionIcon'
 import DailyUnitAvailability from './DailyUnitAvailability'
@@ -96,7 +97,7 @@ function uniqueActivityNames(values:unknown[],input=''){
   return out.sort((a,b)=>a.localeCompare(b,'id-ID',{sensitivity:'base'})).slice(0,80)
 }
 function activityChoices(rows:Monthly[],masters:MasterActivity[],input:string){return uniqueActivityNames([...masters.filter(item=>item.active).map(item=>item.activity),...rows.map(row=>row.activity)],input)}
-async function writer(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum aktif di perangkat ini. Buka ulang halaman atau login ulang, lalu coba Simpan Semua Daily Plan.');const snap=await getDoc(doc(db,'users',current.uid));if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_daily'))throw new Error('Hak akses Edit Daily Plan belum diberikan.');return{db,username:planText(p.username)||appUser.username}}
+async function writer(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum aktif di perangkat ini. Buka ulang halaman atau login ulang, lalu coba Simpan Semua Daily Plan.');const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_daily'))throw new Error('Hak akses Edit Daily Plan belum diberikan.');return{db,username:planText(p.username)||appUser.username}}
 
 export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,onDateChange,onSaved,composerRequest,onComposerRequestHandled}:Props){
   const draftKey='plan_daily_web_draft_'+user.username

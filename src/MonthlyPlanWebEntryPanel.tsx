@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDoc, getDocs, query as fsQuery, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocs, query as fsQuery, runTransaction, serverTimestamp, where } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import { aggregateMaterials, clearPlanDraft, materialLinesFromComponents, planHa, planNum, planRowId, planText, readPlanDraft, writePlanDraft } from './planInputUtils'
@@ -30,7 +31,7 @@ function weekDates(monthKey:string,week:string){if(!/^\d{4}-\d{2}$/.test(monthKe
 function blankLine():LineDraft{return{id:planRowId('monthly'),pid:'',activityId:'',woNumber:'',plannedShift:'1',plannedDate:'',target:'',notes:'',varieties:[]}}
 function normalizedWo(value:string){return value.trim().toUpperCase()}
 function woDocId(value:string){return encodeURIComponent(normalizedWo(value))}
-async function writer(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum siap. Tunggu sebentar atau login ulang lalu coba lagi.');const snap=await getDoc(doc(db,'users',current.uid));if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_monthly'))throw new Error('Hak akses Edit Monthly Plan belum diberikan.');return{db,username:planText(p.username)||appUser.username}}
+async function writer(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum siap. Tunggu sebentar atau login ulang lalu coba lagi.');const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_monthly'))throw new Error('Hak akses Edit Monthly Plan belum diberikan.');return{db,username:planText(p.username)||appUser.username}}
 
 export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWeek,onPeriodChange,onSaved}:Props){
   const draftKey='plan_monthly_web_draft_'+user.username

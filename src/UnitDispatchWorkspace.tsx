@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { getUserProfileDoc } from './userRepository'
 import { collection, doc, getDoc, getDocs, getDocsFromServer, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import { canEditAccess } from './accessControl'
@@ -36,7 +37,7 @@ async function currentActor(){
   if(typeof firebaseAuth.authStateReady==='function')await firebaseAuth.authStateReady()
   const current=firebaseAuth.currentUser
   if(!current)throw Error('Sesi Firebase tidak aktif. Silakan login ulang.')
-  const profile=await getDoc(doc(firestoreDb,'users',current.uid))
+  const profile=await getUserProfileDoc(current.uid,{db:firestoreDb})
   if(!profile.exists()||profile.data().active!==true)throw Error('Profil user tidak aktif.')
   return{db:firestoreDb,uid:current.uid,name:clean(profile.data().username)}
 }

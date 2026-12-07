@@ -3,6 +3,7 @@ import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {PERMISSION_CATALOG,type AccessMode} from './accessControl'
 import {nativeRegistrationRoles,type NativeRegistrationRole} from './qcNativeRegistration'
+import {userDocRef} from './userRepository'
 
 export type NativeRolePermissions=Record<string,AccessMode>
 const validMode=(x:unknown):x is AccessMode=>x==='none'||x==='view'||x==='edit'
@@ -39,7 +40,7 @@ export async function saveNativeUserRole(targetUid:string,newRole:string,expecte
  validatedRoles(newRole)
  validatedRoles(expectedRole)
  if(newRole===expectedRole)throw Error('Belum ada perubahan role.')
- const id=auditId(),ref=doc(db,'users',targetUid)
+ const id=auditId(),ref=userDocRef(db,targetUid)
  await runTransaction(db,async tx=>{
    ensureSession(actorUid)
    const snap=await tx.get(ref)
@@ -59,7 +60,7 @@ export async function saveNativeUserActive(targetUid:string,active:boolean,expec
  const {db,actorUid}=await owner()
  ensureTarget(targetUid,actorUid)
  if(active===expectedActive)throw Error('Tidak ada perubahan status.')
- const id=auditId(),ref=doc(db,'users',targetUid)
+ const id=auditId(),ref=userDocRef(db,targetUid)
  await runTransaction(db,async tx=>{
    ensureSession(actorUid)
    const snap=await tx.get(ref)

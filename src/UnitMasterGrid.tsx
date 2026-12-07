@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useState} from 'react'
+import { getUserProfileDoc } from './userRepository'
 import {collection,doc,getDoc,getDocsFromServer,serverTimestamp,setDoc,writeBatch} from 'firebase/firestore'
 import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb} from './firebase'
 import {canEditAccess} from './accessControl'
@@ -57,7 +58,7 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
     if(typeof firebaseAuth.authStateReady==='function')await firebaseAuth.authStateReady()
     const current=firebaseAuth.currentUser
     if(!current)throw Error('Login Firebase diperlukan.')
-    const profile=await getDoc(doc(firestoreDb,'users',current.uid))
+    const profile=await getUserProfileDoc(current.uid,{db:firestoreDb})
     if(!profile.exists()||profile.data().active!==true)throw Error('Profil tidak aktif.')
     return{db:firestoreDb,uid:current.uid,name:String(profile.data().username||'')}
   }

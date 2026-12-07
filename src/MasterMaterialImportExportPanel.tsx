@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { getUserProfileDoc } from './userRepository'
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 import { canEditAccess } from './accessControl'
@@ -26,7 +27,7 @@ async function writerContext(appUser:User){
   if(!db||!auth)throw new Error('Firebase belum tersedia.')
   const current=auth.currentUser
   if(!current)throw new Error('Sesi Firebase belum aktif. Login ulang lalu coba lagi.')
-  const snap=await getDoc(doc(db,'users',current.uid))
+  const snap=await getUserProfileDoc(current.uid,{db:db})
   if(!snap.exists())throw new Error('Profil user tidak ditemukan.')
   const profile=snap.data() as FirestoreProfile
   if(profile.active!==true||!canEditAccess(appUser,'data_master_activity_manage'))throw new Error('Hak akses Edit Master Bahan belum diberikan.')
