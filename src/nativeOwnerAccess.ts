@@ -1,3 +1,4 @@
+import {sendPasswordResetEmail} from 'firebase/auth'
 import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
@@ -33,6 +34,15 @@ function validatedPermissions(value:NativeRolePermissions){
 }
 function ensureSession(uid:string){
  if(firebaseAuth?.currentUser?.uid!==uid)throw Error('Sesi Owner berubah. Refresh sebelum menyimpan lagi.')
+}
+function safePasswordResetError(error:unknown){
+ const code=typeof (error as {code?:unknown})?.code==='string'?String((error as {code?:string}).code):''
+ if(code==='auth/user-not-found')return 'Akun email ini belum ditemukan di Firebase Authentication.'
+ if(code==='auth/invalid-email')return 'Format alamat email tidak valid.'
+ if(code==='auth/too-many-requests')return 'Terlalu banyak permintaan atur ulang sandi. Tunggu beberapa saat sebelum mencoba lagi.'
+ if(code==='auth/network-request-failed')return 'Koneksi ke Firebase Authentication gagal. Periksa jaringan lalu coba lagi.'
+ if(code==='auth/operation-not-allowed')return 'Pengiriman tautan atur ulang sandi belum diaktifkan di Firebase Authentication.'
+ return 'Gagal mengirim tautan atur ulang sandi. Periksa koneksi dan status email pengguna.'
 }
 function summarizePermissionDiff(previous:Record<string,unknown>,next:NativeRolePermissions){
  const changed=permissionKeys.filter(key=>(validMode(previous[key])?previous[key]:'none')!==next[key])
@@ -122,6 +132,43 @@ export async function saveNativeUserKaryawan(targetUid:string,karyawanId:string,
  const verified=await getDocFromServer(ref)
  if(!verified.exists()||String(verified.data().karyawan_id||'').trim()!==nextId||verified.data().adminAuditId!==id)
    throw Error('Tautan karyawan belum terkonfirmasi dari server. Refresh sebelum mencoba kembali.')
+}
+export async function sendNativeUserPasswordReset(targetUid:string,expectedEmail:string):Promise<string>{
+ const {db,actorUid}=await owner()
+ ensureTarget(targetUid,actorUid)
+ const cleanExpected=expectedEmail.trim().toLowerCase()
+ if(!cleanExpected||!cleanExpected.includes('@'))throw Error('Akun pengguna belum memiliki alamat email yang valid.')
+ if(!firebaseAuth)throw Error('Firebase Authentication belum tersedia.')
+ const ref=userDocRef(db,targetUid)
+ const preSnap=await getDocFromServer(ref)
+ ensureSession(actorUid)
+ if(!preSnap.exists())throw Error('Pengguna tidak ditemukan.')
+ const preData=preSnap.data()
+ if(preData.role==='owner')throw Error('Akun Owner tidak dapat di-reset melalui tombol ini.')
+ if(!['approved','APPROVED'].includes(String(preData.status||'')))throw Error('Akun belum approved.')
+ const serverEmail=String(preData.email||'').trim().toLowerCase()
+ if(!serverEmail||serverEmail!==cleanExpected)throw Error('Alamat email pengguna sudah berubah. Refresh daftar pengguna sebelum mencoba lagi.')
+ try{
+   await sendPasswordResetEmail(firebaseAuth,serverEmail)
+ }catch(err){
+   throw Error(safePasswordResetError(err))
+ }
+ ensureSession(actorUid)
+ const id=auditId()
+ await runTransaction(db,async tx=>{
+   ensureSession(actorUid)
+   const snap=await tx.get(ref)
+   if(!snap.exists())throw Error('Pengguna tidak ditemukan.')
+   const current=snap.data()
+   if(current.role==='owner'||!['approved','APPROVED'].includes(String(current.status||'')))throw Error('Status akun tidak memenuhi syarat pencatatan audit.')
+   tx.update(ref,{passwordResetSentAt:serverTimestamp(),adminUpdatedAt:serverTimestamp(),adminUpdatedBy:actorUid,adminAuditId:id})
+   tx.set(doc(db,'qc_admin_audit',id),{actorUid,action:'resetPassword',target:targetUid,before:'requested',after:'link_sent',createdAt:serverTimestamp()})
+ })
+ ensureSession(actorUid)
+ const verified=await getDocFromServer(ref)
+ if(!verified.exists()||verified.data().adminAuditId!==id)
+   throw Error('Tautan sandi sudah dikirim, tetapi catatan audit belum terkonfirmasi. Refresh halaman.')
+ return serverEmail
 }
 export async function saveNativeRolePermissions(role:string,permissions:NativeRolePermissions){
  const {db,actorUid}=await owner()

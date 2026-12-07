@@ -5,7 +5,7 @@ import {firebaseAuth,firestoreDb} from './firebase'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {listNativeRegistrations,registerNativeAccount,reviewNativeRegistration,nativeRegistrationRoles,type NativeRegistrationRole,type NativeRegistrationRequest} from './qcNativeRegistration'
 import {PERMISSION_CATALOG,normalizedPermissions,isQcMandor,qcReportPermissionMode,type AccessMode,type QcReportPermission} from './accessControl'
-import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserKaryawan,saveNativeUserRole,type NativeRolePermissions} from './nativeOwnerAccess'
+import {saveNativeRolePermissions,saveNativeUserActive,saveNativeUserKaryawan,saveNativeUserRole,sendNativeUserPasswordReset,type NativeRolePermissions} from './nativeOwnerAccess'
 import {listAllUsersFromServer} from './userRepository'
 import PageTabs from './components/PageTabs'
 import {useDebouncedValue} from './hooks/useDebouncedValue'
@@ -56,6 +56,7 @@ const AUDIT_ACTION_LABELS:Record<string,string>={
  setRole:'Ubah Role',
  setActive:'Ubah Status Aktif',
  setKaryawan:'Tautan Karyawan',
+ resetPassword:'Atur Ulang Sandi',
  setPermissions:'Ubah Izin Role',
  approveRegistration:'Setujui Registrasi',
  rejectRegistration:'Tolak Registrasi',
@@ -241,9 +242,12 @@ export default function NativeUsersAccess(){
  const active=users.filter(u=>u.active).length
  const pending=requests.filter(r=>r.status==='pending'||r.status==='approved_for_provisioning').length
  const matrixRoles=['owner',...nativeRegistrationRoles] as const
- function handleResetPasswordNotice(row:Row){
-   setError(false)
-   setMessage('Atur ulang sandi untuk @'+row.username+' masih berupa tampilan; alur reset sandi dikerjakan pada task terpisah.')
+ async function resetPassword(row:Row){
+   const targetEmail=String(row.email||'').trim()
+   if(!targetEmail){setError(true);setMessage('Akun @'+row.username+' belum memiliki alamat email terdaftar.');return}
+   if(!window.confirm('Kirim tautan atur ulang sandi ke email '+targetEmail+' untuk akun @'+row.username+'? Pengguna akan menetapkan sandi baru lewat tautan email tersebut.'))return
+   await run(async()=>{await sendNativeUserPasswordReset(row.uid,targetEmail)},
+     'Tautan atur ulang sandi berhasil dikirim ke '+targetEmail+' (@'+row.username+') dan tercatat di Riwayat.')
  }
  async function handleAddUserSubmit(e:FormEvent){
    e.preventDefault()
@@ -355,7 +359,7 @@ export default function NativeUsersAccess(){
              {canLinkKaryawan&&<button type="button" className="ua-secondary" disabled={busy||!karyawanChanged} onClick={()=>void saveKaryawan(row)}>Simpan Karyawan</button>}
              {!locked&&<><button type="button" className="ua-primary" disabled={busy||!changed} onClick={()=>void saveRole(row)}>Simpan Role</button>
              <button type="button" disabled={busy} onClick={()=>void toggleActive(row)}>{row.active?'Nonaktifkan':'Aktifkan'}</button>
-             <button type="button" className="ua-secondary" disabled={busy} onClick={()=>handleResetPasswordNotice(row)}>Atur Ulang Sandi</button></>}
+             <button type="button" className="ua-secondary" disabled={busy||!String(row.email||'').trim()} title={!String(row.email||'').trim()?'Akun ini belum memiliki alamat email terdaftar':'Kirim tautan atur ulang sandi ke email pengguna'} onClick={()=>void resetPassword(row)}>Atur Ulang Sandi</button></>}
            </div></td>
          </tr>})}</tbody></table></div>
      {!filtered.length&&!busy&&<p className="ua-muted">Tidak ada pengguna yang cocok dengan pencarian.</p>}
