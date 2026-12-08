@@ -65,5 +65,38 @@ test('separate menu, role permissions and Firestore-only import',()=>{
  assert.match(importer,/master_unit_numbers/)
  assert.match(importer,/master_employees/)
  assert.match(importer,/getDocsFromServer/)
+ assert.match(importer,/supervisorEmployeeId:row\.supervisorEmployeeId\|\|''/)
  assert.doesNotMatch(importer,/localStorage|sessionStorage/)
+ const workspace=read('src/MasterEmployeeWorkspace.tsx')
+ assert.match(workspace,/createdByUid:actorUid,createdBy:user\.username,createdAt:serverTimestamp\(\)/)
+ assert.match(workspace,/batch\.update\(ref,/)
+ assert.match(workspace,/batch\.set\(ref,/)
+ assert.match(workspace,/Pass 1:/)
+ assert.match(workspace,/Pass 2:/)
+})
+test('official Templat_Master_Karyawan (nik / nama) workbook is parsed with supervisorEmployeeId',()=>{
+ const templateSheets=[
+  {name:'_META',rows:[['key','value'],['pageKey','master_karyawan'],['formatVersion','v1']]},
+  {name:'Master_Karyawan',rows:[
+   ['nik','nama','jabatan','atasan_nik','nama_atasan','kode_unit','front','shift','status'],
+   ['260605434','AGUSTINUS RENAL','Tenaga Pemupukan','250902812','ALBERTO NGORANUBUN','','','',''],
+   ['250902812','ALBERTO NGORANUBUN','Mandor Pemupukan','','','TR-01','F1','1','AKTIF'],
+  ]},
+  {name:'Panduan_Contoh',rows:[['Kolom','Tipe','Wajib'],['nik','Teks','Ya']]},
+ ]
+ const parsed=parseResourceRows(templateSheets,'employee')
+ assert.equal(parsed.sheetName,'Master_Karyawan')
+ assert.equal(parsed.headerRow,1)
+ assert.equal(parsed.employees.length,2)
+ assert.equal(parsed.employees[0].employeeId,'260605434')
+ assert.equal(parsed.employees[0].fullName,'AGUSTINUS RENAL')
+ assert.equal(parsed.employees[0].jobTitle,'Tenaga Pemupukan')
+ assert.equal(parsed.employees[0].supervisorEmployeeId,'250902812')
+ assert.equal(parsed.employees[0].supervisorName,'ALBERTO NGORANUBUN')
+ assert.equal(parsed.employees[0].invalid,false)
+ assert.deepEqual(parsed.employees[0].warnings,[])
+ assert.equal(parsed.employees[1].unitCode,'TR-01')
+ assert.equal(parsed.employees[1].front,'F1')
+ assert.equal(parsed.employees[1].shift,'1')
+ assert.equal(parsed.employees[1].reserveStatus,'AKTIF')
 })

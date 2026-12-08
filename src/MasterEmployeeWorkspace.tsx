@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react'
-import {collection,doc,getDocs,serverTimestamp,setDoc,writeBatch} from 'firebase/firestore'
+import {collection,doc,getDocs,getDocsFromServer,serverTimestamp,writeBatch} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {canEditAccess,canViewAccess} from './accessControl'
 import type {User} from './types'
@@ -12,6 +12,7 @@ import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_KARYAWAN } from './excelExchange'
+import { identityKey } from './resourceMasterImport'
 import {buildOrgChartTree,validateSupervisorAssignment,type OrgTreeNode} from './orgChart'
 
 type Employee={
@@ -154,20 +155,32 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   async function importEmployeesFromExcel(importedRows:Array<Record<string,unknown>>){
     if(!canEdit)throw new Error('Hak akses Edit Master Karyawan belum diberikan.')
     if(!firestoreDb||!firebaseAuth?.currentUser)throw new Error('Firebase belum siap.')
-    const working:Employee[]=[...rows]
+    const actorUid=firebaseAuth.currentUser.uid
+    const snap=await getDocsFromServer(collection(firestoreDb,'master_employees'))
+    const working:Employee[]=snap.docs.map(x=>{const d=x.data();return{
+      id:x.id,employeeId:txt(d.employeeId),fullName:txt(d.fullName),jobTitle:txt(d.jobTitle),
+      joinDate:txt(d.joinDate),unitCode:txt(d.unitCode),reserveStatus:txt(d.sourceReserveStatus),
+      implement:txt(d.implement),front:txt(d.front),frontRaw:txt(d.frontRaw),
+      shift:txt(d.shift),shiftRaw:txt(d.shiftRaw),
+      supervisorEmployeeId:txt(d.supervisorEmployeeId),supervisorName:txt(d.supervisorName),
+      workGroup:txt(d.workGroup),needsReview:d.needsReview===true||!txt(d.employeeId),
+    }})
+    const existingDocIds=new Set<string>(working.map(e=>e.id))
     const byNik=new Map<string,Employee>()
     for(const e of working)if(e.employeeId)byNik.set(e.employeeId.toUpperCase(),e)
-    let applied=0,skipped=0
+    let skipped=0
+    const staged=new Map<string,Employee>()
+    // Pass 1: register all imported candidates so supervisors listed later in the sheet resolve cleanly.
     for(const item of importedRows){
       const nik=txt(item.employeeId).toUpperCase()
       const fullName=txt(item.fullName)
       if(!nik||!fullName){skipped++;continue}
       const existing=byNik.get(nik)
-      const docId=existing?.id||('emp_'+nik.toLowerCase().replace(/[^a-z0-9]+/g,'-'))
+      const docId=existing?.id||('emp-'+identityKey(nik).toLowerCase())
       const supNik=txt(item.supervisorEmployeeId).toUpperCase()
       const candidate:Employee={
         id:docId,employeeId:nik,fullName,jobTitle:txt(item.jobTitle),joinDate:existing?.joinDate||'',
-        unitCode:txt(item.unitCode),reserveStatus:existing?.reserveStatus||'',
+        unitCode:txt(item.unitCode),reserveStatus:txt(item.reserveStatus)||existing?.reserveStatus||'',
         implement:existing?.implement||'',front:txt(item.front),frontRaw:txt(item.front),
         shift:txt(item.shift),shiftRaw:txt(item.shift),
         supervisorEmployeeId:supNik,supervisorName:txt(item.supervisorName),
@@ -176,18 +189,48 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
       if(!existing)working.push(candidate)
       else Object.assign(existing,candidate)
       byNik.set(nik,candidate)
-      if(supNik){
-        const check=validateSupervisorAssignment(working,docId,supNik)
+      staged.set(docId,candidate)
+    }
+    // Pass 2: validate supervisor hierarchy against the complete merged roster.
+    const toWrite:Employee[]=[]
+    for(const candidate of staged.values()){
+      if(candidate.supervisorEmployeeId){
+        const check=validateSupervisorAssignment(working,candidate.id,candidate.supervisorEmployeeId)
         if(!check.ok){skipped++;continue}
       }
-      const supEmp=supNik?byNik.get(supNik):undefined
-      await setDoc(doc(firestoreDb,'master_employees',docId),{
-        employeeId:nik,fullName,jobTitle:candidate.jobTitle,
-        supervisorEmployeeId:supNik,supervisorName:supEmp?.fullName||candidate.supervisorName,
-        front:candidate.front,shift:candidate.shift,unitCode:candidate.unitCode,
-        updatedByUid:firebaseAuth.currentUser.uid,updatedBy:user.username,updatedAt:serverTimestamp(),
-      },{merge:true})
-      applied++
+      toWrite.push(candidate)
+    }
+    // Pass 3: commit in chunked batches complying strictly with master_employees create/update rules.
+    let applied=0
+    for(let i=0;i<toWrite.length;i+=70){
+      const chunk=toWrite.slice(i,i+70)
+      const batch=writeBatch(firestoreDb)
+      for(const candidate of chunk){
+        const supEmp=candidate.supervisorEmployeeId?byNik.get(candidate.supervisorEmployeeId):undefined
+        const supName=supEmp?.fullName||candidate.supervisorName
+        const ref=doc(firestoreDb,'master_employees',candidate.id)
+        if(existingDocIds.has(candidate.id)){
+          batch.update(ref,{
+            employeeId:candidate.employeeId,fullName:candidate.fullName,jobTitle:candidate.jobTitle,
+            supervisorEmployeeId:candidate.supervisorEmployeeId,supervisorName:supName,
+            front:candidate.front,shift:candidate.shift,unitCode:candidate.unitCode,
+            ...(candidate.reserveStatus?{sourceReserveStatus:candidate.reserveStatus}:{}),
+            updatedByUid:actorUid,updatedBy:user.username,updatedAt:serverTimestamp(),
+          })
+        }else{
+          batch.set(ref,{
+            employeeId:candidate.employeeId,fullName:candidate.fullName,jobTitle:candidate.jobTitle,
+            supervisorEmployeeId:candidate.supervisorEmployeeId,supervisorName:supName,
+            front:candidate.front,frontRaw:candidate.front,shift:candidate.shift,shiftRaw:candidate.shift,
+            unitCode:candidate.unitCode,sourceReserveStatus:candidate.reserveStatus,
+            identityStatus:'HAS_ID',needsReview:false,active:true,importSource:'Impor Balik Excel',
+            createdByUid:actorUid,createdBy:user.username,createdAt:serverTimestamp(),
+            updatedByUid:actorUid,updatedBy:user.username,updatedAt:serverTimestamp(),
+          })
+        }
+      }
+      await batch.commit()
+      applied+=chunk.length
     }
     await load()
     return {applied,skipped,message:`Impor Master Karyawan selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati (tidak valid/siklus atasan)`:''}.`}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing'
-import {doc,setDoc,getDoc,updateDoc,serverTimestamp} from 'firebase/firestore'
+import {doc,setDoc,getDoc,updateDoc,writeBatch,serverTimestamp} from 'firebase/firestore'
 const env=await initializeTestEnvironment({
   projectId:'demo-qc-resource-import',
   firestore:{host:'127.0.0.1',port:8085,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}
@@ -25,6 +25,23 @@ try{
   await assertSucceeds(getDoc(doc(asisten,'master_employees','sample-e1')))
   await assertFails(setDoc(doc(asisten,'master_employees','sample-e2'),employee('asisten-resource')))
   await assertFails(getDoc(doc(mandor,'master_employees','sample-e1')))
+  // Bidirectional Excel import (Impor Balik Excel): new row with createdByUid/createdAt passes, missing fails, batch update passes.
+  await assertFails(setDoc(doc(owner,'master_employees','emp-missing-created'),{
+    employeeId:'260605434',fullName:'AGUSTINUS RENAL',jobTitle:'Tenaga Pemupukan',
+    updatedByUid:'owner-resource',updatedAt:serverTimestamp()
+  },{merge:true}))
+  const excelBatch=writeBatch(owner)
+  excelBatch.set(doc(owner,'master_employees','emp-260605434'),{
+    employeeId:'260605434',fullName:'AGUSTINUS RENAL',jobTitle:'Tenaga Pemupukan',
+    supervisorEmployeeId:'250902812',supervisorName:'ALBERTO NGORANUBUN',
+    active:true,importSource:'Impor Balik Excel',
+    createdByUid:'owner-resource',createdBy:'owner-resource',createdAt:serverTimestamp(),
+    updatedByUid:'owner-resource',updatedBy:'owner-resource',updatedAt:serverTimestamp()
+  })
+  excelBatch.update(doc(owner,'master_employees','sample-e1'),{
+    jobTitle:'Operator Senior',updatedByUid:'owner-resource',updatedAt:serverTimestamp()
+  })
+  await assertSucceeds(excelBatch.commit())
   await assertSucceeds(setDoc(doc(asisten,'master_unit_numbers','stool-splitter-tr001g'),{
     name:'TR001G',parentUnitName:'STOOL SPLITTER',parentUnitId:'import-unit-stool-splitter',
     implement:'STOOL SPLITTER',active:true,importNeedsInspection:true,createdByUid:'asisten-resource'
