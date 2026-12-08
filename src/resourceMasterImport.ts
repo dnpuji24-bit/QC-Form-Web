@@ -78,10 +78,10 @@ export function parseResourceRows(sheets:Array<{name:string;rows:unknown[][]}>,k
       if(!fullName&&!employeeId)return
       const warnings:string[]=[]
       const nameId=key(fullName),eId=key(employeeId)
-      let invalid=!fullName
-      if(!fullName)warnings.push('Nama Karyawan kosong')
-      if(!employeeId)warnings.push('Employee ID belum tersedia — disimpan kosong, perlu verifikasi')
-      if(employeeId&&!/^[A-Za-z0-9_-]{3,30}$/.test(employeeId))warnings.push('Format Employee ID tidak standar — perlu verifikasi')
+      let invalid=!fullName||(isStandard&&!employeeId)
+      if(!fullName)warnings.push('Nama Karyawan wajib diisi')
+      if(!employeeId)warnings.push(isStandard?'NIK wajib diisi':'Employee ID belum tersedia — disimpan kosong, perlu verifikasi')
+      if(!isStandard&&employeeId&&!/^[A-Za-z0-9_-]{3,30}$/.test(employeeId))warnings.push('Format Employee ID tidak standar — perlu verifikasi')
       if(nameId&&seenName.has(nameId)){invalid=true;warnings.push('Nama Karyawan duplikat dalam file')}
       if(eId&&seenId.has(eId)){invalid=true;warnings.push('Employee ID duplikat dalam file')}
       seenName.add(nameId);if(eId)seenId.add(eId)

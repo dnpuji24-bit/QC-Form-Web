@@ -133,10 +133,10 @@ export function validateImportWorkbook(buffer, schema) {
     )
   }
 
-  const missingCols = expectedHeaders.filter(h => !headerRow.includes(h))
+  const missingCols = schema.columns.filter(c => c.required && !headerRow.includes(c.header)).map(c => c.header)
   if (missingCols.length) {
     errors.push(
-      `Kolom wajib tidak ditemukan: ${missingCols.join(', ')}. Pastikan nama dan susunan kolom sama dengan templat / hasil ekspor.`,
+      `Kolom wajib tidak ditemukan: ${missingCols.join(', ')}. Pastikan nama kolom wajib sama dengan templat / hasil ekspor.`,
     )
   }
 

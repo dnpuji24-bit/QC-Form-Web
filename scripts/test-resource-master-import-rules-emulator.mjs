@@ -25,15 +25,14 @@ try{
   await assertSucceeds(getDoc(doc(asisten,'master_employees','sample-e1')))
   await assertFails(setDoc(doc(asisten,'master_employees','sample-e2'),employee('asisten-resource')))
   await assertFails(getDoc(doc(mandor,'master_employees','sample-e1')))
-  // Bidirectional Excel import (Impor Balik Excel): new row with createdByUid/createdAt passes, missing fails, batch update passes.
+  // Bidirectional Excel import (Impor Balik Excel): minimal NIK+Nama create (even without jobTitle) passes, missing createdByUid/createdAt fails, batch update passes, and tampering createdByUid fails.
   await assertFails(setDoc(doc(owner,'master_employees','emp-missing-created'),{
-    employeeId:'260605434',fullName:'AGUSTINUS RENAL',jobTitle:'Tenaga Pemupukan',
+    employeeId:'260605434',fullName:'AGUSTINUS RENAL',
     updatedByUid:'owner-resource',updatedAt:serverTimestamp()
   },{merge:true}))
   const excelBatch=writeBatch(owner)
   excelBatch.set(doc(owner,'master_employees','emp-260605434'),{
-    employeeId:'260605434',fullName:'AGUSTINUS RENAL',jobTitle:'Tenaga Pemupukan',
-    supervisorEmployeeId:'250902812',supervisorName:'ALBERTO NGORANUBUN',
+    employeeId:'260605434',fullName:'AGUSTINUS RENAL',
     active:true,importSource:'Impor Balik Excel',
     createdByUid:'owner-resource',createdBy:'owner-resource',createdAt:serverTimestamp(),
     updatedByUid:'owner-resource',updatedBy:'owner-resource',updatedAt:serverTimestamp()
@@ -42,6 +41,9 @@ try{
     jobTitle:'Operator Senior',updatedByUid:'owner-resource',updatedAt:serverTimestamp()
   })
   await assertSucceeds(excelBatch.commit())
+  await assertFails(updateDoc(doc(owner,'master_employees','emp-260605434'),{
+    createdByUid:'other-uid'
+  }))
   await assertSucceeds(setDoc(doc(asisten,'master_unit_numbers','stool-splitter-tr001g'),{
     name:'TR001G',parentUnitName:'STOOL SPLITTER',parentUnitId:'import-unit-stool-splitter',
     implement:'STOOL SPLITTER',active:true,importNeedsInspection:true,createdByUid:'asisten-resource'

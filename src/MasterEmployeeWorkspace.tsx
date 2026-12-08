@@ -191,12 +191,15 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
       byNik.set(nik,candidate)
       staged.set(docId,candidate)
     }
-    // Pass 2: validate supervisor hierarchy against the complete merged roster.
+    // Pass 2: block self-reference or reporting cycles among known employees, without dropping valid NIK+Nama rows whose optional supervisor is not imported yet.
     const toWrite:Employee[]=[]
     for(const candidate of staged.values()){
       if(candidate.supervisorEmployeeId){
-        const check=validateSupervisorAssignment(working,candidate.id,candidate.supervisorEmployeeId)
-        if(!check.ok){skipped++;continue}
+        if(candidate.supervisorEmployeeId===candidate.employeeId){skipped++;continue}
+        if(byNik.has(candidate.supervisorEmployeeId)){
+          const check=validateSupervisorAssignment(working,candidate.id,candidate.supervisorEmployeeId)
+          if(!check.ok){skipped++;continue}
+        }
       }
       toWrite.push(candidate)
     }
