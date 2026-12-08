@@ -65,5 +65,54 @@ test('separate menu, role permissions and Firestore-only import',()=>{
  assert.match(importer,/master_unit_numbers/)
  assert.match(importer,/master_employees/)
  assert.match(importer,/getDocsFromServer/)
+ assert.match(importer,/supervisorEmployeeId:row\.supervisorEmployeeId\|\|''/)
  assert.doesNotMatch(importer,/localStorage|sessionStorage/)
+ const workspace=read('src/MasterEmployeeWorkspace.tsx')
+ assert.match(workspace,/createdByUid:actorUid,createdBy:user\.username,createdAt:serverTimestamp\(\)/)
+ assert.match(workspace,/batch\.update\(ref,/)
+ assert.match(workspace,/batch\.set\(ref,/)
+ assert.match(workspace,/Pass 1:/)
+ assert.match(workspace,/Pass 2:/)
+})
+test('official Templat_Master_Karyawan (nik / nama) workbook requires only nik and nama; all other columns are optional',async()=>{
+ const XLSX=await import('xlsx')
+ const {validateImportWorkbook,SCHEMA_MASTER_KARYAWAN}=await import('../src/excelExchangeCore.mjs')
+ const templateSheets=[
+  {name:'_META',rows:[['key','value'],['pageKey','master_karyawan'],['formatVersion','v1']]},
+  {name:'Master_Karyawan',rows:[
+   ['nik','nama','jabatan','atasan_nik','nama_atasan','kode_unit','front','shift','status'],
+   ['260605434','AGUSTINUS RENAL','Tenaga Pemupukan','250902812','ALBERTO NGORANUBUN','','','',''],
+   ['250902812','ALBERTO NGORANUBUN','','','','','','',''],
+   ['','TANPA NIK','','','','','','',''],
+  ]},
+  {name:'Panduan_Contoh',rows:[['Kolom','Tipe','Wajib'],['nik','Teks','Ya']]},
+ ]
+ const parsed=parseResourceRows(templateSheets,'employee')
+ assert.equal(parsed.sheetName,'Master_Karyawan')
+ assert.equal(parsed.headerRow,1)
+ assert.equal(parsed.employees.length,3)
+ assert.equal(parsed.employees[0].employeeId,'260605434')
+ assert.equal(parsed.employees[0].supervisorEmployeeId,'250902812')
+ assert.equal(parsed.employees[0].invalid,false)
+ assert.deepEqual(parsed.employees[0].warnings,[])
+ // Row with ONLY nik + nama (all other columns blank) passes with 0 warnings
+ assert.equal(parsed.employees[1].employeeId,'250902812')
+ assert.equal(parsed.employees[1].fullName,'ALBERTO NGORANUBUN')
+ assert.equal(parsed.employees[1].jobTitle,'')
+ assert.equal(parsed.employees[1].invalid,false)
+ assert.deepEqual(parsed.employees[1].warnings,[])
+ // Row missing nik on standard template is marked invalid
+ assert.equal(parsed.employees[2].invalid,true)
+ assert.ok(parsed.employees[2].warnings.some(w=>/NIK wajib diisi/.test(w)))
+
+ // validateImportWorkbook accepts minimal 2-column (nik, nama) sheet without optional columns
+ const wb=XLSX.utils.book_new()
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['nik','nama'],['250902812','ALBERTO NGORANUBUN']]),'Master_Karyawan')
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['key','value'],['pageKey','master_karyawan'],['formatVersion','v1']]),'_META')
+ const minRes=validateImportWorkbook(XLSX.write(wb,{type:'array',bookType:'xlsx'}),SCHEMA_MASTER_KARYAWAN)
+ assert.equal(minRes.ok,true)
+ assert.equal(minRes.validRows.length,1)
+ assert.equal(minRes.validRows[0].employeeId,'250902812')
+ assert.equal(minRes.validRows[0].fullName,'ALBERTO NGORANUBUN')
+ assert.equal(minRes.validRows[0].jobTitle,'')
 })

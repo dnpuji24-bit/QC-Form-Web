@@ -7,7 +7,7 @@ export type EmployeeImportRow={
   rowNumber:number;employeeId:string;fullName:string;joinDate:string;jobTitle:string;
   unitCode:string;reserveStatus:string;implement:string;remarks:string;front:string;
   frontRaw:string;shift:string;shiftRaw:string;workGroup:string;equipmentType:string;
-  supervisorName:string;warnings:string[];invalid:boolean
+  supervisorEmployeeId:string;supervisorName:string;warnings:string[];invalid:boolean
 }
 export type UnitImportRow={
   rowNumber:number;code:string;implement:string;equipmentType:string;brand:string;
@@ -16,6 +16,7 @@ export type UnitImportRow={
   warnings:string[];invalid:boolean
 }
 export type ParsedImport={kind:ImportKind;sheetName:string;headerRow:number;employees:EmployeeImportRow[];units:UnitImportRow[]}
+type EmployeeSheetFormat='legacy_ods'|'standard_template'
 const val=(x:unknown)=>String(x??'').trim()
 const normalized=(x:unknown)=>val(x).normalize('NFKC').toUpperCase().replace(/\s+/g,' ')
 const key=(x:unknown)=>normalized(x).replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'')
@@ -30,18 +31,19 @@ function dateIso(raw:string){
   return String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0')
 }
 const problematic=(v:string)=>/^(#N\/A|N\/A|#REF!|#VALUE!)$/i.test(v)
-function headerIndex(rows:unknown[][],kind:ImportKind){
+function headerMatch(rows:unknown[][],kind:ImportKind):{index:number;format?:EmployeeSheetFormat}{
   for(let index=0;index<Math.min(rows.length,25);index++){
     const first=normalized(rows[index]?.[0]),second=normalized(rows[index]?.[1]),third=normalized(rows[index]?.[2])
-    if(kind==='employee'&&first==='EMPLOYEE ID'&&second==='NAMA KARYAWAN')return index
-    if(kind==='unit'&&first==='UNIT CODE'&&second==='IMPLEMENT'&&third==='EQUIPMENT TYPE')return index
+    if(kind==='employee'&&first==='EMPLOYEE ID'&&second==='NAMA KARYAWAN')return{index,format:'legacy_ods'}
+    if(kind==='employee'&&first==='NIK'&&second==='NAMA')return{index,format:'standard_template'}
+    if(kind==='unit'&&first==='UNIT CODE'&&second==='IMPLEMENT'&&third==='EQUIPMENT TYPE')return{index}
   }
-  return-1
+  return{index:-1}
 }
 export function locateImportSheet(sheets:Array<{name:string;rows:unknown[][]}>,kind:ImportKind){
-  const found=sheets.map(s=>({...s,header:headerIndex(s.rows,kind)})).find(s=>s.header>=0)
+  const found=sheets.map(s=>{const m=headerMatch(s.rows,kind);return{...s,header:m.index,format:m.format}}).find(s=>s.header>=0)
   if(!found)throw Error(kind==='employee'?
-    'Header Employee ID / Nama Karyawan tidak ditemukan. Pilih Sheet1 dari file rekap karyawan dan unit.ods.':
+    'Header karyawan tidak ditemukan. Gunakan Templat_Master_Karyawan_v1.xlsx (kolom nik / nama) atau Sheet1 file rekap karyawan (.ods) dengan kolom Employee ID / Nama Karyawan.':
     'Header UNIT CODE / IMPLEMENT / EQUIPMENT TYPE tidak ditemukan. Pilih Sheet2 dari file rekap karyawan dan unit.ods.')
   return found
 }
@@ -49,17 +51,37 @@ export function parseResourceRows(sheets:Array<{name:string;rows:unknown[][]}>,k
   const selected=locateImportSheet(sheets,kind),index=selected.header
   const employees:EmployeeImportRow[]=[],units:UnitImportRow[]=[]
   const seenId=new Set<string>(),seenName=new Set<string>(),seenUnit=new Set<string>()
+  const colIndexByHeader=new Map<string,number>()
+  if(kind==='employee'&&selected.format==='standard_template'){
+    const headerRow=selected.rows[index]||[]
+    headerRow.forEach((h,idx)=>{const name=normalized(h);if(name&&!colIndexByHeader.has(name))colIndexByHeader.set(name,idx)})
+  }
   selected.rows.slice(index+1).forEach((cells,i)=>{
-    const rowNumber=index+i+2, cell=(n:number)=>val(cells[n])
+    const rowNumber=index+i+2, cell=(n:number)=>n>=0?val(cells[n]):''
+    const byHeader=(name:string)=>cell(colIndexByHeader.get(name)??-1)
     if(kind==='employee'){
-      const fullName=cell(1),employeeId=cell(0),frontRaw=cell(8),shiftRaw=cell(9),joinDateRaw=cell(2)
+      const isStandard=selected.format==='standard_template'
+      const employeeId=isStandard?byHeader('NIK'):cell(0)
+      const fullName=isStandard?byHeader('NAMA'):cell(1)
+      const joinDateRaw=isStandard?'':cell(2)
+      const jobTitle=isStandard?byHeader('JABATAN'):cell(3)
+      const unitCode=isStandard?byHeader('KODE_UNIT'):cell(4)
+      const reserveStatus=isStandard?byHeader('STATUS'):cell(5)
+      const implement=isStandard?'':cell(6)
+      const remarks=isStandard?'':cell(7)
+      const frontRaw=isStandard?byHeader('FRONT'):cell(8)
+      const shiftRaw=isStandard?byHeader('SHIFT'):cell(9)
+      const workGroup=isStandard?'':cell(10)
+      const equipmentType=isStandard?'':cell(11)
+      const supervisorEmployeeId=isStandard?byHeader('ATASAN_NIK'):''
+      const supervisorName=isStandard?byHeader('NAMA_ATASAN'):cell(13)
       if(!fullName&&!employeeId)return
       const warnings:string[]=[]
       const nameId=key(fullName),eId=key(employeeId)
-      let invalid=!fullName
-      if(!fullName)warnings.push('Nama Karyawan kosong')
-      if(!employeeId)warnings.push('Employee ID belum tersedia — disimpan kosong, perlu verifikasi')
-      if(employeeId&&!/^\d{3,20}$/.test(employeeId))warnings.push('Format Employee ID tidak standar — perlu verifikasi')
+      let invalid=!fullName||(isStandard&&!employeeId)
+      if(!fullName)warnings.push('Nama Karyawan wajib diisi')
+      if(!employeeId)warnings.push(isStandard?'NIK wajib diisi':'Employee ID belum tersedia — disimpan kosong, perlu verifikasi')
+      if(!isStandard&&employeeId&&!/^[A-Za-z0-9_-]{3,30}$/.test(employeeId))warnings.push('Format Employee ID tidak standar — perlu verifikasi')
       if(nameId&&seenName.has(nameId)){invalid=true;warnings.push('Nama Karyawan duplikat dalam file')}
       if(eId&&seenId.has(eId)){invalid=true;warnings.push('Employee ID duplikat dalam file')}
       seenName.add(nameId);if(eId)seenId.add(eId)
@@ -67,11 +89,11 @@ export function parseResourceRows(sheets:Array<{name:string;rows:unknown[][]}>,k
       if(problematic(shiftRaw))warnings.push('Shift sumber '+shiftRaw+' — perlu verifikasi')
       const joinDate=dateIso(joinDateRaw)
       if(joinDateRaw&&!joinDate)warnings.push('Join Date tidak dikenali — perlu verifikasi')
-      employees.push({rowNumber,employeeId,fullName,joinDate,jobTitle:cell(3),
-        unitCode:cell(4),reserveStatus:cell(5),implement:cell(6),
-        remarks:cell(7),front:problematic(frontRaw)?'':frontRaw,frontRaw,
+      employees.push({rowNumber,employeeId,fullName,joinDate,jobTitle,
+        unitCode,reserveStatus,implement,
+        remarks,front:problematic(frontRaw)?'':frontRaw,frontRaw,
         shift:problematic(shiftRaw)?'':shiftRaw,shiftRaw,
-        workGroup:cell(10),equipmentType:cell(11),supervisorName:cell(13),warnings,invalid})
+        workGroup,equipmentType,supervisorEmployeeId,supervisorName,warnings,invalid})
     }else{
       const code=cell(0),implement=cell(1),equipmentType=cell(2)
       if(!code&&!implement&&!equipmentType)return

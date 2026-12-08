@@ -104,7 +104,7 @@ export default function MasterResourceImportPanel({user,kind,onImported}:Props){
                 jobTitle:row.jobTitle,unitCode:row.unitCode,sourceReserveStatus:row.reserveStatus,
                 implement:row.implement,remarks:row.remarks,front:row.front,frontRaw:row.frontRaw,
                 shift:row.shift,shiftRaw:row.shiftRaw,workGroup:row.workGroup,
-                equipmentType:row.equipmentType,supervisorName:row.supervisorName,
+                equipmentType:row.equipmentType,supervisorEmployeeId:row.supervisorEmployeeId||'',supervisorName:row.supervisorName,
                 identityStatus:row.employeeId?'HAS_ID':'MISSING_ID',needsReview:row.warnings.length>0,
                 reviewWarnings:row.warnings,active:true,sourceRow:row.rowNumber,
                 importSource:'Upkeep & Manuring',createdByUid:uid,createdBy:name,
@@ -181,7 +181,7 @@ export default function MasterResourceImportPanel({user,kind,onImported}:Props){
   }
   return <section className="panel" style={{marginTop:12,display:'grid',gap:12}}>
     <div><h3>Import {kind==='employee'?'Master Karyawan':'Master Unit'}</h3>
-      <p className="muted">Unggah file .ods asli atau Excel. {kind==='employee'?'Sheet1: DATA MASTER KARYAWAN UPKEEP & MANURING':'Sheet2: DATA MASTER UNIT & ALAT BERAT'}. File diproses di browser, hanya record yang Anda konfirmasi ditulis ke Firestore.</p></div>
+      <p className="muted">Unggah {kind==='employee'?'Templat_Master_Karyawan_v1.xlsx (kolom nik/nama) atau file .ods asli (Sheet1: DATA MASTER KARYAWAN UPKEEP & MANURING)':'file .ods asli atau Excel (Sheet2: DATA MASTER UNIT & ALAT BERAT)'}. File diproses di browser, hanya record yang Anda konfirmasi ditulis ke Firestore.</p></div>
     <label style={{display:'grid',gap:6}}>Pilih file (.ods / .xlsx / .xls / .csv)
       <input type="file" accept=".ods,.xlsx,.xls,.csv" disabled={busy||!writable} onChange={e=>void choose(e.target.files?.[0])}/>
     </label>
