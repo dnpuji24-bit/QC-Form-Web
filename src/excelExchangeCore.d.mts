@@ -37,6 +37,62 @@ export type ExcelValidationResult = {
   pageKey: string
 }
 
+export type NormalizedNikResult = {
+  nik: string
+  raw: string
+  empty: boolean
+  valid: boolean
+  problematic: boolean
+  reason: string
+}
+
+export type EmployeeValidationInput = {
+  employeeIdRaw: unknown
+  fullNameRaw: unknown
+  jobTitleRaw?: unknown
+  supervisorEmployeeIdRaw?: unknown
+  supervisorNameRaw?: unknown
+  unitCodeRaw?: unknown
+  frontRaw?: unknown
+  shiftRaw?: unknown
+  reserveStatusRaw?: unknown
+}
+
+export type EmployeeValidationOutput = {
+  invalid: boolean
+  incomplete: boolean
+  needsReview: boolean
+  missingOptionalFields: string[]
+  issues: Array<{ column: string; message: string }>
+  warnings: string[]
+  record: {
+    employeeId: string
+    fullName: string
+    jobTitle: string
+    supervisorEmployeeId: string
+    supervisorName: string
+    unitCode: string
+    front: string
+    frontRaw: string
+    shift: string
+    shiftRaw: string
+    reserveStatus: string
+  }
+}
+
+export declare function normalizeEmployeeNik(raw: unknown, label?: string): NormalizedNikResult
+
+export declare function extractWorksheetNikCellValue(
+  sheet: XLSX.WorkSheet | undefined,
+  rowIndex: number,
+  colIndex: number,
+  fallbackRaw: unknown,
+): unknown
+
+export declare function validateAndNormalizeEmployeeRecord(
+  input: EmployeeValidationInput,
+): EmployeeValidationOutput
+
 export declare function buildPageWorkbook(
   schema: ExcelPageSchema,
   rows: Array<Record<string, unknown>>,

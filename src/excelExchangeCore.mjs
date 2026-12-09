@@ -8,8 +8,198 @@ import { formatWitTimestamp } from './witTime.mjs'
 const META_SHEET = '_META'
 const GUIDE_SHEET = 'Panduan_Contoh'
 
+const INVISIBLE_CHAR_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g
+const PROBLEMATIC_CELL_RE = /^(#N\/A|N\/A|#REF!|#VALUE!)$/i
+
+function stripInvisible(value) {
+  return String(value ?? '').replace(INVISIBLE_CHAR_RE, '')
+}
+
 function cleanStr(value) {
-  return value === null || value === undefined ? '' : String(value).trim()
+  return value === null || value === undefined ? '' : stripInvisible(value).trim()
+}
+
+function expandScientificInteger(text) {
+  const m = /^(\d+)(?:\.(\d+))?[eE]\+(\d+)$/.exec(text)
+  if (!m) return null
+  const intPart = m[1]
+  const fracPart = m[2] || ''
+  const exp = Number(m[3])
+  if (!Number.isInteger(exp) || exp < 0 || exp > 40) return null
+  if (exp < fracPart.length) return null
+  return intPart + fracPart + '0'.repeat(exp - fracPart.length)
+}
+
+/**
+ * Single source of truth for normalizing and validating numeric employee NIKs (0-9).
+ * - Preserves leading zeros ("00123" stays "00123", distinct from "123").
+ * - Reads Excel numeric values as whole text (12345.0 -> "12345", no scientific notation).
+ * - Strips spaces, invisible characters, dots, and hyphens before checking digits.
+ * - Rejects letters or other symbols explicitly instead of stripping them silently.
+ */
+export function normalizeEmployeeNik(raw, label = 'NIK') {
+  if (raw === null || raw === undefined) {
+    return { nik: '', raw: '', empty: true, valid: false, problematic: false, reason: `${label} wajib diisi.` }
+  }
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) {
+      return { nik: '', raw: String(raw), empty: false, valid: false, problematic: false, reason: `${label} "${raw}" harus seluruhnya berupa angka (0–9).` }
+    }
+    if (raw < 0 || !Number.isInteger(raw)) {
+      return { nik: '', raw: String(raw), empty: false, valid: false, problematic: false, reason: `${label} "${raw}" harus seluruhnya berupa angka bulat (0–9).` }
+    }
+    const str = String(raw)
+    const expanded = /[eE]\+/.test(str) ? expandScientificInteger(str) : str
+    if (!expanded || !/^[0-9]+$/.test(expanded)) {
+      return { nik: '', raw: str, empty: false, valid: false, problematic: false, reason: `${label} "${str}" harus seluruhnya berupa angka (0–9).` }
+    }
+    return { nik: expanded, raw: str, empty: false, valid: true, problematic: false, reason: '' }
+  }
+
+  const trimmed = cleanStr(raw)
+  if (!trimmed) {
+    return { nik: '', raw: '', empty: true, valid: false, problematic: false, reason: `${label} wajib diisi.` }
+  }
+  if (PROBLEMATIC_CELL_RE.test(trimmed)) {
+    return { nik: '', raw: trimmed, empty: false, valid: false, problematic: true, reason: `${label} berisi nilai bermasalah (${trimmed}) — perlu ditinjau dan diperbaiki.` }
+  }
+
+  const compact = trimmed.replace(/[\s\u00A0]+/g, '')
+  const floatMatch = /^([1-9]\d*|0)\.0+$/.exec(compact)
+  let candidate = floatMatch ? floatMatch[1] : compact
+  const sciExpanded = expandScientificInteger(candidate)
+  if (sciExpanded !== null) {
+    candidate = sciExpanded
+  } else {
+    candidate = candidate.replace(/[.\-]+/g, '')
+  }
+
+  if (!candidate) {
+    return { nik: '', raw: trimmed, empty: true, valid: false, problematic: false, reason: `${label} wajib diisi.` }
+  }
+  if (!/^[0-9]+$/.test(candidate)) {
+    return { nik: '', raw: trimmed, empty: false, valid: false, problematic: false, reason: `${label} "${trimmed}" harus seluruhnya berupa angka (0–9).` }
+  }
+  return { nik: candidate, raw: trimmed, empty: false, valid: true, problematic: false, reason: '' }
+}
+
+export function extractWorksheetNikCellValue(sheet, rowIndex, colIndex, fallbackRaw) {
+  if (!sheet || rowIndex < 0 || colIndex < 0) return fallbackRaw
+  const cell = sheet[XLSX.utils.encode_cell({ r: rowIndex, c: colIndex })]
+  if (!cell) return fallbackRaw
+  if (cell.t === 's') return cell.v
+  if (cell.t === 'n') {
+    if (typeof cell.w === 'string') {
+      const formatted = cleanStr(cell.w)
+      if (/^0+[0-9]+$/.test(formatted)) return formatted
+    }
+    return cell.v
+  }
+  return cell.v !== undefined ? cell.v : fallbackRaw
+}
+
+/**
+ * Unified employee row validation shared by both `validateImportWorkbook` and `parseResourceRows`.
+ * Only NIK (digits 0-9, leading zeros preserved) and Nama are mandatory.
+ * Missing optional fields (jabatan, atasan langsung, etc.) keep the row valid and mark `incomplete: true`.
+ */
+export function validateAndNormalizeEmployeeRecord(input) {
+  const issues = []
+  const warnings = []
+  let invalid = false
+  let needsReview = false
+
+  const nikRes = normalizeEmployeeNik(input.employeeIdRaw, 'NIK')
+  if (!nikRes.valid) {
+    invalid = true
+    issues.push({ column: 'nik', message: nikRes.reason })
+    warnings.push(nikRes.reason)
+    if (nikRes.problematic) needsReview = true
+  }
+
+  const fullNameRaw = cleanStr(input.fullNameRaw)
+  let fullName = fullNameRaw
+  if (!fullNameRaw) {
+    invalid = true
+    const msg = 'Kolom "nama" wajib diisi.'
+    issues.push({ column: 'nama', message: msg })
+    warnings.push(msg)
+  } else if (PROBLEMATIC_CELL_RE.test(fullNameRaw)) {
+    invalid = true
+    needsReview = true
+    fullName = ''
+    const msg = `Nama Karyawan berisi nilai bermasalah (${fullNameRaw}) — perlu ditinjau dan diperbaiki.`
+    issues.push({ column: 'nama', message: msg })
+    warnings.push(msg)
+  }
+
+  const cleanOptional = (raw, label) => {
+    const rawStr = cleanStr(raw)
+    if (!rawStr) return { value: '', raw: '' }
+    if (PROBLEMATIC_CELL_RE.test(rawStr)) {
+      needsReview = true
+      warnings.push(`${label} sumber ${rawStr} — perlu ditinjau`)
+      return { value: '', raw: rawStr }
+    }
+    return { value: rawStr, raw: rawStr }
+  }
+
+  const job = cleanOptional(input.jobTitleRaw, 'Jabatan')
+  const supName = cleanOptional(input.supervisorNameRaw, 'Nama Atasan')
+  const unit = cleanOptional(input.unitCodeRaw, 'Kode Unit')
+  const front = cleanOptional(input.frontRaw, 'Front')
+  const shift = cleanOptional(input.shiftRaw, 'Shift')
+  const reserve = cleanOptional(input.reserveStatusRaw, 'Status')
+
+  let supervisorEmployeeId = ''
+  const rawSupNik = input.supervisorEmployeeIdRaw
+  const rawSupNikTrimmed = typeof rawSupNik === 'number' ? String(rawSupNik) : cleanStr(rawSupNik)
+  if (rawSupNikTrimmed) {
+    if (PROBLEMATIC_CELL_RE.test(rawSupNikTrimmed)) {
+      needsReview = true
+      warnings.push(`NIK Atasan sumber ${rawSupNikTrimmed} — perlu ditinjau`)
+    } else {
+      const supRes = normalizeEmployeeNik(rawSupNik, 'NIK Atasan')
+      if (!supRes.valid) {
+        invalid = true
+        issues.push({ column: 'atasan_nik', message: supRes.reason })
+        warnings.push(supRes.reason)
+      } else {
+        supervisorEmployeeId = supRes.nik
+      }
+    }
+  }
+
+  const missingOptionalFields = []
+  if (!job.value) missingOptionalFields.push('jabatan')
+  if (!supervisorEmployeeId && !supName.value) missingOptionalFields.push('atasan')
+  const incomplete = missingOptionalFields.length > 0
+  if (incomplete) {
+    needsReview = true
+    warnings.push(`Data belum lengkap (${missingOptionalFields.join(' & ')} kosong) — tetap disimpan`)
+  }
+
+  return {
+    invalid,
+    incomplete,
+    needsReview,
+    missingOptionalFields,
+    issues,
+    warnings,
+    record: {
+      employeeId: nikRes.valid ? nikRes.nik : '',
+      fullName,
+      jobTitle: job.value,
+      supervisorEmployeeId,
+      supervisorName: supName.value,
+      unitCode: unit.value,
+      front: front.value,
+      frontRaw: front.raw,
+      shift: shift.value,
+      shiftRaw: shift.raw,
+      reserveStatus: reserve.value,
+    },
+  }
 }
 
 function parseStrictNumber(value) {
@@ -158,6 +348,9 @@ export function validateImportWorkbook(buffer, schema) {
     if (name) headerIndex.set(name, idx)
   })
 
+  const sheetRange = dataSheet['!ref'] ? XLSX.utils.decode_range(dataSheet['!ref']) : { s: { r: 0, c: 0 } }
+  const isEmployeeSchema = schema.pageKey === 'master_karyawan'
+
   let totalRows = 0
   for (let i = 1; i < aoa.length; i++) {
     const rawRow = aoa[i] || []
@@ -165,6 +358,50 @@ export function validateImportWorkbook(buffer, schema) {
     if (isEmpty) continue
     totalRows += 1
     const rowNumber = i + 1
+
+    if (isEmployeeSchema) {
+      const excelRowIndex = sheetRange.s.r + i
+      const readCell = (headerName, isNikCol = false) => {
+        const idx = headerIndex.get(headerName) ?? -1
+        if (idx < 0) return ''
+        const fallback = rawRow[idx] ?? ''
+        return isNikCol
+          ? extractWorksheetNikCellValue(dataSheet, excelRowIndex, sheetRange.s.c + idx, fallback)
+          : fallback
+      }
+      const res = validateAndNormalizeEmployeeRecord({
+        employeeIdRaw: readCell('nik', true),
+        fullNameRaw: readCell('nama'),
+        jobTitleRaw: readCell('jabatan'),
+        supervisorEmployeeIdRaw: readCell('atasan_nik', true),
+        supervisorNameRaw: readCell('nama_atasan'),
+        unitCodeRaw: readCell('kode_unit'),
+        frontRaw: readCell('front'),
+        shiftRaw: readCell('shift'),
+        reserveStatusRaw: readCell('status'),
+      })
+      if (res.invalid) {
+        for (const issue of res.issues) {
+          rowIssues.push({ rowNumber, column: issue.column, message: issue.message })
+        }
+      } else {
+        validRows.push({
+          employeeId: res.record.employeeId,
+          fullName: res.record.fullName,
+          jobTitle: res.record.jobTitle,
+          supervisorEmployeeId: res.record.supervisorEmployeeId,
+          supervisorName: res.record.supervisorName,
+          unitCode: res.record.unitCode,
+          front: res.record.front,
+          shift: res.record.shift,
+          reserveStatus: res.record.reserveStatus,
+          incomplete: res.incomplete,
+          needsReview: res.needsReview,
+        })
+      }
+      continue
+    }
+
     const parsed = {}
     let rowFailed = false
 
@@ -303,10 +540,10 @@ export const SCHEMA_MASTER_KARYAWAN = {
   sheetName: 'Master_Karyawan',
   filePrefix: 'Master_Karyawan',
   columns: [
-    { key: 'employeeId', header: 'nik', type: 'string', required: true, example: 'EMP-001' },
+    { key: 'employeeId', header: 'nik', type: 'string', required: true, example: '001001', note: 'Wajib; hanya angka (0–9), nol di depan dipertahankan' },
     { key: 'fullName', header: 'nama', type: 'string', required: true, example: 'Budi Santoso' },
     { key: 'jobTitle', header: 'jabatan', type: 'string', example: 'Mandor Spraying' },
-    { key: 'supervisorEmployeeId', header: 'atasan_nik', type: 'string', example: 'EMP-000' },
+    { key: 'supervisorEmployeeId', header: 'atasan_nik', type: 'string', example: '001000', note: 'Opsional; hanya angka (0–9)' },
     { key: 'supervisorName', header: 'nama_atasan', type: 'string', example: 'Andi Wijaya' },
     { key: 'unitCode', header: 'kode_unit', type: 'string', example: 'TR-01' },
     { key: 'front', header: 'front', type: 'string', example: 'F1' },
