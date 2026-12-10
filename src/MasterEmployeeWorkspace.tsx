@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useState} from 'react'
-import {collection,doc,getDocs,getDocsFromServer,serverTimestamp,writeBatch} from 'firebase/firestore'
+import {collection,doc,getDocFromServer,getDocs,getDocsFromServer,serverTimestamp,writeBatch} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
-import {canEditAccess,canViewAccess} from './accessControl'
+import {canEditEmployeesAccess,canViewAccess} from './accessControl'
+import {getUserProfileDoc} from './userRepository'
 import type {User} from './types'
 import MasterResourceImportPanel from './MasterResourceImportPanel'
 import PageTabs from './components/PageTabs'
@@ -12,7 +13,7 @@ import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_KARYAWAN } from './excelExchange'
-import { identityKey } from './resourceMasterImport'
+import { planEmployeeImport, type ExistingEmployeeRecord } from './resourceMasterImport'
 import {buildOrgChartTree,validateSupervisorAssignment,type OrgTreeNode} from './orgChart'
 
 type Employee={
@@ -66,7 +67,7 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   const [editError,setEditError]=useState('')
   const [savingOrg,setSavingOrg]=useState(false)
 
-  const canEdit=canEditAccess(user,'data_master_employees')&&(user.role==='owner'||user.role==='asisten')
+  const canEdit=canEditEmployeesAccess(user)
 
   async function load(){
     if(!firestoreDb)return
@@ -152,91 +153,89 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
     }finally{setSavingOrg(false)}
   }
 
+  async function verifyServerEmployeeEditPermission(actorUid:string){
+    if(!firestoreDb)throw new Error('Firebase belum siap.')
+    const profileSnap=await getUserProfileDoc(actorUid,{db:firestoreDb,source:'server'})
+    const pData=profileSnap.exists()?profileSnap.data():null
+    const status=String(pData?.status||'')
+    const serverRole=String(pData?.role||'')
+    if(!pData||pData.active!==true||!['approved','APPROVED'].includes(status)){
+      throw new Error('Akun tidak aktif atau belum disetujui di server.')
+    }
+    if(serverRole==='owner')return String(pData.username||user.username||'')
+    if(!['asisten','admin','manager'].includes(serverRole)){
+      throw new Error('Peran Anda tidak diizinkan memperbarui Master Karyawan di server.')
+    }
+    const roleSnap=await getDocFromServer(doc(firestoreDb,'role_access',serverRole))
+    const perms=(roleSnap.exists()&&roleSnap.data()?.permissions&&typeof roleSnap.data().permissions==='object')
+      ?roleSnap.data().permissions as Record<string,string>:{}
+    if(perms.data_master_employees!=='edit'){
+      throw new Error('Izin Edit Master Karyawan untuk peran Anda tidak aktif di server.')
+    }
+    return String(pData.username||user.username||'')
+  }
+
   async function importEmployeesFromExcel(importedRows:Array<Record<string,unknown>>){
     if(!canEdit)throw new Error('Hak akses Edit Master Karyawan belum diberikan.')
     if(!firestoreDb||!firebaseAuth?.currentUser)throw new Error('Firebase belum siap.')
     const actorUid=firebaseAuth.currentUser.uid
+    const actorUsername=await verifyServerEmployeeEditPermission(actorUid)
     const snap=await getDocsFromServer(collection(firestoreDb,'master_employees'))
-    const working:Employee[]=snap.docs.map(x=>{const d=x.data();return{
+    const existingList:ExistingEmployeeRecord[]=snap.docs.map(x=>{const d=x.data();return{
       id:x.id,employeeId:txt(d.employeeId),fullName:txt(d.fullName),jobTitle:txt(d.jobTitle),
-      joinDate:txt(d.joinDate),unitCode:txt(d.unitCode),reserveStatus:txt(d.sourceReserveStatus),
-      implement:txt(d.implement),front:txt(d.front),frontRaw:txt(d.frontRaw),
-      shift:txt(d.shift),shiftRaw:txt(d.shiftRaw),
+      unitCode:txt(d.unitCode),reserveStatus:txt(d.sourceReserveStatus),
+      front:txt(d.front),shift:txt(d.shift),
       supervisorEmployeeId:txt(d.supervisorEmployeeId),supervisorName:txt(d.supervisorName),
-      workGroup:txt(d.workGroup),needsReview:d.needsReview===true||!txt(d.employeeId),
     }})
-    const existingDocIds=new Set<string>(working.map(e=>e.id))
-    const byNik=new Map<string,Employee>()
-    for(const e of working)if(e.employeeId)byNik.set(e.employeeId.toUpperCase(),e)
-    let skipped=0
-    const staged=new Map<string,Employee>()
-    // Pass 1: register all imported candidates so supervisors listed later in the sheet resolve cleanly.
-    for(const item of importedRows){
-      const nik=txt(item.employeeId).toUpperCase()
-      const fullName=txt(item.fullName)
-      if(!nik||!fullName){skipped++;continue}
-      const existing=byNik.get(nik)
-      const docId=existing?.id||('emp-'+identityKey(nik).toLowerCase())
-      const supNik=txt(item.supervisorEmployeeId).toUpperCase()
-      const candidate:Employee={
-        id:docId,employeeId:nik,fullName,jobTitle:txt(item.jobTitle),joinDate:existing?.joinDate||'',
-        unitCode:txt(item.unitCode),reserveStatus:txt(item.reserveStatus)||existing?.reserveStatus||'',
-        implement:existing?.implement||'',front:txt(item.front),frontRaw:txt(item.front),
-        shift:txt(item.shift),shiftRaw:txt(item.shift),
-        supervisorEmployeeId:supNik,supervisorName:txt(item.supervisorName),
-        workGroup:existing?.workGroup||'',needsReview:false,
-      }
-      if(!existing)working.push(candidate)
-      else Object.assign(existing,candidate)
-      byNik.set(nik,candidate)
-      staged.set(docId,candidate)
-    }
-    // Pass 2: block self-reference or reporting cycles among known employees, without dropping valid NIK+Nama rows whose optional supervisor is not imported yet.
-    const toWrite:Employee[]=[]
-    for(const candidate of staged.values()){
-      if(candidate.supervisorEmployeeId){
-        if(candidate.supervisorEmployeeId===candidate.employeeId){skipped++;continue}
-        if(byNik.has(candidate.supervisorEmployeeId)){
-          const check=validateSupervisorAssignment(working,candidate.id,candidate.supervisorEmployeeId)
-          if(!check.ok){skipped++;continue}
-        }
-      }
-      toWrite.push(candidate)
-    }
-    // Pass 3: commit in chunked batches complying strictly with master_employees create/update rules.
+    // Pass 1 & Pass 2 via unified planner: Impor Balik Excel khusus memperbarui karyawan eksisting.
+    const plan=planEmployeeImport(
+      importedRows.map((item,idx)=>({
+        rowNumber:typeof item.rowNumber==='number'?item.rowNumber:idx+2,
+        employeeId:item.employeeId,
+        fullName:item.fullName,
+        jobTitle:item.jobTitle,
+        supervisorEmployeeId:item.supervisorEmployeeId,
+        supervisorName:item.supervisorName,
+        unitCode:item.unitCode,
+        front:item.front,
+        shift:item.shift,
+        reserveStatus:item.reserveStatus,
+      })),
+      existingList,
+      'update_existing',
+    )
     let applied=0
-    for(let i=0;i<toWrite.length;i+=70){
-      const chunk=toWrite.slice(i,i+70)
+    for(let i=0;i<plan.toWrite.length;i+=70){
+      const chunk=plan.toWrite.slice(i,i+70)
       const batch=writeBatch(firestoreDb)
       for(const candidate of chunk){
-        const supEmp=candidate.supervisorEmployeeId?byNik.get(candidate.supervisorEmployeeId):undefined
-        const supName=supEmp?.fullName||candidate.supervisorName
-        const ref=doc(firestoreDb,'master_employees',candidate.id)
-        if(existingDocIds.has(candidate.id)){
-          batch.update(ref,{
-            employeeId:candidate.employeeId,fullName:candidate.fullName,jobTitle:candidate.jobTitle,
-            supervisorEmployeeId:candidate.supervisorEmployeeId,supervisorName:supName,
-            front:candidate.front,shift:candidate.shift,unitCode:candidate.unitCode,
-            ...(candidate.reserveStatus?{sourceReserveStatus:candidate.reserveStatus}:{}),
-            updatedByUid:actorUid,updatedBy:user.username,updatedAt:serverTimestamp(),
-          })
-        }else{
-          batch.set(ref,{
-            employeeId:candidate.employeeId,fullName:candidate.fullName,jobTitle:candidate.jobTitle,
-            supervisorEmployeeId:candidate.supervisorEmployeeId,supervisorName:supName,
-            front:candidate.front,frontRaw:candidate.front,shift:candidate.shift,shiftRaw:candidate.shift,
-            unitCode:candidate.unitCode,sourceReserveStatus:candidate.reserveStatus,
-            identityStatus:'HAS_ID',needsReview:false,active:true,importSource:'Impor Balik Excel',
-            createdByUid:actorUid,createdBy:user.username,createdAt:serverTimestamp(),
-            updatedByUid:actorUid,updatedBy:user.username,updatedAt:serverTimestamp(),
-          })
-        }
+        const ref=doc(firestoreDb,'master_employees',candidate.docId)
+        batch.update(ref,{
+          employeeId:candidate.employeeId,fullName:candidate.fullName,jobTitle:candidate.jobTitle,
+          supervisorEmployeeId:candidate.supervisorEmployeeId,supervisorName:candidate.supervisorName,
+          front:candidate.front,shift:candidate.shift,unitCode:candidate.unitCode,
+          ...(candidate.reserveStatus?{sourceReserveStatus:candidate.reserveStatus}:{}),
+          incomplete:candidate.incomplete,needsReview:candidate.needsReview,
+          updatedByUid:actorUid,updatedBy:actorUsername,updatedAt:serverTimestamp(),
+        })
       }
       await batch.commit()
       applied+=chunk.length
     }
     await load()
-    return {applied,skipped,message:`Impor Master Karyawan selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati (tidak valid/siklus atasan)`:''}.`}
+    const rejectedItems=plan.rejected.map(r=>({
+      rowNumber:r.rowNumber,
+      identifier:[r.nik,r.fullName].filter(Boolean).join(' · ')||'—',
+      reason:r.reason,
+    }))
+    return {
+      applied,
+      skipped:rejectedItems.length,
+      totalRead:plan.totalRead,
+      incompleteCount:plan.incompleteCount,
+      rejectedItems,
+      message:`Impor Balik Excel selesai — Terbaca: ${plan.totalRead}, Diperbarui: ${applied}, Ditolak: ${rejectedItems.length}${plan.incompleteCount?` (${plan.incompleteCount} belum lengkap tetap tersimpan)`:''}.`,
+    }
   }
 
   if(!canViewAccess(user,'data_master_employees'))return <p>Anda belum memiliki akses Master Karyawan.</p>
@@ -251,11 +250,12 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
           allRows={rows as unknown as Array<Record<string,unknown>>}
           filteredRows={filtered as unknown as Array<Record<string,unknown>>}
           user={user}
+          importHint="Khusus memperbarui data karyawan yang sudah terdaftar berdasarkan NIK (validasi atasan dua tahap). NIK yang belum terdaftar akan ditolak — gunakan tombol 'Import Karyawan' untuk menambah karyawan baru."
           onStatus={setMessage}
           onImportRows={canEdit?importEmployeesFromExcel:undefined}
         />
         <button type="button" disabled={busy} onClick={()=>void load()}>↻ Refresh</button>
-        <button type="button" onClick={()=>setShowImport(v=>!v)}>{showImport?'Tutup Import':'Import Karyawan'}</button>
+        {canEdit&&<button type="button" onClick={()=>setShowImport(v=>!v)}>{showImport?'Tutup Import':'Import Karyawan'}</button>}
       </div>
     </div>
 
@@ -270,7 +270,7 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
     />
 
     {message&&<p className="alert" role="status">{message}</p>}
-    {showImport&&<MasterResourceImportPanel user={user} kind="employee" onImported={()=>void load()}/>}
+    {canEdit&&showImport&&<MasterResourceImportPanel user={user} kind="employee" onImported={()=>void load()}/>}
 
     {editing&&<div className="panel form-stack" style={{marginBottom:12}}>
       <h3>Atur Jabatan &amp; Atasan Langsung — {editing.fullName}</h3>
