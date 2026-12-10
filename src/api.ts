@@ -6,48 +6,42 @@ import type {ApiResponse, MasterData, QcRecord} from './types'
 import {firebaseAuth, firestoreDb} from './firebase'
 import {getUserProfileDoc, listAllUsersFromServer} from './userRepository'
 import {formatWitTimestamp} from './witTime'
-
-const ACTIVITY_LOG_CACHE_PREFIX='qc_activity_logs_last_sync_v1:'
+import {isOfflineError} from './firestoreOfflineRead'
+import {
+  clearActivityLogsOfflineCopies,
+  readActivityLogsOfflineCopy,
+  writeActivityLogsOfflineCopy,
+  type ActivityLogsCacheStatus,
+} from './activityLogsOfflineCache.mjs'
 
 export type ActivityLogsResponse=ApiResponse<Record<string,unknown>[]> & {
   fromCache?:boolean
   syncedAtWit?:string
+  cacheStatus?:ActivityLogsCacheStatus|'online'
+  cacheError?:string
 }
 
-function readCachedActivityLogs(uid:string):{syncedAtWit:string;logs:Record<string,unknown>[]}|null{
-  try{
-    if(typeof localStorage==='undefined'||!uid)return null
-    const raw=localStorage.getItem(ACTIVITY_LOG_CACHE_PREFIX+uid)
-    if(!raw)return null
-    const parsed=JSON.parse(raw) as {syncedAtWit?:unknown;logs?:unknown}
-    if(!Array.isArray(parsed?.logs))return null
-    const sanitized=sanitizeAuditLogsForOfflineCache(parsed.logs as Record<string,unknown>[]) as unknown as Record<string,unknown>[]
-    return {syncedAtWit:String(parsed.syncedAtWit||''),logs:sanitized}
-  }catch{
-    return null
-  }
-}
-
-function writeCachedActivityLogs(uid:string,logs:Record<string,unknown>[],syncedAtWit:string){
-  try{
-    if(typeof localStorage==='undefined'||!uid)return
-    const minimal=sanitizeAuditLogsForOfflineCache(logs)
-    localStorage.setItem(ACTIVITY_LOG_CACHE_PREFIX+uid,JSON.stringify({syncedAtWit,logs:minimal}))
-  }catch{
-    // Ignore browser storage quota errors; online view still works.
-  }
+export type ActivityLogsLoadOptions={
+  uid?:string
+  offlineOnly?:boolean
 }
 
 export function clearCachedActivityLogs(){
-  try{
-    if(typeof localStorage==='undefined')return
-    const keys:string[]=[]
-    for(let i=0;i<localStorage.length;i++){
-      const k=localStorage.key(i)
-      if(k&&k.startsWith(ACTIVITY_LOG_CACHE_PREFIX))keys.push(k)
-    }
-    for(const k of keys)localStorage.removeItem(k)
-  }catch{}
+  clearActivityLogsOfflineCopies()
+}
+
+function buildOfflineLogsResponse(uid:string):ActivityLogsResponse{
+  const copy=readActivityLogsOfflineCopy(uid)
+  return {
+    ok:copy.status!=='read_error',
+    data:copy.logs,
+    logs:copy.logs,
+    fromCache:true,
+    syncedAtWit:copy.syncedAtWit,
+    cacheStatus:copy.status,
+    cacheError:copy.errorMessage||undefined,
+    message:copy.errorMessage||undefined,
+  }
 }
 
 async function records():Promise<ApiResponse<QcRecord[]>>{
@@ -71,14 +65,13 @@ async function records():Promise<ApiResponse<QcRecord[]>>{
 export const qcApi={
   masterData:async ():Promise<ApiResponse<MasterData>>=>({ok:true,data:await loadQcMasterDataFirestore()}),
   records,
-  logs:async ():Promise<ActivityLogsResponse>=>{
-    const offline=typeof navigator!=='undefined'&&!navigator.onLine
-    const currentUid=firebaseAuth?.currentUser?.uid||''
+  logs:async (options?:ActivityLogsLoadOptions):Promise<ActivityLogsResponse>=>{
+    const offline=Boolean(options?.offlineOnly)||(typeof navigator!=='undefined'&&!navigator.onLine)
+    const currentUid=String(options?.uid||firebaseAuth?.currentUser?.uid||'').trim()
     if(offline){
-      const cached=readCachedActivityLogs(currentUid)
-      if(cached)return {ok:true,data:cached.logs,logs:cached.logs,fromCache:true,syncedAtWit:cached.syncedAtWit}
-      return {ok:true,data:[],logs:[],fromCache:true,syncedAtWit:''}
+      return buildOfflineLogsResponse(currentUid)
     }
+    try{
     const user=await readApprovedFirebaseSession()
     if(!firestoreDb||!user.firebaseUid||(user.role!=='owner'&&!['view','edit'].includes(user.permissions?.qc_logs||'')))throw Error('Akses Activity Logs ditolak.')
     const db=firestoreDb
@@ -192,8 +185,15 @@ export const qcApi={
     const logs=[...baseLogs,...employeeOrgLogs,...ubahLogs,...hapusLogs,...batchLogs,...systemActivityLogs]
       .filter(item=>{const key=String(item.AuditId||'');if(!key||seen.has(key))return false;seen.add(key);return true})
       .sort((a,b)=>String(b.Timestamp||'').localeCompare(String(a.Timestamp||'')))
-    const syncedAtWit=formatWitTimestamp(Date.now())
-    writeCachedActivityLogs(user.firebaseUid,logs,syncedAtWit)
-    return {ok:true,data:logs,logs,fromCache:false,syncedAtWit}
+    const nowMs=Date.now()
+    const minimalOfflineSummary=sanitizeAuditLogsForOfflineCache(logs) as unknown as Record<string,unknown>[]
+    const syncedAtWit=writeActivityLogsOfflineCopy(user.firebaseUid,minimalOfflineSummary,{nowMs})||formatWitTimestamp(nowMs)
+    return {ok:true,data:logs,logs,fromCache:false,syncedAtWit,cacheStatus:'online'}
+    }catch(error){
+      if(isOfflineError(error)){
+        return buildOfflineLogsResponse(currentUid)
+      }
+      throw error
+    }
   },
 }

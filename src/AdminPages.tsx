@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { collection, doc, getDocs, limit, orderBy, query as fsQuery, serverTimestamp, setDoc } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
 import { qcApi } from './api'
@@ -10,7 +10,13 @@ import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { canSyncVerifiedNativeUid, NativeOfflineContext } from './nativeOfflineRuntime'
+import {
+  describeActivityLogsOfflineState,
+  type ActivityLogsCacheStatus,
+} from './activityLogsOfflineCache.mjs'
 import type { User } from './types'
+import './activity-logs.css'
 
 type SoftDeleteRow = {
   id: string
@@ -42,6 +48,8 @@ const logDateKeyWit = (value: unknown): string => {
 }
 
 export function ActivityLogs({ user }: { user?: User }) {
+  const retainedOffline = useContext(NativeOfflineContext)
+  const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine))
   const [logs, setLogs] = useState<Record<string, unknown>[]>([])
   const [deletedRows, setDeletedRows] = useState<SoftDeleteRow[]>([])
   const [busy, setBusy] = useState(false)
@@ -54,18 +62,69 @@ export function ActivityLogs({ user }: { user?: User }) {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [fromCache, setFromCache] = useState(false)
+  const [cacheStatus, setCacheStatus] = useState<ActivityLogsCacheStatus | 'online'>('online')
+  const [cacheError, setCacheError] = useState('')
   const [syncedAtWit, setSyncedAtWit] = useState('')
   const [message, setMessage] = useState('')
   const canRestore = Boolean(user && canModifyFinalRecord(user))
+  const isOffline = !browserOnline || retainedOffline
 
-  async function load() {
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handleOnline = () => setBrowserOnline(true)
+    const handleOffline = () => setBrowserOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  async function load(trigger: 'initial' | 'manual' = 'initial') {
+    const offlineOnly = !browserOnline || retainedOffline
     setBusy(true); setMessage('')
     try {
-      const result = await qcApi.logs()
-      setLogs((result.logs || result.data || []) as Record<string, unknown>[])
-      setFromCache(Boolean(result.fromCache))
-      setSyncedAtWit(String(result.syncedAtWit || ''))
-      if (canRestore && firestoreDb && !result.fromCache && navigator.onLine) {
+      const result = await qcApi.logs({ uid: user?.firebaseUid, offlineOnly })
+      const nextLogs = (result.logs || result.data || []) as Record<string, unknown>[]
+      const nextFromCache = Boolean(result.fromCache)
+      const nextSyncedAtWit = String(result.syncedAtWit || '')
+      const nextStatus: ActivityLogsCacheStatus | 'online' =
+        result.cacheStatus || (nextFromCache ? (nextSyncedAtWit ? 'cached' : 'never_synced') : 'online')
+      const nextCacheError = String(result.cacheError || '')
+
+      setLogs(nextLogs)
+      setFromCache(nextFromCache)
+      setSyncedAtWit(nextSyncedAtWit)
+      setCacheStatus(nextStatus)
+      setCacheError(nextCacheError)
+
+      if (nextFromCache || offlineOnly) {
+        setDeletedRows([])
+      }
+
+      if (trigger === 'manual') {
+        if (offlineOnly) {
+          if (nextStatus === 'read_error') {
+            setMessage(nextCacheError || 'Gagal membaca salinan riwayat di perangkat.')
+          } else if (nextStatus === 'never_synced') {
+            setMessage('Belum ada salinan riwayat yang tersimpan di perangkat ini. Sambungkan internet untuk memuat dari server.')
+          } else {
+            setMessage(`Salinan perangkat dibaca ulang (${nextLogs.length} ringkasan log · tersinkron terakhir ${nextSyncedAtWit || 'waktu belum tercatat'}).`)
+          }
+        } else if (!nextFromCache) {
+          setMessage(`Riwayat dimuat ulang dari server (${nextLogs.length} log${nextSyncedAtWit ? ` · ${nextSyncedAtWit}` : ''}).`)
+        } else if (nextStatus === 'read_error') {
+          setMessage(nextCacheError || 'Koneksi terputus dan salinan riwayat di perangkat gagal dibaca.')
+        } else if (nextStatus === 'never_synced') {
+          setMessage('Koneksi belum terjangkau dan riwayat belum pernah tersalin ke perangkat ini.')
+        } else {
+          setMessage(`Koneksi belum terjangkau; menampilkan salinan terakhir di perangkat (${nextSyncedAtWit || 'waktu belum tercatat'}).`)
+        }
+      }
+
+      const canReadServerRestores = canRestore && !nextFromCache && !offlineOnly && (canSyncVerifiedNativeUid(user?.firebaseUid) || navigator.onLine)
+      if (canReadServerRestores && firestoreDb) {
         const snap = await getDocs(fsQuery(collection(firestoreDb, 'rekaman_hapus'), orderBy('waktu', 'desc'), limit(100))).catch(() => null)
         if (snap) {
           setDeletedRows(snap.docs.map(d => {
@@ -87,7 +146,7 @@ export function ActivityLogs({ user }: { user?: User }) {
     catch (error) { setMessage(error instanceof Error ? error.message : 'Gagal memuat activity logs') }
     finally { setBusy(false) }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load('initial') }, [user?.firebaseUid])
 
   async function restoreDeleted(item: SoftDeleteRow) {
     if (!user || !canRestore || !firestoreDb) return
@@ -116,7 +175,7 @@ export function ActivityLogs({ user }: { user?: User }) {
         alasan: reason.trim(),
       })
       setMessage(`Rekaman ${item.tabel} · ${item.idRekaman} berhasil dipulihkan dan dicatat di Activity Logs.`)
-      await load()
+      await load('initial')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Gagal memulihkan rekaman.')
     } finally {
@@ -144,18 +203,54 @@ export function ActivityLogs({ user }: { user?: User }) {
   })
   const activeSoftDeleted = useMemo(() => deletedRows.filter(r => !r.dipulihkanOleh && (RESTORABLE_TABLES.has(r.tabel) || r.tabel === 'qc_records')), [deletedRows])
   const hasFilters = Boolean(query || actorFilter !== 'ALL' || actionFilter !== 'ALL' || sourceFilter !== 'ALL' || dateFrom || dateTo)
+  const offlineUi = useMemo(() => describeActivityLogsOfflineState({
+    isOffline,
+    fromCache,
+    cacheStatus,
+    syncedAtWit,
+    rowCount: logs.length,
+    errorMessage: cacheError,
+  }), [isOffline, fromCache, cacheStatus, syncedAtWit, logs.length, cacheError])
+  const emptyCellMessage = !hasFilters && (fromCache || isOffline)
+    ? offlineUi.emptyStateText
+    : 'Tidak ada log yang cocok.'
+  const emptyCellClass = !hasFilters && cacheStatus === 'read_error'
+    ? 'empty is-read-error-empty'
+    : !hasFilters && (cacheStatus === 'never_synced' || (fromCache && logs.length === 0))
+      ? 'empty is-honest-offline-empty'
+      : 'empty'
 
-  return <section>
-    <div className="section-head">
+  return <section className="activity-logs-page">
+    <div className="section-head activity-logs-head">
       <div>
         <div className="eyebrow">AUDIT TRAIL TERPADU (WIT) · HANYA-BACA PERMANEN</div>
         <h2>Riwayat &amp; Jejak Aktivitas</h2>
       </div>
-      <YinYangRefreshButton busy={busy} label="Refresh" onClick={() => void load()} />
+      <div className="activity-logs-head-actions" data-reload-mode={offlineUi.reloadMode}>
+        <YinYangRefreshButton
+          busy={busy}
+          label={offlineUi.reloadLabel}
+          title={offlineUi.reloadTitle}
+          className={`activity-logs-refresh-btn ${offlineUi.reloadMode === 'offline-cache' ? 'is-offline-cache' : 'is-online-server'}`}
+          onClick={() => void load('manual')}
+        />
+      </div>
     </div>
     <p>Menampilkan jejak aktivitas sesuai ruang lingkup (operasional QC, perubahan pengguna/peran/persetujuan akun, perubahan jabatan/atasan karyawan, rekaman final, hapus lembut, serta riwayat sistem). Semua waktu dalam WIT (UTC+9) dan bersifat hanya-tambah.</p>
-    {fromCache && <div className="alert" role="status">Mode offline · menampilkan ringkasan riwayat terakhir tersinkron (pelaku, tindakan, waktu{syncedAtWit ? ` · ${syncedAtWit}` : ''}). Rincian sebelum → sesudah hanya dimuat saat online.</div>}
-    {message && <div className="alert" role="status">{message}</div>}
+    {offlineUi.showBanner && (
+      <div
+        className={`activity-logs-cache-banner is-${offlineUi.bannerTone}`}
+        role={offlineUi.bannerRole}
+        data-cache-state={offlineUi.status}
+      >
+        <div className="activity-logs-cache-banner-top">
+          <span className="activity-logs-cache-badge">{offlineUi.badgeLabel}</span>
+          {syncedAtWit && <span className="activity-logs-cache-sync-time">Sinkronisasi terakhir: {syncedAtWit}</span>}
+        </div>
+        <p>{offlineUi.bannerText}</p>
+      </div>
+    )}
+    {message && <div className="alert" role={cacheStatus === 'read_error' ? 'alert' : 'status'}>{message}</div>}
     <div className="filters">
       <input placeholder="Cari pelaku, aksi, target, nilai sebelum/sesudah…" value={query} onChange={(e) => setQuery(e.target.value)} />
       <select aria-label="Filter pelaku" value={actorFilter} onChange={(e) => setActorFilter(e.target.value)}>
@@ -175,7 +270,7 @@ export function ActivityLogs({ user }: { user?: User }) {
       {hasFilters && <button type="button" onClick={() => { setQuery(''); setActorFilter('ALL'); setActionFilter('ALL'); setSourceFilter('ALL'); setDateFrom(''); setDateTo('') }}>Reset</button>}
       <span className="badge">{filtered.length} log</span>
     </div>
-    {canRestore && !fromCache && activeSoftDeleted.length > 0 && <div className="panel" style={{ marginBottom: 16 }}>
+    {canRestore && !fromCache && !isOffline && activeSoftDeleted.length > 0 && <div className="panel" style={{ marginBottom: 16 }}>
       <h3 style={{ marginTop: 0 }}>Rekaman Terhapus (Soft-Delete) · Dapat Dipulihkan ({activeSoftDeleted.length})</h3>
       <p className="muted">Penghapusan bersifat lembut. Owner atau peran dengan izin <code>ubah_rekaman_final</code> dapat memulihkan rekaman berikut.</p>
       <div className="table-wrap">
@@ -194,7 +289,12 @@ export function ActivityLogs({ user }: { user?: User }) {
         </table>
       </div>
     </div>}
-    <div className="table-wrap activity-log-table" data-readonly-audit="true"><table><thead><tr><th>Waktu (WIT)</th><th>Pelaku</th><th>Role</th><th>Tindakan</th><th>Rincian / Sebelum → Sesudah</th><th>Perangkat</th><th>Sumber</th></tr></thead><tbody>{busy && !logs.length ? <TableSkeletonRows columns={7} label="Memuat riwayat aktivitas…" /> : logPager.visibleRows.map((log, i) => <tr key={String(log.AuditId || i)}><td><span className="log-time">{formatLogTime(log.Timestamp)}</span></td><td>{String(log.FullName || log.Username || '-')}<br /><small>{String(log.Username || '')}</small></td><td>{String(log.Role || '-')}</td><td>{String(log.ActionType || '-')}</td><td>{log.OfflineSummaryOnly ? <span className="muted">Rincian sebelum → sesudah hanya dimuat saat online</span> : String(log.Description || '-')}</td><td>{String(log.IP_Device || '-')}</td><td>{String(log.Source || '-')}</td></tr>)}{!busy && !filtered.length && <tr><td colSpan={7} className="empty">Tidak ada log yang cocok.</td></tr>}</tbody></table></div>
+    <div className="table-wrap activity-log-table" data-readonly-audit="true"><table><thead><tr><th>Waktu (WIT)</th><th>Pelaku</th><th>Role</th><th>Tindakan</th><th>Rincian / Sebelum → Sesudah</th><th>Perangkat</th><th>Sumber</th></tr></thead><tbody>{busy && !logs.length ? <TableSkeletonRows columns={7} label="Memuat riwayat aktivitas…" /> : logPager.visibleRows.map((log, i) => {
+      const isOfflineSummaryRow = Boolean(fromCache || log.OfflineSummaryOnly)
+      const displayActor = String(log.FullName || log.Username || '-')
+      const usernameSub = String(log.Username || '')
+      return <tr key={String(log.AuditId || i)}><td><span className="log-time">{formatLogTime(log.Timestamp)}</span></td><td>{displayActor}{usernameSub && usernameSub !== displayActor && <><br /><small>{usernameSub}</small></>}</td><td>{isOfflineSummaryRow ? '-' : String(log.Role || '-')}</td><td>{String(log.ActionType || '-')}</td><td>{isOfflineSummaryRow ? <span className="activity-log-offline-detail">Rincian sebelum → sesudah hanya dimuat saat online — nilai baru tersedia setelah kembali online.</span> : String(log.Description || '-')}</td><td>{isOfflineSummaryRow ? '-' : String(log.IP_Device || '-')}</td><td>{String(log.Source || '-')}</td></tr>
+    })}{!busy && !filtered.length && <tr><td colSpan={7} className={emptyCellClass}>{emptyCellMessage}</td></tr>}</tbody></table></div>
     <TablePaginationFooter
       visibleCount={logPager.visibleCount}
       totalCount={logPager.totalCount}

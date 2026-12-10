@@ -1,0 +1,235 @@
+/*
+ * Riwayat & Jejak Aktivitas — Offline copy indicator, accessible detail notice,
+ * and 360px touch-friendly layout (min 44px touch targets, WCAG AA/AAA contrast).
+ */
+
+.activity-logs-page {
+  overflow-x: clip;
+}
+
+.activity-logs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.activity-logs-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.activity-logs-refresh-btn.yin-refresh-button {
+  min-height: 44px !important;
+  padding: 9px 14px !important;
+  font-size: 0.875rem !important;
+  font-weight: 700 !important;
+  border-radius: 12px !important;
+}
+
+.activity-logs-refresh-btn.is-offline-cache.yin-refresh-button {
+  border-color: #84b49a !important;
+  background: var(--hijau-lembut, #e7f3ec) !important;
+  color: var(--hijau-gelap, #0e5636) !important;
+}
+
+.activity-logs-refresh-btn.is-offline-cache.yin-refresh-button:hover:not(:disabled) {
+  border-color: var(--hijau-utama, #16794a) !important;
+  background: #d7ece0 !important;
+  color: #093d24 !important;
+}
+
+.activity-logs-refresh-btn.is-online-server.yin-refresh-button {
+  border-color: #7ea3df !important;
+  background: #eef4ff !important;
+  color: #123770 !important;
+}
+
+.activity-logs-refresh-btn.is-online-server.yin-refresh-button:hover:not(:disabled) {
+  border-color: #2256d8 !important;
+  background: #dfeaff !important;
+  color: #0c2754 !important;
+}
+
+.activity-logs-cache-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--garis, #e2e8e4);
+  font-size: 0.9rem;
+  line-height: 1.48;
+}
+
+.activity-logs-cache-banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.activity-logs-cache-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.activity-logs-cache-sync-time {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.activity-logs-cache-banner p {
+  margin: 0;
+}
+
+.activity-logs-cache-banner.is-cached {
+  background: var(--hijau-lembut, #e7f3ec);
+  border-color: #7eb598;
+  color: var(--teks, #1b2a22);
+}
+
+.activity-logs-cache-banner.is-cached .activity-logs-cache-badge {
+  background: var(--hijau-gelap, #0e5636);
+  color: #ffffff;
+}
+
+.activity-logs-cache-banner.is-never-synced {
+  background: var(--kuning-lembut, #fef7e0);
+  border-color: #d79c18;
+  color: #462e00;
+}
+
+.activity-logs-cache-banner.is-never-synced .activity-logs-cache-badge {
+  background: #7a5200;
+  color: #ffffff;
+}
+
+.activity-logs-cache-banner.is-read-error {
+  background: var(--merah-lembut, #fdecec);
+  border-color: #cf5b52;
+  color: #6d1913;
+}
+
+.activity-logs-cache-banner.is-read-error .activity-logs-cache-badge {
+  background: var(--merah, #c0392b);
+  color: #ffffff;
+}
+
+.activity-logs-cache-banner.is-reconnect-ready {
+  background: #eaf2ff;
+  border-color: #6f98e0;
+  color: #133163;
+}
+
+.activity-logs-cache-banner.is-reconnect-ready .activity-logs-cache-badge {
+  background: #173f9f;
+  color: #ffffff;
+}
+
+.activity-log-offline-detail {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid #ddb85c;
+  background: var(--kuning-lembut, #fef7e0);
+  color: #462e00;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.activity-log-table {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.activity-log-table td.empty {
+  padding: 18px 14px;
+  color: var(--teks, #1b2a22);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.activity-log-table td.empty.is-honest-offline-empty {
+  background: var(--kuning-lembut, #fef7e0);
+  color: #462e00;
+}
+
+.activity-log-table td.empty.is-read-error-empty {
+  background: var(--merah-lembut, #fdecec);
+  color: #6d1913;
+}
+
+.activity-logs-page .filters button {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+html[data-contrast="high"] .activity-logs-cache-banner,
+html[data-contrast="high"] .activity-log-offline-detail {
+  border-width: 2px;
+}
+
+@media (max-width: 480px) {
+  .activity-logs-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .activity-logs-head-actions {
+    width: 100%;
+  }
+
+  .activity-logs-refresh-btn.yin-refresh-button {
+    width: 100% !important;
+    min-height: 44px !important;
+    justify-content: center;
+  }
+
+  .activity-logs-page .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .activity-logs-page .filters input,
+  .activity-logs-page .filters select,
+  .activity-logs-page .filters button {
+    width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+    box-sizing: border-box;
+  }
+
+  .activity-logs-page .filters .badge {
+    justify-self: start;
+    padding: 6px 10px;
+    font-size: 0.85rem;
+  }
+
+  .activity-logs-cache-banner {
+    padding: 11px 12px;
+    font-size: 0.88rem;
+  }
+
+  .activity-log-offline-detail {
+    min-width: 190px;
+    font-size: 0.82rem;
+  }
+
+  .activity-log-table td.empty {
+    text-align: left;
+  }
+}
