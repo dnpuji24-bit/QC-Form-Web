@@ -842,21 +842,31 @@ service cloud.firestore {
       allow read: if activeUser() && canViewKey('data_master_employees',['owner','manager','asisten']);
       allow create: if activeUser() && role() in ['owner','asisten']
         && canEditKey('data_master_employees',['owner'])
-        && request.resource.data.keys().hasAll(['employeeId','fullName','createdByUid','createdAt'])
+        && request.resource.data.keys().hasAll(['employeeId','fullName','createdByUid','createdBy','createdAt'])
         && request.resource.data.employeeId is string
+        && request.resource.data.employeeId.matches('^[0-9]{1,30}$')
         && request.resource.data.fullName is string
-        && request.resource.data.fullName.size() > 0
+        && request.resource.data.fullName.trim().size() > 0
         && request.resource.data.fullName.size() < 200
         && (!request.resource.data.keys().hasAny(['jobTitle']) || request.resource.data.jobTitle is string)
+        && (!request.resource.data.keys().hasAny(['supervisorEmployeeId'])
+          || (request.resource.data.supervisorEmployeeId is string
+            && (request.resource.data.supervisorEmployeeId == '' || request.resource.data.supervisorEmployeeId.matches('^[0-9]{1,30}$'))))
         && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdBy is string
+        && request.resource.data.createdBy.trim().size() > 0
         && request.resource.data.createdAt == request.time;
       allow update: if activeUser() && role() in ['owner','asisten']
         && canEditKey('data_master_employees',['owner'])
         && request.resource.data.employeeId is string
+        && request.resource.data.employeeId.matches('^[0-9]{1,30}$')
         && request.resource.data.fullName is string
-        && request.resource.data.fullName.size() > 0
+        && request.resource.data.fullName.trim().size() > 0
         && request.resource.data.fullName.size() < 200
         && (!request.resource.data.keys().hasAny(['jobTitle']) || request.resource.data.jobTitle is string)
+        && (!request.resource.data.keys().hasAny(['supervisorEmployeeId'])
+          || (request.resource.data.supervisorEmployeeId is string
+            && (request.resource.data.supervisorEmployeeId == '' || request.resource.data.supervisorEmployeeId.matches('^[0-9]{1,30}$'))))
         && request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '')
         && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null);
       allow delete: if false;

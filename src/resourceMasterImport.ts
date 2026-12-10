@@ -2,12 +2,14 @@
  * or equating implement capacity/QTY with a count of physical units.
  * No source rows are committed into the app bundle.
  */
+import { normalizeEmployeeNik, validateAndNormalizeEmployeeRecord } from './excelExchangeCore.mjs'
+
 export type ImportKind='employee'|'unit'
 export type EmployeeImportRow={
   rowNumber:number;employeeId:string;fullName:string;joinDate:string;jobTitle:string;
   unitCode:string;reserveStatus:string;implement:string;remarks:string;front:string;
   frontRaw:string;shift:string;shiftRaw:string;workGroup:string;equipmentType:string;
-  supervisorEmployeeId:string;supervisorName:string;warnings:string[];invalid:boolean
+  supervisorEmployeeId:string;supervisorName:string;incomplete:boolean;warnings:string[];invalid:boolean
 }
 export type UnitImportRow={
   rowNumber:number;code:string;implement:string;equipmentType:string;brand:string;
@@ -17,10 +19,16 @@ export type UnitImportRow={
 }
 export type ParsedImport={kind:ImportKind;sheetName:string;headerRow:number;employees:EmployeeImportRow[];units:UnitImportRow[]}
 type EmployeeSheetFormat='legacy_ods'|'standard_template'
-const val=(x:unknown)=>String(x??'').trim()
+const INVISIBLE_RE=/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g
+const val=(x:unknown)=>String(x??'').replace(INVISIBLE_RE,'').trim()
 const normalized=(x:unknown)=>val(x).normalize('NFKC').toUpperCase().replace(/\s+/g,' ')
-const key=(x:unknown)=>normalized(x).replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'')
-export const identityKey=key
+const rawKey=(x:unknown)=>normalized(x).replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'')
+export const identityKey=(x:unknown)=>{
+  const nikRes=normalizeEmployeeNik(x)
+  if(nikRes.valid)return nikRes.nik
+  return rawKey(x)
+}
+export { normalizeEmployeeNik }
 function dateIso(raw:string){
   if(!raw)return''
   const parts=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw)
@@ -30,7 +38,6 @@ function dateIso(raw:string){
   if(check.getUTCFullYear()!==year||check.getUTCMonth()+1!==month||check.getUTCDate()!==day)return''
   return String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0')
 }
-const problematic=(v:string)=>/^(#N\/A|N\/A|#REF!|#VALUE!)$/i.test(v)
 function headerMatch(rows:unknown[][],kind:ImportKind):{index:number;format?:EmployeeSheetFormat}{
   for(let index=0;index<Math.min(rows.length,25);index++){
     const first=normalized(rows[index]?.[0]),second=normalized(rows[index]?.[1]),third=normalized(rows[index]?.[2])
@@ -57,43 +64,44 @@ export function parseResourceRows(sheets:Array<{name:string;rows:unknown[][]}>,k
     headerRow.forEach((h,idx)=>{const name=normalized(h);if(name&&!colIndexByHeader.has(name))colIndexByHeader.set(name,idx)})
   }
   selected.rows.slice(index+1).forEach((cells,i)=>{
-    const rowNumber=index+i+2, cell=(n:number)=>n>=0?val(cells[n]):''
-    const byHeader=(name:string)=>cell(colIndexByHeader.get(name)??-1)
+    const rowNumber=index+i+2, rawCell=(n:number)=>n>=0?cells[n]:''
+    const cell=(n:number)=>val(rawCell(n))
+    const rawByHeader=(name:string)=>rawCell(colIndexByHeader.get(name)??-1)
     if(kind==='employee'){
       const isStandard=selected.format==='standard_template'
-      const employeeId=isStandard?byHeader('NIK'):cell(0)
-      const fullName=isStandard?byHeader('NAMA'):cell(1)
+      const employeeIdRaw=isStandard?rawByHeader('NIK'):rawCell(0)
+      const fullNameRaw=isStandard?rawByHeader('NAMA'):rawCell(1)
+      if(!val(fullNameRaw)&&!val(employeeIdRaw))return
       const joinDateRaw=isStandard?'':cell(2)
-      const jobTitle=isStandard?byHeader('JABATAN'):cell(3)
-      const unitCode=isStandard?byHeader('KODE_UNIT'):cell(4)
-      const reserveStatus=isStandard?byHeader('STATUS'):cell(5)
       const implement=isStandard?'':cell(6)
       const remarks=isStandard?'':cell(7)
-      const frontRaw=isStandard?byHeader('FRONT'):cell(8)
-      const shiftRaw=isStandard?byHeader('SHIFT'):cell(9)
       const workGroup=isStandard?'':cell(10)
       const equipmentType=isStandard?'':cell(11)
-      const supervisorEmployeeId=isStandard?byHeader('ATASAN_NIK'):''
-      const supervisorName=isStandard?byHeader('NAMA_ATASAN'):cell(13)
-      if(!fullName&&!employeeId)return
-      const warnings:string[]=[]
-      const nameId=key(fullName),eId=key(employeeId)
-      let invalid=!fullName||(isStandard&&!employeeId)
-      if(!fullName)warnings.push('Nama Karyawan wajib diisi')
-      if(!employeeId)warnings.push(isStandard?'NIK wajib diisi':'Employee ID belum tersedia — disimpan kosong, perlu verifikasi')
-      if(!isStandard&&employeeId&&!/^[A-Za-z0-9_-]{3,30}$/.test(employeeId))warnings.push('Format Employee ID tidak standar — perlu verifikasi')
+      const checked=validateAndNormalizeEmployeeRecord({
+        employeeIdRaw,
+        fullNameRaw,
+        jobTitleRaw:isStandard?rawByHeader('JABATAN'):rawCell(3),
+        unitCodeRaw:isStandard?rawByHeader('KODE_UNIT'):rawCell(4),
+        reserveStatusRaw:isStandard?rawByHeader('STATUS'):rawCell(5),
+        frontRaw:isStandard?rawByHeader('FRONT'):rawCell(8),
+        shiftRaw:isStandard?rawByHeader('SHIFT'):rawCell(9),
+        supervisorEmployeeIdRaw:isStandard?rawByHeader('ATASAN_NIK'):'',
+        supervisorNameRaw:isStandard?rawByHeader('NAMA_ATASAN'):rawCell(13),
+      })
+      const warnings=[...checked.warnings]
+      let invalid=checked.invalid
+      const {employeeId,fullName,jobTitle,unitCode,reserveStatus,front,frontRaw,shift,shiftRaw,supervisorEmployeeId,supervisorName}=checked.record
+      const nameId=rawKey(fullName),eId=employeeId
       if(nameId&&seenName.has(nameId)){invalid=true;warnings.push('Nama Karyawan duplikat dalam file')}
-      if(eId&&seenId.has(eId)){invalid=true;warnings.push('Employee ID duplikat dalam file')}
-      seenName.add(nameId);if(eId)seenId.add(eId)
-      if(problematic(frontRaw))warnings.push('Front sumber '+frontRaw+' — perlu verifikasi')
-      if(problematic(shiftRaw))warnings.push('Shift sumber '+shiftRaw+' — perlu verifikasi')
+      if(eId&&seenId.has(eId)){invalid=true;warnings.push('NIK duplikat dalam file')}
+      if(nameId)seenName.add(nameId)
+      if(eId)seenId.add(eId)
       const joinDate=dateIso(joinDateRaw)
       if(joinDateRaw&&!joinDate)warnings.push('Join Date tidak dikenali — perlu verifikasi')
       employees.push({rowNumber,employeeId,fullName,joinDate,jobTitle,
-        unitCode,reserveStatus,implement,
-        remarks,front:problematic(frontRaw)?'':frontRaw,frontRaw,
-        shift:problematic(shiftRaw)?'':shiftRaw,shiftRaw,
-        workGroup,equipmentType,supervisorEmployeeId,supervisorName,warnings,invalid})
+        unitCode,reserveStatus,implement,remarks,front,frontRaw,shift,shiftRaw,
+        workGroup,equipmentType,supervisorEmployeeId,supervisorName,
+        incomplete:checked.incomplete,warnings,invalid})
     }else{
       const code=cell(0),implement=cell(1),equipmentType=cell(2)
       if(!code&&!implement&&!equipmentType)return
@@ -101,7 +109,7 @@ export function parseResourceRows(sheets:Array<{name:string;rows:unknown[][]}>,k
       let invalid=!code||(!implement&&!equipmentType)
       if(!code)warnings.push('UNIT CODE kosong')
       if(!implement&&!equipmentType)warnings.push('IMPLEMENT dan EQUIPMENT TYPE kosong')
-      const codeKey=key(code)
+      const codeKey=rawKey(code)
       if(codeKey&&seenUnit.has(codeKey)){invalid=true;warnings.push('Kode unit duplikat dalam file')}
       seenUnit.add(codeKey)
       const operatorRaw=cell(11)
@@ -115,9 +123,10 @@ export function parseResourceRows(sheets:Array<{name:string;rows:unknown[][]}>,k
   return{kind,sheetName:selected.name,headerRow:index+1,employees,units}
 }
 function hash(text:string){let h=2166136261;for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(16).padStart(8,'0')}
-export function employeeDocId(row:EmployeeImportRow){
-  return row.employeeId?'emp-'+key(row.employeeId).toLowerCase():
-    'unverified-'+hash(normalized(row.fullName))
+export function employeeDocId(row:Pick<EmployeeImportRow,'employeeId'|'fullName'>){
+  const norm=normalizeEmployeeNik(row.employeeId)
+  if(norm.valid)return 'emp-'+norm.nik
+  return 'unverified-'+hash(normalized(row.fullName))
 }
 export function unitDocId(kindName:string,code:string){
   return (kindName+'-'+code).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,180)
