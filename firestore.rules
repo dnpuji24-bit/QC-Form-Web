@@ -838,10 +838,17 @@ service cloud.firestore {
 
     // Personnel registry is independent of Firebase Auth accounts.
     // Import never grants login access or makes automatic operator assignments.
+    function canViewMasterEmployees() {
+      return activeUser() && profile().data.status in ['approved','APPROVED']
+        && (role() == 'owner' || canViewKey('data_master_employees',['owner','manager','asisten']));
+    }
+    function canEditMasterEmployees() {
+      return activeUser() && profile().data.status in ['approved','APPROVED']
+        && (role() == 'owner' || (role() in ['asisten','admin','manager'] && permission('data_master_employees') == 'edit'));
+    }
     match /master_employees/{employeeDocId} {
-      allow read: if activeUser() && canViewKey('data_master_employees',['owner','manager','asisten']);
-      allow create: if activeUser() && role() in ['owner','asisten']
-        && canEditKey('data_master_employees',['owner'])
+      allow read: if canViewMasterEmployees();
+      allow create: if canEditMasterEmployees()
         && request.resource.data.keys().hasAll(['employeeId','fullName','createdByUid','createdBy','createdAt'])
         && request.resource.data.employeeId is string
         && request.resource.data.employeeId.matches('^[0-9]{1,30}$')
@@ -856,8 +863,7 @@ service cloud.firestore {
         && request.resource.data.createdBy is string
         && request.resource.data.createdBy.trim().size() > 0
         && request.resource.data.createdAt == request.time;
-      allow update: if activeUser() && role() in ['owner','asisten']
-        && canEditKey('data_master_employees',['owner'])
+      allow update: if canEditMasterEmployees()
         && request.resource.data.employeeId is string
         && request.resource.data.employeeId.matches('^[0-9]{1,30}$')
         && request.resource.data.fullName is string
@@ -876,8 +882,7 @@ service cloud.firestore {
     match /employee_org_audit/{auditId} {
       allow read: if activeUser() && profile().data.status in ['approved','APPROVED']
         && (role() == 'owner' || canViewKey('data_master_employees',['owner','manager','admin','asisten']) || permission('qc_logs') in ['view','edit']);
-      allow create: if activeUser() && profile().data.status in ['approved','APPROVED']
-        && role() in ['owner','asisten'] && canEditKey('data_master_employees',['owner'])
+      allow create: if canEditMasterEmployees()
         && request.resource.data.keys().hasAll(['employeeDocId','employeeId','employeeName','actorUid','actorName','beforeJobTitle','afterJobTitle','beforeSupervisorEmployeeId','afterSupervisorEmployeeId','beforeSupervisorName','afterSupervisorName','createdAt'])
         && request.resource.data.keys().hasOnly(['employeeDocId','employeeId','employeeName','actorUid','actorName','beforeJobTitle','afterJobTitle','beforeSupervisorEmployeeId','afterSupervisorEmployeeId','beforeSupervisorName','afterSupervisorName','createdAt'])
         && request.resource.data.employeeDocId is string && request.resource.data.employeeDocId.size() >= 1 && request.resource.data.employeeDocId.size() <= 160
@@ -896,13 +901,13 @@ service cloud.firestore {
     }
 
     match /master_resource_import_logs/{logId} {
-      allow read: if activeUser() && (canViewKey('data_master_employees',['owner','manager','asisten']) || canViewKey('data_unit_dispatch',['owner','manager','asisten']));
-      allow create: if activeUser() && role() in ['owner','asisten']
+      allow read: if activeUser() && (canViewMasterEmployees() || canViewKey('data_unit_dispatch',['owner','manager','asisten']));
+      allow create: if activeUser() && profile().data.status in ['approved','APPROVED']
         && request.resource.data.kind in ['unit','employee']
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && ((request.resource.data.kind == 'unit' && canEditKey('data_unit_dispatch',['owner','asisten']))
-        || (request.resource.data.kind == 'employee' && canEditKey('data_master_employees',['owner'])));
+        && ((request.resource.data.kind == 'unit' && role() in ['owner','asisten'] && canEditKey('data_unit_dispatch',['owner','asisten']))
+        || (request.resource.data.kind == 'employee' && canEditMasterEmployees()));
       allow update, delete: if false;
     }
 
@@ -1331,6 +1336,7 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.modul is string && request.resource.data.modul.size() >= 1 && request.resource.data.modul.size() <= 80
         && request.resource.data.jenis in ['impor','ekspor']
+        && (!(request.resource.data.modul == 'master_karyawan' && request.resource.data.jenis == 'impor') || canEditMasterEmployees())
         && request.resource.data.berkas is string && request.resource.data.berkas.size() >= 1 && request.resource.data.berkas.size() <= 240
         && request.resource.data.versi_format is string && request.resource.data.versi_format.size() >= 1 && request.resource.data.versi_format.size() <= 40
         && request.resource.data.jumlah_baris is int && request.resource.data.jumlah_baris >= 0

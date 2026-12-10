@@ -110,6 +110,11 @@ export function accessMode(user:Pick<User,'role'|'permissions'>,key:PermissionKe
 }
 export function canViewAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)!=='none'}
 export function canEditAccess(user:Pick<User,'role'|'permissions'>,key:PermissionKey){return accessMode(user,key)==='edit'}
+export function canEditEmployeesAccess(user:Pick<User,'role'|'permissions'>){
+  if(user.role==='owner')return true
+  if(!['asisten','admin','manager'].includes(user.role))return false
+  return canEditAccess(user,'data_master_employees')
+}
 export function canEditFinalRecord(user:Pick<User,'role'|'permissions'>){return user.role==='owner'||accessMode(user,'ubah_rekaman_final')==='edit'}
 export function canCancelFollowUp(user:Pick<User,'role'|'permissions'>){return user.role==='owner'||accessMode(user,'tindak_lanjut.batalkan')==='edit'}
 export function isQcMandor(role:Role){return role==='mandor_spraying'||role==='mandor_fertilizer'}

@@ -5,6 +5,38 @@
 import { normalizeEmployeeNik, validateAndNormalizeEmployeeRecord } from './excelExchangeCore.mjs'
 
 export type ImportKind='employee'|'unit'
+export type EmployeeImportMode='add_only'|'update_existing'
+export type ExistingEmployeeRecord={
+  id:string;employeeId:string;fullName:string;jobTitle:string;
+  supervisorEmployeeId:string;supervisorName:string;
+  unitCode?:string;front?:string;shift?:string;reserveStatus?:string
+}
+export type EmployeeImportCandidateInput={
+  rowNumber?:number
+  employeeId?:unknown;fullName?:unknown;jobTitle?:unknown;
+  supervisorEmployeeId?:unknown;supervisorName?:unknown;
+  unitCode?:unknown;front?:unknown;frontRaw?:unknown;
+  shift?:unknown;shiftRaw?:unknown;reserveStatus?:unknown;
+  joinDate?:string;implement?:string;remarks?:string;
+  workGroup?:string;equipmentType?:string
+}
+export type EmployeeImportRejectedItem={
+  rowNumber:number;nik:string;fullName:string;reason:string
+}
+export type PlannedEmployeeWrite={
+  docId:string;rowNumber:number;isNew:boolean;
+  employeeId:string;fullName:string;jobTitle:string;
+  supervisorEmployeeId:string;supervisorName:string;
+  unitCode:string;front:string;frontRaw:string;shift:string;shiftRaw:string;
+  reserveStatus:string;joinDate:string;implement:string;remarks:string;
+  workGroup:string;equipmentType:string;incomplete:boolean;needsReview:boolean;warnings:string[]
+}
+export type EmployeeImportPlan={
+  mode:EmployeeImportMode;totalRead:number;
+  toWrite:PlannedEmployeeWrite[];
+  rejected:EmployeeImportRejectedItem[];
+  incompleteCount:number
+}
 export type EmployeeImportRow={
   rowNumber:number;employeeId:string;fullName:string;joinDate:string;jobTitle:string;
   unitCode:string;reserveStatus:string;implement:string;remarks:string;front:string;
@@ -132,3 +164,217 @@ export function unitDocId(kindName:string,code:string){
   return (kindName+'-'+code).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,180)
 }
 export function unitKindName(row:UnitImportRow){return row.implement||row.equipmentType}
+
+/**
+ * Two-pass employee import planner shared by both:
+ * - `add_only` (Import Karyawan): adds only new employees and rejects duplicates.
+ * - `update_existing` (Impor Balik Excel): updates only existing employees and rejects unregistered NIKs.
+ *
+ * Pass 1 registers all valid candidates into the combined roster so supervisors appearing
+ * lower in the spreadsheet resolve identically regardless of row order.
+ * Pass 2 validates and links supervisor relationships (blocking self-reference & cycles)
+ * and accounts for every read row (`totalRead === toWrite.length + rejected.length`).
+ */
+export function planEmployeeImport(
+  rows:Array<EmployeeImportCandidateInput & { invalid?:boolean; warnings?:string[] }>,
+  existingEmployees:ExistingEmployeeRecord[],
+  mode:EmployeeImportMode,
+):EmployeeImportPlan{
+  const existingByNik=new Map<string,ExistingEmployeeRecord>()
+  const existingByName=new Map<string,ExistingEmployeeRecord>()
+  type WorkingNode={id:string;employeeId:string;fullName:string;supervisorEmployeeId:string;supervisorName:string}
+  const workingByDoc=new Map<string,WorkingNode>()
+  const workingByNik=new Map<string,WorkingNode>()
+  const workingByName=new Map<string,WorkingNode>()
+
+  for(const emp of existingEmployees){
+    const normNik=normalizeEmployeeNik(emp.employeeId)
+    const cleanNik=normNik.valid?normNik.nik:''
+    const cleanSup=normalizeEmployeeNik(emp.supervisorEmployeeId)
+    const node:WorkingNode={
+      id:emp.id,
+      employeeId:cleanNik,
+      fullName:val(emp.fullName),
+      supervisorEmployeeId:cleanSup.valid?cleanSup.nik:'',
+      supervisorName:val(emp.supervisorName),
+    }
+    workingByDoc.set(emp.id,node)
+    if(cleanNik){
+      existingByNik.set(cleanNik,emp)
+      workingByNik.set(cleanNik,node)
+    }
+    const nameKey=rawKey(emp.fullName)
+    if(nameKey&&!existingByName.has(nameKey)){
+      existingByName.set(nameKey,emp)
+      workingByName.set(nameKey,node)
+    }
+  }
+
+  const rejected:EmployeeImportRejectedItem[]=[]
+  const staged:PlannedEmployeeWrite[]=[]
+  const seenFileNik=new Set<string>()
+  const seenFileName=new Set<string>()
+
+  // Pass 1: validate each row, enforce add_only vs update_existing, and merge all valid rows into the working roster.
+  rows.forEach((item,idx)=>{
+    const rowNumber=typeof item.rowNumber==='number'&&item.rowNumber>0?item.rowNumber:idx+2
+    if(item.invalid===true){
+      const reason=(item.warnings&&item.warnings.length?item.warnings.join('; '):'Baris tidak valid.')
+      rejected.push({rowNumber,nik:val(item.employeeId),fullName:val(item.fullName),reason})
+      return
+    }
+    const checked=validateAndNormalizeEmployeeRecord({
+      employeeIdRaw:item.employeeId,
+      fullNameRaw:item.fullName,
+      jobTitleRaw:item.jobTitle,
+      supervisorEmployeeIdRaw:item.supervisorEmployeeId,
+      supervisorNameRaw:item.supervisorName,
+      unitCodeRaw:item.unitCode,
+      frontRaw:item.frontRaw!==undefined?item.frontRaw:item.front,
+      shiftRaw:item.shiftRaw!==undefined?item.shiftRaw:item.shift,
+      reserveStatusRaw:item.reserveStatus,
+    })
+    if(checked.invalid){
+      rejected.push({
+        rowNumber,
+        nik:val(item.employeeId),
+        fullName:val(item.fullName),
+        reason:checked.issues.map(i=>i.message).join('; ')||'Data karyawan tidak valid.',
+      })
+      return
+    }
+    const rec=checked.record
+    const nik=rec.employeeId
+    const nameKey=rawKey(rec.fullName)
+
+    if(seenFileNik.has(nik)){
+      rejected.push({rowNumber,nik,fullName:rec.fullName,reason:`Duplikat dalam berkas: NIK ${nik} muncul lebih dari sekali.`})
+      return
+    }
+    if(mode==='add_only'&&nameKey&&seenFileName.has(nameKey)){
+      rejected.push({rowNumber,nik,fullName:rec.fullName,reason:`Duplikat dalam berkas: Nama "${rec.fullName}" muncul lebih dari sekali.`})
+      return
+    }
+    seenFileNik.add(nik)
+    if(nameKey)seenFileName.add(nameKey)
+
+    const existing=existingByNik.get(nik)
+    if(mode==='add_only'){
+      if(existing){
+        rejected.push({
+          rowNumber,nik,fullName:rec.fullName,
+          reason:`Duplikat: NIK ${nik} sudah terdaftar (${existing.fullName}). Gunakan "Impor Balik Excel" untuk memperbarui.`,
+        })
+        return
+      }
+      const existingSameName=nameKey?existingByName.get(nameKey):undefined
+      if(existingSameName){
+        rejected.push({
+          rowNumber,nik,fullName:rec.fullName,
+          reason:`Duplikat: Nama "${rec.fullName}" sudah terdaftar (NIK ${existingSameName.employeeId||'-'}). Gunakan "Impor Balik Excel" untuk memperbarui.`,
+        })
+        return
+      }
+      const docId='emp-'+nik
+      const planned:PlannedEmployeeWrite={
+        docId,rowNumber,isNew:true,
+        employeeId:nik,fullName:rec.fullName,jobTitle:rec.jobTitle,
+        supervisorEmployeeId:rec.supervisorEmployeeId,supervisorName:rec.supervisorName,
+        unitCode:rec.unitCode,front:rec.front,frontRaw:rec.frontRaw,
+        shift:rec.shift,shiftRaw:rec.shiftRaw,reserveStatus:rec.reserveStatus,
+        joinDate:item.joinDate||'',implement:item.implement||'',remarks:item.remarks||'',
+        workGroup:item.workGroup||'',equipmentType:item.equipmentType||'',
+        incomplete:checked.incomplete,needsReview:checked.needsReview,warnings:checked.warnings,
+      }
+      staged.push(planned)
+      const node:WorkingNode={id:docId,employeeId:nik,fullName:rec.fullName,supervisorEmployeeId:rec.supervisorEmployeeId,supervisorName:rec.supervisorName}
+      workingByDoc.set(docId,node)
+      workingByNik.set(nik,node)
+      if(nameKey&&!workingByName.has(nameKey))workingByName.set(nameKey,node)
+    }else{
+      if(!existing){
+        rejected.push({
+          rowNumber,nik,fullName:rec.fullName,
+          reason:`NIK ${nik} belum terdaftar di Master Karyawan. Gunakan "Import Karyawan" untuk menambah karyawan baru.`,
+        })
+        return
+      }
+      const docId=existing.id
+      const planned:PlannedEmployeeWrite={
+        docId,rowNumber,isNew:false,
+        employeeId:nik,fullName:rec.fullName,jobTitle:rec.jobTitle,
+        supervisorEmployeeId:rec.supervisorEmployeeId,supervisorName:rec.supervisorName,
+        unitCode:rec.unitCode,front:rec.front,frontRaw:rec.frontRaw,
+        shift:rec.shift,shiftRaw:rec.shiftRaw,reserveStatus:rec.reserveStatus||existing.reserveStatus||'',
+        joinDate:item.joinDate||'',implement:item.implement||'',remarks:item.remarks||'',
+        workGroup:item.workGroup||'',equipmentType:item.equipmentType||'',
+        incomplete:checked.incomplete,needsReview:checked.needsReview,warnings:checked.warnings,
+      }
+      staged.push(planned)
+      const node:WorkingNode={id:docId,employeeId:nik,fullName:rec.fullName,supervisorEmployeeId:rec.supervisorEmployeeId,supervisorName:rec.supervisorName}
+      workingByDoc.set(docId,node)
+      workingByNik.set(nik,node)
+      if(nameKey)workingByName.set(nameKey,node)
+    }
+  })
+
+  // Helper: resolve parent doc ID across the complete Pass 1 merged roster.
+  const resolveParentDoc=(node:WorkingNode):string|null=>{
+    if(node.supervisorEmployeeId){
+      const match=workingByNik.get(node.supervisorEmployeeId)
+      if(match&&match.id!==node.id)return match.id
+    }
+    const supNameKey=rawKey(node.supervisorName)
+    if(supNameKey){
+      const match=workingByName.get(supNameKey)
+      if(match&&match.id!==node.id)return match.id
+    }
+    return null
+  }
+
+  // Pass 2: validate supervisor links (self-reference & multi-hop cycles) and resolve canonical supervisor names.
+  const toWrite:PlannedEmployeeWrite[]=[]
+  for(const candidate of staged){
+    const supNik=candidate.supervisorEmployeeId
+    if(supNik){
+      if(supNik===candidate.employeeId){
+        rejected.push({
+          rowNumber:candidate.rowNumber,nik:candidate.employeeId,fullName:candidate.fullName,
+          reason:`Atasan langsung (NIK ${supNik}) tidak boleh menunjuk dirinya sendiri.`,
+        })
+        continue
+      }
+      const supNode=workingByNik.get(supNik)
+      if(supNode){
+        if(supNode.id===candidate.docId){
+          rejected.push({
+            rowNumber:candidate.rowNumber,nik:candidate.employeeId,fullName:candidate.fullName,
+            reason:`Atasan langsung (NIK ${supNik}) tidak boleh menunjuk dirinya sendiri.`,
+          })
+          continue
+        }
+        const visited=new Set<string>([candidate.docId])
+        let cursor:WorkingNode|undefined=supNode
+        let cycleWith=''
+        while(cursor){
+          if(visited.has(cursor.id)){cycleWith=cursor.fullName||cursor.employeeId;break}
+          visited.add(cursor.id)
+          const parentId=resolveParentDoc(cursor)
+          cursor=parentId?workingByDoc.get(parentId):undefined
+        }
+        if(cycleWith){
+          rejected.push({
+            rowNumber:candidate.rowNumber,nik:candidate.employeeId,fullName:candidate.fullName,
+            reason:`Penetapan atasan NIK ${supNik} membentuk rantai pelaporan melingkar dengan ${cycleWith}.`,
+          })
+          continue
+        }
+        candidate.supervisorName=supNode.fullName||candidate.supervisorName
+      }
+    }
+    toWrite.push(candidate)
+  }
+
+  const incompleteCount=toWrite.filter(r=>r.incomplete).length
+  return{mode,totalRead:rows.length,toWrite,rejected,incompleteCount}
+}

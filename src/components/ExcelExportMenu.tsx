@@ -14,10 +14,28 @@ import {
 } from '../excelExchange'
 import type { User } from '../types'
 
+export type ExcelImportRejectedItem = {
+  rowNumber?: number
+  identifier?: string
+  reason: string
+}
+
 export type ExcelImportApplyResult = {
   applied: number
   skipped?: number
+  totalRead?: number
+  incompleteCount?: number
+  rejectedItems?: ExcelImportRejectedItem[]
   message?: string
+}
+
+type ApplySummaryState = {
+  totalRead: number
+  saved: number
+  rejectedCount: number
+  incompleteCount: number
+  rejectedItems: ExcelImportRejectedItem[]
+  message: string
 }
 
 type Props = {
@@ -26,6 +44,7 @@ type Props = {
   filteredRows?: Array<Record<string, unknown>>
   user?: Pick<User, 'username' | 'fullName' | 'firebaseUid'>
   showTemplate?: boolean
+  importHint?: string
   onStatus?: (message: string) => void
   onImportRows?: (rows: Array<Record<string, unknown>>) => Promise<ExcelImportApplyResult>
 }
@@ -36,6 +55,7 @@ export default function ExcelExportMenu({
   filteredRows,
   user,
   showTemplate = true,
+  importHint,
   onStatus,
   onImportRows,
 }: Props) {
@@ -46,6 +66,7 @@ export default function ExcelExportMenu({
   const [validation, setValidation] = useState<ExcelValidationResult | null>(null)
   const [applying, setApplying] = useState(false)
   const [importError, setImportError] = useState('')
+  const [applySummary, setApplySummary] = useState<ApplySummaryState | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const hasFilterDiff = Boolean(filteredRows && filteredRows.length !== allRows.length)
 
@@ -71,6 +92,7 @@ export default function ExcelExportMenu({
     setFileBytes(null)
     setValidation(null)
     setImportError('')
+    setApplySummary(null)
     setImportOpen(true)
   }
 
@@ -78,6 +100,7 @@ export default function ExcelExportMenu({
     if (!file) return
     setImportError('')
     setValidation(null)
+    setApplySummary(null)
     try {
       const buffer = await file.arrayBuffer()
       const parsed = validateImportWorkbook(buffer, schema)
@@ -92,25 +115,49 @@ export default function ExcelExportMenu({
   async function handleApplyImport() {
     if (!onImportRows || !validation || validation.errors.length > 0 || !validation.validRows.length) return
     const warn = validation.rowIssues.length
-      ? `\n\nCatatan: ${validation.rowIssues.length} baris bermasalah akan dilewati.`
+      ? `\n\nCatatan: ${validation.rowIssues.length} baris bermasalah akan ditolak dan ditampilkan alasannya.`
       : ''
     if (!window.confirm(`Terapkan ${validation.validRows.length} baris valid ke ${schema.pageTitle}?${warn}`)) return
     setApplying(true)
     setImportError('')
+    setApplySummary(null)
     try {
       const res = await onImportRows(validation.validRows)
-      const failedCount = validation.rowIssues.length + (res.skipped || 0)
+      const preRejected: ExcelImportRejectedItem[] = validation.rowIssues.map(issue => ({
+        rowNumber: issue.rowNumber,
+        identifier: issue.column,
+        reason: issue.message,
+      }))
+      const combinedRejected: ExcelImportRejectedItem[] = [
+        ...preRejected,
+        ...(res.rejectedItems || []),
+      ]
+      const failedCount = combinedRejected.length || (validation.rowIssues.length + (res.skipped || 0))
+      const totalRead = validation.totalRows || res.totalRead || (res.applied + failedCount)
       await recordBidirectionalImportAudit(schema, {
         fileName: fileName || `${schema.filePrefix}.xlsx`,
         bytes: fileBytes || undefined,
-        totalRows: validation.totalRows,
+        totalRows: totalRead,
         failedRows: failedCount,
         status: failedCount === 0 ? 'BERHASIL' : res.applied > 0 ? 'SEBAGIAN' : 'GAGAL',
         user,
       })
-      const summary = res.message || `Impor ${schema.pageTitle} selesai: ${res.applied} baris diterapkan${failedCount ? `, ${failedCount} dilewati/gagal` : ''}.`
+      const summary =
+        res.message ||
+        `Impor ${schema.pageTitle} selesai — Terbaca: ${totalRead}, Tersimpan: ${res.applied}, Ditolak: ${failedCount}.`
       onStatus?.(summary)
-      setImportOpen(false)
+      if (res.rejectedItems !== undefined || failedCount > 0) {
+        setApplySummary({
+          totalRead,
+          saved: res.applied,
+          rejectedCount: failedCount,
+          incompleteCount: res.incompleteCount || 0,
+          rejectedItems: combinedRejected,
+          message: summary,
+        })
+      } else {
+        setImportOpen(false)
+      }
     } catch (cause) {
       const errMsg = cause instanceof Error ? cause.message : 'Penerapan impor Excel gagal.'
       setImportError(errMsg)
@@ -174,7 +221,7 @@ export default function ExcelExportMenu({
             type="button"
             disabled={busy}
             onClick={openImportModal}
-            title={`Unggah balik berkas hasil ekspor atau templat ${schema.pageTitle} (${schema.formatVersion})`}
+            title={importHint || `Unggah balik berkas hasil ekspor atau templat ${schema.pageTitle} (${schema.formatVersion})`}
           >
             Impor Balik Excel
           </button>
@@ -207,7 +254,7 @@ export default function ExcelExportMenu({
               type="info"
               showIcon
               message="Format Tukar Data Satu Arah & Dua Arah (Ekspor = Impor)"
-              description={`Unggah langsung berkas hasil Ekspor Excel atau Templat halaman ${schema.pageTitle} (versi ${schema.formatVersion}) tanpa mengubah susunan kolom. Semua tanggal mengikuti WIT (YYYY-MM-DD).`}
+              description={importHint || `Unggah langsung berkas hasil Ekspor Excel atau Templat halaman ${schema.pageTitle} (versi ${schema.formatVersion}) tanpa mengubah susunan kolom. Semua tanggal mengikuti WIT (YYYY-MM-DD).`}
             />
 
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -227,6 +274,43 @@ export default function ExcelExportMenu({
 
             {importError && <Alert type="error" showIcon message={importError} />}
 
+            {applySummary && (
+              <div style={{ display: 'grid', gap: 10, border: '1px solid #cbd5e1', borderRadius: 10, padding: 12, background: '#f8fafc' }} data-import-summary="true">
+                <strong>Ringkasan Hasil Impor</strong>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <Tag color="blue">Terbaca: {applySummary.totalRead}</Tag>
+                  <Tag color="green">Tersimpan: {applySummary.saved}</Tag>
+                  <Tag color={applySummary.rejectedCount ? 'red' : 'default'}>Ditolak: {applySummary.rejectedCount}</Tag>
+                  {applySummary.incompleteCount > 0 && (
+                    <Tag color="gold">Belum lengkap (tersimpan): {applySummary.incompleteCount}</Tag>
+                  )}
+                </div>
+                <div style={{ fontSize: 13 }}>{applySummary.message}</div>
+                {applySummary.rejectedItems.length > 0 && (
+                  <div style={{ maxHeight: 200, overflow: 'auto', border: '1px solid #fecaca', borderRadius: 8, padding: 8, background: '#fef2f2' }}>
+                    <strong style={{ display: 'block', marginBottom: 6, color: '#991b1b' }}>
+                      Rincian Baris Ditolak ({applySummary.rejectedItems.length})
+                    </strong>
+                    <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                      <thead><tr><th align="left">Baris</th><th align="left">NIK / Referensi</th><th align="left">Alasan Penolakan</th></tr></thead>
+                      <tbody>
+                        {applySummary.rejectedItems.slice(0, 100).map((item, idx) => (
+                          <tr key={idx}>
+                            <td>{item.rowNumber ? `#${item.rowNumber}` : '—'}</td>
+                            <td><code>{item.identifier || '—'}</code></td>
+                            <td>{item.reason}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {applySummary.rejectedItems.length > 100 && (
+                      <small style={{ color: '#991b1b' }}>Menampilkan 100 baris ditolak pertama dari {applySummary.rejectedItems.length}.</small>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {validation && validation.errors.length > 0 && (
               <Alert
                 type="error"
@@ -243,9 +327,9 @@ export default function ExcelExportMenu({
             {validation && validation.errors.length === 0 && (
               <>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <Tag color="blue">Total baris: {validation.totalRows}</Tag>
-                  <Tag color="green">Valid: {validation.validRows.length}</Tag>
-                  <Tag color={validation.rowIssues.length ? 'red' : 'default'}>Bermasalah: {validation.rowIssues.length}</Tag>
+                  <Tag color="blue">Terbaca: {validation.totalRows}</Tag>
+                  <Tag color="green">Lolos format: {validation.validRows.length}</Tag>
+                  <Tag color={validation.rowIssues.length ? 'red' : 'default'}>Ditolak format: {validation.rowIssues.length}</Tag>
                   {validation.formatVersion && <Tag>Versi: {validation.formatVersion}</Tag>}
                 </div>
 

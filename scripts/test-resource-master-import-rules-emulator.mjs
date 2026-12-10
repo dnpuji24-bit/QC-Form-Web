@@ -79,13 +79,72 @@ test('master_employees Firestore rules: NIK+Nama required, digits-only NIK, lead
     assert.equal(allEmployees.size,2)
     assert.equal((await getDoc(doc(owner,'master_employees','emp-00123'))).data().jobTitle,'Mandor Spraying')
 
-    // 7. Penjagaan peran, larangan hapus, dan audit createdByUid/createdBy/createdAt tetap ketat
+    // 7. Penjagaan peran berbasis role_access di server, larangan hapus, dan audit createdByUid/createdBy/createdAt
+    await env.withSecurityRulesDisabled(async context=>{
+      const db=context.firestore()
+      await setDoc(doc(db,'users','admin-resource'),{active:true,status:'approved',role:'admin',username:'admin-resource'})
+      await setDoc(doc(db,'users','manager-resource'),{active:true,status:'approved',role:'manager',username:'manager-resource'})
+      await setDoc(doc(db,'users','owner-pending'),{active:true,status:'pending',role:'owner',username:'owner-pending'})
+      await setDoc(doc(db,'role_access','admin'),{role:'admin',permissions:{data_master_employees:'view'}})
+      await setDoc(doc(db,'role_access','manager'),{role:'manager',permissions:{data_master_employees:'view'}})
+      // Even if misconfigured with edit, Mandor must NEVER gain HR write permission at server
+      await setDoc(doc(db,'role_access','mandor_spraying'),{role:'mandor_spraying',permissions:{data_master_employees:'edit'}})
+    })
+    const adminCtx=env.authenticatedContext('admin-resource').firestore()
+    const managerCtx=env.authenticatedContext('manager-resource').firestore()
+    const pendingOwnerCtx=env.authenticatedContext('owner-pending').firestore()
+
+    // Default Asisten (no edit), Admin (view), Manager (view), Mandor (even with edit), Pending Owner -> ALL DENIED at server
     await assertSucceeds(getDoc(doc(asisten,'master_employees','emp-00123')))
-    await assertFails(setDoc(doc(asisten,'master_employees','emp-99999'),{
-      employeeId:'99999',fullName:'UJI ASISTEN',
+    await assertFails(setDoc(doc(asisten,'master_employees','emp-99991'),{
+      employeeId:'99991',fullName:'UJI ASISTEN DEFAULT',
       createdByUid:'asisten-resource',createdBy:'asisten-resource',createdAt:serverTimestamp()
     }))
-    await assertFails(getDoc(doc(mandor,'master_employees','emp-00123')))
+    await assertFails(setDoc(doc(adminCtx,'master_employees','emp-99992'),{
+      employeeId:'99992',fullName:'UJI ADMIN VIEW',
+      createdByUid:'admin-resource',createdBy:'admin-resource',createdAt:serverTimestamp()
+    }))
+    await assertFails(setDoc(doc(managerCtx,'master_employees','emp-99993'),{
+      employeeId:'99993',fullName:'UJI MANAGER VIEW',
+      createdByUid:'manager-resource',createdBy:'manager-resource',createdAt:serverTimestamp()
+    }))
+    await assertFails(setDoc(doc(mandor,'master_employees','emp-99994'),{
+      employeeId:'99994',fullName:'UJI MANDOR',
+      createdByUid:'mandor-resource',createdBy:'mandor-resource',createdAt:serverTimestamp()
+    }))
+    await assertFails(setDoc(doc(pendingOwnerCtx,'master_employees','emp-99995'),{
+      employeeId:'99995',fullName:'UJI OWNER PENDING',
+      createdByUid:'owner-pending',createdBy:'owner-pending',createdAt:serverTimestamp()
+    }))
+    await assertFails(setDoc(doc(asisten,'import_batch','imp-emp-denied'),{
+      username:'asisten-resource',uid:'asisten-resource',modul:'master_karyawan',jenis:'impor',
+      berkas:'karyawan.xlsx',versi_format:'v1',jumlah_baris:1,jumlah_gagal:0,status:'BERHASIL',
+      retention_state:'full',waktu_wit:'09 Des 2026, 10.00 WIT',tanggal_wit:'2026-12-09',waktu:serverTimestamp()
+    }))
+
+    // Granting role_access edit to Asisten & Admin allows employee create/update & import_batch at server
+    await env.withSecurityRulesDisabled(async context=>{
+      const db=context.firestore()
+      await setDoc(doc(db,'role_access','asisten'),{role:'asisten',permissions:{data_master_employees:'edit'}})
+      await setDoc(doc(db,'role_access','admin'),{role:'admin',permissions:{data_master_employees:'edit'}})
+    })
+    await assertSucceeds(setDoc(doc(asisten,'master_employees','emp-99991'),{
+      employeeId:'99991',fullName:'UJI ASISTEN EDIT',
+      createdByUid:'asisten-resource',createdBy:'asisten-resource',createdAt:serverTimestamp()
+    }))
+    await assertSucceeds(setDoc(doc(adminCtx,'master_employees','emp-99992'),{
+      employeeId:'99992',fullName:'UJI ADMIN EDIT',
+      createdByUid:'admin-resource',createdBy:'admin-resource',createdAt:serverTimestamp()
+    }))
+    await assertSucceeds(setDoc(doc(asisten,'master_resource_import_logs','imp-emp-asisten'),{
+      kind:'employee',createdByUid:'asisten-resource',createdAt:serverTimestamp()
+    }))
+    await assertSucceeds(setDoc(doc(asisten,'import_batch','imp-emp-allowed'),{
+      username:'asisten-resource',uid:'asisten-resource',modul:'master_karyawan',jenis:'impor',
+      berkas:'karyawan.xlsx',versi_format:'v1',jumlah_baris:1,jumlah_gagal:0,status:'BERHASIL',
+      retention_state:'full',waktu_wit:'09 Des 2026, 10.00 WIT',tanggal_wit:'2026-12-09',waktu:serverTimestamp()
+    }))
+
     await assertFails(deleteDoc(doc(owner,'master_employees','emp-00123')))
     await assertFails(setDoc(doc(owner,'master_employees','emp-missing-created'),{
       employeeId:'260605434',fullName:'AGUSTINUS RENAL',
@@ -114,6 +173,6 @@ test('master_employees Firestore rules: NIK+Nama required, digits-only NIK, lead
       kind:'unit',createdByUid:'mandor-resource',createdAt:serverTimestamp()
     }))
     await assertFails(updateDoc(doc(owner,'master_resource_import_logs','import-u1'),{kind:'employee'}))
-    process.stdout.write('PASS: Employee NIK/Nama rules, leading zeros, duplicate update, unit writes, append-only audit and no Mandor HR access\n')
+    process.stdout.write('PASS: Employee NIK/Nama rules, per-role server perms, leading zeros, duplicate update, unit writes, append-only audit and no Mandor HR access\n')
   }finally{await env.cleanup()}
 })

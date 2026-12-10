@@ -386,6 +386,7 @@ export function validateImportWorkbook(buffer, schema) {
         }
       } else {
         validRows.push({
+          rowNumber,
           employeeId: res.record.employeeId,
           fullName: res.record.fullName,
           jobTitle: res.record.jobTitle,
