@@ -488,6 +488,83 @@ try {
     record(col, 'setDoc restore (owner 1x only, untouched original)', 'owner', 'ALLOW once then DENY', 'ALLOW once then DENY')
   }
 
+  // =========================================================================
+  // 7. End-to-end Option B atomic 3-write restore batch (target + rekaman_hapus + rekaman_ubah)
+  // =========================================================================
+  {
+    const targetDocId = 'bbm-atomic-restore-001'
+    const hapusDocId = 'hapus-atomic-restore-001'
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'bbm_requests', targetDocId), {
+        ownerUid: asistenUid,
+        status: 'final',
+        deleted: true,
+        deletedBy: 'asisten_proof',
+        deletedReason: 'Salah pilih unit',
+      })
+    })
+    await assertSucceeds(setDoc(doc(asisten, 'rekaman_hapus', hapusDocId), {
+      tabel: 'bbm_requests',
+      id_rekaman: targetDocId,
+      alasan: 'Salah pilih unit',
+      dihapus_oleh: 'asisten_proof',
+      dihapus_oleh_uid: asistenUid,
+      waktu_wit: '10 Des 2026, 12.00 WIT',
+      waktu: serverTimestamp(),
+      dipulihkan_oleh: '',
+      waktu_pulih: null,
+      snapshot: { id: targetDocId },
+    }))
+
+    const buildAtomicRestoreBatch = (db, uid, actorName, auditId) => {
+      const batch = writeBatch(db)
+      batch.set(doc(db, 'bbm_requests', targetDocId), {
+        deleted: false,
+        restoredBy: actorName,
+        restoredAt: serverTimestamp(),
+        restoreReason: 'Pemulihan sah oleh Owner',
+        updatedAt: serverTimestamp(),
+        updatedBy: actorName,
+      }, { merge: true })
+      batch.update(doc(db, 'rekaman_hapus', hapusDocId), {
+        dipulihkan_oleh: actorName,
+        waktu_pulih: serverTimestamp(),
+        waktu_pulih_wit: '10 Des 2026, 12.05 WIT',
+      })
+      batch.set(doc(db, 'rekaman_ubah', auditId), {
+        tabel: 'bbm_requests',
+        id_rekaman: targetDocId,
+        kolom: 'deleted',
+        nilai_lama: 'true',
+        nilai_baru: 'false',
+        diubah_oleh: actorName,
+        diubah_oleh_uid: uid,
+        waktu_wit: '10 Des 2026, 12.05 WIT',
+        tanggal_wit: '2026-12-10',
+        waktu: serverTimestamp(),
+        alasan: 'Pemulihan sah oleh Owner',
+      })
+      return batch
+    }
+
+    // Non-Owner admin (even with ubah_rekaman_final='edit') -> entire atomic batch DENIED
+    await assertFails(buildAtomicRestoreBatch(adminWithFinalPerm, adminFinalUid, 'admin_final_proof', 'ubah-restore-admin').commit())
+    assert.equal((await getDoc(doc(owner, 'bbm_requests', targetDocId))).data().deleted, true)
+    record('rekaman_hapus+bbm_requests', 'atomic 3-write restore batch', 'admin (ubah_rekaman_final=edit)', 'DENY', 'DENY')
+
+    // Owner 1st atomic restore batch -> ALLOW
+    await assertSucceeds(buildAtomicRestoreBatch(owner, ownerUid, 'owner_proof', 'ubah-restore-owner-1').commit())
+    assert.equal((await getDoc(doc(owner, 'bbm_requests', targetDocId))).data().deleted, false)
+    assert.equal((await getDoc(doc(owner, 'rekaman_hapus', hapusDocId))).data().dipulihkan_oleh, 'owner_proof')
+    assert.equal((await getDoc(doc(owner, 'rekaman_ubah', 'ubah-restore-owner-1'))).data().nilai_baru, 'false')
+    record('rekaman_hapus+bbm_requests', 'atomic 3-write restore batch (1st)', 'owner', 'ALLOW', 'ALLOW')
+
+    // Owner 2nd atomic restore batch on same rekaman_hapus -> DENIED atomically
+    await assertFails(buildAtomicRestoreBatch(owner, ownerUid, 'owner_proof', 'ubah-restore-owner-2').commit())
+    record('rekaman_hapus+bbm_requests', 'atomic 3-write restore batch (2nd)', 'owner', 'DENY', 'DENY')
+  }
+
   console.log(`PASS: Verified ${results.length} append-only & Owner-only restore-mark rules checks across 6 audit collections.`)
   for (const r of results) {
     console.log(`  [${r.actual}] ${r.collectionName} | ${r.operation} | ${r.actor}`)

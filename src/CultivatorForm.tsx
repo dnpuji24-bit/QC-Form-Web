@@ -20,6 +20,7 @@ import {
 } from './cultivatorFirestore'
 import {canModifyFinalRecord} from './finalRecordGovernance'
 import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
+import {SoftDeleteRestorePanel} from './components/SoftDeleteRestorePanel'
 import type {OfflineFreshnessInfo} from './offlineCacheAndQueue.mjs'
 import './cultivator-form.css'
 
@@ -358,6 +359,12 @@ function CultivatorDraftForm({user, draftKey, editable}: {user: User; draftKey: 
           })}
         </tbody></table></div>}
     </div>
+    <SoftDeleteRestorePanel
+      user={user}
+      table="record_cultivator"
+      tableLabel="QC Cultivator"
+      onRestored={() => void refreshServerRecords()}
+    />
   </section>
 }
 

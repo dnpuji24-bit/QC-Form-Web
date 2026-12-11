@@ -16,6 +16,7 @@ import PageTabs from './components/PageTabs'
 import ExcelExportMenu from './components/ExcelExportMenu'
 import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { SoftDeleteRestorePanel } from './components/SoftDeleteRestorePanel'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_BBM_REQUEST } from './excelExchange'
@@ -979,6 +980,12 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
               />
             </>
           )}
+          <SoftDeleteRestorePanel
+            user={user}
+            table="bbm_requests"
+            tableLabel="Permintaan BBM"
+            onRestored={() => void loadAll()}
+          />
         </div>
       )}
 
