@@ -103,7 +103,8 @@ test('v49.3.0 minor PRD parity: Monthly/BKM export audit, Unit Dispatch import, 
   assert.match(resources, /key\(unit\.implement\) === wanted/)
 
   assert.match(archive, /recordSoftDelete\(user,\{tabel:'qc_records'/)
-  assert.match(admin, /'monthly_plans'/)
+  assert.match(admin, /data-readonly-audit="true"/)
+  assert.doesNotMatch(admin, /\b(?:setDoc|updateDoc|addDoc|deleteDoc|writeBatch|runTransaction)\b/)
 
   assert.ok(ALL_EXCEL_SCHEMAS.some(s => s.pageKey === 'permintaan_bbm'), 'SCHEMA_BBM_REQUEST missing from ALL_EXCEL_SCHEMAS')
   const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')

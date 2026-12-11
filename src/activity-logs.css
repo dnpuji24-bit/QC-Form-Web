@@ -176,9 +176,100 @@
   padding: 0 14px;
 }
 
+.activity-log-diff-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+  max-width: 380px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  color: var(--teks);
+}
+
+.activity-log-diff-subject {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--teks-lembut);
+}
+
+.activity-log-diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.activity-log-diff-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--garis);
+  background: var(--latar);
+  font-size: 0.86rem;
+}
+
+.activity-log-diff-label {
+  font-weight: 700;
+  color: var(--teks);
+}
+
+.activity-log-diff-values {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.activity-log-diff-before {
+  color: var(--teks-lembut);
+}
+
+.activity-log-diff-arrow {
+  font-weight: 800;
+  color: var(--teks);
+  padding: 0 2px;
+}
+
+.activity-log-diff-after {
+  font-weight: 800;
+  color: var(--hijau-gelap);
+}
+
+.activity-log-diff-fallback {
+  display: inline-block;
+  max-width: 380px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--teks);
+}
+
 html[data-contrast="high"] .activity-logs-cache-banner,
-html[data-contrast="high"] .activity-log-offline-detail {
+html[data-contrast="high"] .activity-log-offline-detail,
+html[data-contrast="high"] .activity-log-diff-item {
   border-width: 2px;
+}
+
+html[data-contrast="high"] .activity-log-diff-item {
+  border-color: var(--teks);
+  background: var(--permukaan);
+}
+
+html[data-contrast="high"] .activity-log-diff-before,
+html[data-contrast="high"] .activity-log-diff-subject {
+  color: var(--teks);
+}
+
+html[data-contrast="high"] .activity-log-diff-after {
+  color: var(--hijau-gelap);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 @media (max-width: 480px) {
@@ -227,6 +318,20 @@ html[data-contrast="high"] .activity-log-offline-detail {
   .activity-log-offline-detail {
     min-width: 190px;
     font-size: 0.82rem;
+  }
+
+  .activity-log-diff-cell,
+  .activity-log-diff-fallback {
+    min-width: 168px;
+    max-width: 224px;
+  }
+
+  .activity-log-diff-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 6px 8px;
+    font-size: 0.84rem;
   }
 
   .activity-log-table td.empty {
