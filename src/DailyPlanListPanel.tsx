@@ -15,6 +15,7 @@ import { dailyPlanCancellation, type DailyCancellationTarget } from './dailyPlan
 import type { PlanShiftFilter, PlanStatusFilter } from './PlanInputScene'
 import { isQcActual } from './planActualStatus'
 import ExcelExportMenu from './components/ExcelExportMenu'
+import { SoftDeleteRestorePanel } from './components/SoftDeleteRestorePanel'
 import { SCHEMA_DAILY_PLAN } from './excelExchange'
 import { canModifyFinalRecord, logFinalRecordChanges, recordSoftDelete } from './finalRecordGovernance'
 
@@ -457,5 +458,6 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
       {renderActualEditor?.(group.groupKey)}
     </article>})}</div></section>})}</div>
     {!visibleGroups.length&&<div className="daily-draft-empty">{focusMonthlyPlanLineId?'Daily Plan terkait Monthly ini tidak ditemukan pada tanggal '+(selectedDate||'-')+'.':'Belum ada Daily Plan pada tanggal ini.'}</div>}
+    <SoftDeleteRestorePanel user={user} table="daily_plans" tableLabel="Daily Plan" onRestored={()=>void load()}/>
   </section>
 }
