@@ -5,7 +5,7 @@
  * - Every final-record edit logs column-level before/after values + reason to append-only `rekaman_ubah`.
  * - Deletions are soft deletes recorded in `rekaman_hapus` and can be restored by authorized roles.
  */
-import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore'
 import { canEditFinalRecord } from './accessControl'
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
@@ -145,17 +145,4 @@ export async function recordSoftDelete(
     snapshot: input.snapshot || null,
   })
   return ref.id
-}
-
-export async function markSoftDeleteRestored(user: User, hapusDocId: string): Promise<void> {
-  if (!canModifyFinalRecord(user)) {
-    throw new Error('Hanya Owner atau peran dengan izin Ubah Rekaman Final yang dapat memulihkan rekaman.')
-  }
-  const db = firestoreDb
-  if (!db) throw new Error('Firestore belum tersedia.')
-  await updateDoc(doc(db, 'rekaman_hapus', hapusDocId), {
-    dipulihkan_oleh: user.username || user.fullName,
-    waktu_pulih_wit: formatWitTimestamp(Date.now()),
-    waktu_pulih: serverTimestamp(),
-  })
 }

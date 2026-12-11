@@ -61,6 +61,8 @@ export function mergeQcAuditLogs(legacy, operational, administration = [], optio
         FullName: actorNames[String(x.actorUid || '')] || String(x.actorUid || '-'),
         Role: 'owner',
         ActionType: label || act,
+        RawAction: act,
+        TargetLabel: targetLabel,
         Description: desc,
         BeforeValue: before,
         AfterValue: after,

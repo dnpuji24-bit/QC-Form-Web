@@ -1273,7 +1273,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Soft-delete ledger (REKAMAN_HAPUS): append + one-time authorized restore only, never hard-deleted.
+    // Soft-delete ledger (REKAMAN_HAPUS): append + one-time Owner-only restore mark only, never hard-deleted.
     match /rekaman_hapus/{hapusId} {
       allow read: if activeUser() && profile().data.status in ['approved','APPROVED'];
       allow create: if activeUser() && profile().data.status in ['approved','APPROVED']
@@ -1289,14 +1289,14 @@ service cloud.firestore {
         && request.resource.data.dipulihkan_oleh == ''
         && request.resource.data.waktu_pulih == null
         && (request.resource.data.snapshot == null || request.resource.data.snapshot is map);
-      allow update: if activeUser() && profile().data.status in ['approved','APPROVED']
-        && (role() == 'owner' || permission('ubah_rekaman_final') == 'edit')
+      allow update: if nativeRegistrationOwner()
         && resource.data.get('dipulihkan_oleh','') == ''
         && resource.data.get('waktu_pulih',null) == null
+        && resource.data.get('waktu_pulih_wit','') == ''
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dipulihkan_oleh','waktu_pulih','waktu_pulih_wit'])
         && request.resource.data.diff(resource.data).affectedKeys().hasAll(['dipulihkan_oleh','waktu_pulih','waktu_pulih_wit'])
-        && request.resource.data.dipulihkan_oleh is string && request.resource.data.dipulihkan_oleh.size() >= 1 && request.resource.data.dipulihkan_oleh.size() <= 120
-        && request.resource.data.waktu_pulih_wit is string && request.resource.data.waktu_pulih_wit.size() >= 10 && request.resource.data.waktu_pulih_wit.size() <= 40
+        && request.resource.data.dipulihkan_oleh is string && request.resource.data.dipulihkan_oleh.trim().size() >= 1 && request.resource.data.dipulihkan_oleh.size() <= 120
+        && request.resource.data.waktu_pulih_wit is string && request.resource.data.waktu_pulih_wit.trim().size() >= 10 && request.resource.data.waktu_pulih_wit.size() <= 40
         && request.resource.data.waktu_pulih == request.time;
       allow delete: if false;
     }
