@@ -168,4 +168,42 @@ test('Desktop Web and Smartphone UI layers are strictly separated in both CSS an
   assert.match(orchestrator, /observer\.disconnect\(\)/)
 })
 
+test('CSS cascade order prevents lazy-chunk styles from overriding prd-tokens/ui-desktop/ui-mobile and harmonizes inner menus', () => {
+  const mainTsx = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+  const prdIdx = mainTsx.indexOf("import './prd-tokens.css'")
+  const desktopIdx = mainTsx.indexOf("import './ui-desktop.css'")
+  const mobileIdx = mainTsx.indexOf("import './ui-mobile.css'")
+  assert.ok(prdIdx > 0 && desktopIdx > prdIdx && mobileIdx > desktopIdx, 'prd-tokens -> ui-desktop -> ui-mobile must be loaded strictly last')
+
+  const moduleStyles = [
+    './bkm.css',
+    './daily-wo-layout.css',
+    './plan-input-scene.css',
+    './activity-catalog-smartsearch.css',
+    './qc-wo-smartsearch.css',
+    './qc-multi-paddock.css',
+    './cultivator-form.css',
+    './components/soft-delete-restore.css',
+    './portal-home.css',
+    './native-sidebar.css',
+    './native-users-access.css',
+    './activity-logs.css',
+  ]
+  for (const sheet of moduleStyles) {
+    const idx = mainTsx.indexOf(`import '${sheet}'`)
+    assert.ok(idx > 0 && idx < prdIdx, `${sheet} must be imported before prd-tokens.css in src/main.tsx`)
+  }
+  assert.match(mainTsx, /syncDocumentDeviceAttributes\(\)/)
+
+  const css = readFileSync(new URL('../src/prd-tokens.css', import.meta.url), 'utf8')
+  assert.match(css, /\.ua-workspace button\.ua-stat-card/)
+  assert.match(css, /\.ua-workspace button\.ua-info-btn/)
+  assert.match(css, /\.ua-workspace button\.ux-glass-trigger/)
+  assert.match(css, /\.qc-form-shell \.unit-card/)
+  assert.match(css, /\.qc-form-shell \.unit-tab\.active/)
+  assert.match(css, /\.dashboard-hero\.compact-hero/)
+  assert.match(css, /\.plan-calendar-recap\s*\{[^}]*--cal-blue:\s*var\(--color-primary/)
+  assert.match(css, /@keyframes prdViewReveal/)
+})
+
 

@@ -21,13 +21,16 @@
   }
 
   /* Guarantee comfortable 44px+ touch targets for glass dropdowns and info button */
-  .ux-glass-trigger {
+  .ux-glass-trigger,
+  .ua-workspace button.ux-glass-trigger {
     min-height: 44px;
   }
 
-  .ua-info-btn {
+  .ua-info-btn,
+  .ua-workspace button.ua-info-btn {
     width: 44px;
     height: 44px;
+    min-height: 44px;
   }
 
   /* Keep info popover safely within narrow smartphone viewport */

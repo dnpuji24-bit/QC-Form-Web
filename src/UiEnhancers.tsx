@@ -966,11 +966,19 @@ const CLICK_BOUNCE_SELECTOR = [
   '.ud-kpi-card',
   '.page-tabs button',
   '[role="tab"]',
+  '.qc-side-item',
+  '.qc-side-group-title',
   '.sidebar-nav button',
   '.app-sidebar button',
   '.nav-rail button',
   '.ant-menu-item',
   '.ant-menu-submenu-title',
+  '.plan-primary-nav button',
+  '.plan-secondary-nav button',
+  '.unit-tab',
+  '.prd-qc-action-btn',
+  '.calendar-view-switch button',
+  '.calendar-today-btn',
   '.excel-export-menu button',
   '.nozzle-pressure-head button',
   '.ud-status-pills button',
@@ -978,7 +986,11 @@ const CLICK_BOUNCE_SELECTOR = [
   '.nozzle-workspace button',
   '.plan-summary-dashboard button',
   '.ua-workspace button',
+  '.ua-page-tabs button',
+  '.ua-tabs button',
   '.bbm-workspace button',
+  '.qc-records-page .qc-refresh-button',
+  '.form-actions button.primary',
   '.ux-glass-trigger',
   '.ux-glass-option',
   '.ua-stat-card',
@@ -1040,8 +1052,7 @@ export default function UiEnhancers(){
       if(!clickable || (clickable as HTMLButtonElement).disabled)return
       const prevTimer=bounceTimers.get(clickable)
       if(prevTimer)window.clearTimeout(prevTimer)
-      clickable.classList.remove('ux-bouncing')
-      requestAnimationFrame(()=>{
+      const startBounce=()=>{
         if(!clickable.isConnected)return
         clickable.classList.add('ux-bouncing')
         const tid=window.setTimeout(()=>{
@@ -1049,7 +1060,13 @@ export default function UiEnhancers(){
           bounceTimers.delete(clickable)
         },420)
         bounceTimers.set(clickable,tid)
-      })
+      }
+      if(clickable.classList.contains('ux-bouncing')){
+        clickable.classList.remove('ux-bouncing')
+        requestAnimationFrame(startBounce)
+      }else{
+        startBounce()
+      }
     }
 
     const onDocCloseBounce=(ev:MouseEvent)=>{if(activeBounceMenu&&!activeBounceMenu.contains(ev.target as Node)&&!(activeBounceTrigger&&activeBounceTrigger.contains(ev.target as Node)))closeActiveBounceMenu()}
