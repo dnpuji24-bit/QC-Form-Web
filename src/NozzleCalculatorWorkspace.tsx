@@ -76,14 +76,16 @@ export default function NozzleCalculatorWorkspace() {
       <div className="section-head">
         <div>
           <div className="eyebrow">PERHITUNGAN OPERASIONAL</div>
-          <h3>Kalkulator Nozzle</h3>
+          <h2>Kalkulator Nozzle</h2>
           <p className="muted">
             Menggunakan tabel pressure–flow–droplet dari Master Resource → Nozzle. Tetap dapat menghitung dan menyimpan riwayat saat offline memakai data terakhir perangkat.
           </p>
         </div>
-        <button type="button" disabled={busy} onClick={() => void load()}>
-          {busy ? 'Memuat…' : 'Refresh Data Nozzle'}
-        </button>
+        <div className="row-actions">
+          <button type="button" className="ux-bounce-glass" disabled={busy} onClick={() => void load()}>
+            {busy ? 'Memuat…' : '↻ Refresh Data Nozzle'}
+          </button>
+        </div>
       </div>
       <OfflineFreshnessNotice info={freshness} />
       {error && <div className="alert danger">{error}</div>}

@@ -45,95 +45,334 @@ function cancelled(row:MonthlyRow){return row.cancelled||row.sourceStatus.toUppe
 function shortDate(value:string){if(!value)return'-';const d=new Date(value+'T00:00:00');return Number.isNaN(d.getTime())?value:d.toLocaleDateString('id-ID',{day:'2-digit',month:'short'})}
 function dayLabel(value:string){return String(Number(value.slice(-2)))}
 
-function DailyProductivityChart({rows}:{rows:DayProductivity[]}){
+type ActivityPidBreakdownRow = {
+  pid: string
+  companyCode: string
+  farm: string
+  weeks: string[]
+  targetHa: number
+  actualHa: number
+  manualHa: number
+}
+
+function DailyProductivityChart({rows,onSelectDate}:{rows:DayProductivity[];onSelectDate?:(date:string)=>void}){
+  const [hovered,setHovered]=useState<DayProductivity|null>(null)
   if(!rows.length)return <div className="summary-chart-empty">Tidak ada tanggal pada filter ini.</div>
-  const width=Math.max(920,rows.length*42+90),height=320,padX=54,padTop=20,padBottom=48,plotH=height-padTop-padBottom,max=Math.max(1,...rows.map(row=>Math.max(row.plan,row.actual)))
-  const plotW=width-padX-20,step=plotW/rows.length,barW=Math.max(7,Math.min(13,step*.28))
-  const y=(value:number)=>padTop+plotH-(value/max)*plotH
-  const ticks=[0,max/2,max]
-  return <div className="summary-productivity-scroll">
-    <svg className="summary-productivity-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Produktivitas harian Daily Plan dibanding Aktual Plan">
-      {ticks.map((value,index)=><g key={index}><line x1={padX} y1={y(value)} x2={width-20} y2={y(value)} className="summary-grid-line"/><text x={padX-8} y={y(value)+4} textAnchor="end" className="summary-axis-text">{fmtNumber(value,0)}</text></g>)}
-      {rows.map((row,index)=>{const center=padX+step*index+step/2,planHeight=Math.max(0,padTop+plotH-y(row.plan)),actualHeight=Math.max(0,padTop+plotH-y(row.actual));return <g key={row.date}>
-        <rect x={center-barW-2} y={y(row.plan)} width={barW} height={planHeight} rx="2" className="summary-productivity-plan"/>
-        <rect x={center+2} y={y(row.actual)} width={barW} height={actualHeight} rx="2" className="summary-productivity-actual"/>
-        <text x={center} y={height-22} textAnchor="middle" className="summary-axis-text">{dayLabel(row.date)}</text>
-      </g>})}
+  const visibleDays=rows.filter(r=>r.plan>0||r.actual>0)
+  const plotRows=visibleDays.length?visibleDays:rows
+  const step=74,padX=54,plotH=168,baseY=222
+  const width=Math.max(640,plotRows.length*step+padX+28),height=268
+  const max=Math.max(10,...plotRows.map(row=>Math.max(row.plan,row.actual)))
+  const ticks=[0,0.25,0.5,0.75,1]
+
+  const isoPillar=(cx:number,val:number,gradL:string,gradR:string,topCol:string,strokeCol:string,neonCol:string,label?:string)=>{
+    const h=Math.max(6,(val/max)*plotH),yTop=baseY-h,halfW=10,skewY=5
+    const leftFace=`M ${cx-halfW} ${yTop+skewY} L ${cx} ${yTop+skewY*2} L ${cx} ${baseY+skewY} L ${cx-halfW} ${baseY} Z`
+    const rightFace=`M ${cx} ${yTop+skewY*2} L ${cx+halfW} ${yTop+skewY} L ${cx+halfW} ${baseY} L ${cx} ${baseY+skewY} Z`
+    const topCap=`M ${cx} ${yTop} L ${cx+halfW} ${yTop+skewY} L ${cx} ${yTop+skewY*2} L ${cx-halfW} ${yTop+skewY} Z`
+    return <g className="iso-pillar" style={{['--iso-neon' as string]:neonCol}}>
+      <path d={leftFace} fill={`url(#${gradL})`}/>
+      <path d={rightFace} fill={`url(#${gradR})`}/>
+      <path d={topCap} fill={topCol} stroke={strokeCol} strokeWidth="1.2"/>
+      <path className="iso-cap-wave" d={topCap} fill="none" stroke={strokeCol}/>
+      {label&&<>
+        <line x1={cx} y1={yTop-2} x2={cx} y2={yTop-15} stroke="rgba(255,255,255,0.45)" strokeWidth="1" strokeDasharray="2 2"/>
+        <text x={cx} y={yTop-19} textAnchor="middle" fill="#ffffff" fontSize="9.5" fontWeight="800">{label}</text>
+      </>}
+    </g>
+  }
+
+  return <div className="iso-chart-stage">
+    <div className={'iso-tooltip'+(hovered?' show':'')}>
+      {hovered?`${hovered.date} · Plan ${fmtHa(hovered.plan,1)} · Aktual ${fmtHa(hovered.actual,1)} (${hovered.plan>0?Math.round((hovered.actual/hovered.plan)*100):0}%)`:''}
+    </div>
+    <svg className="iso-chart-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Produktivitas harian 3D Isometrik Daily Plan dibanding Aktual Plan">
+      <defs>
+        <linearGradient id="iso_cy_l" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#0284c7"/><stop offset="100%" stopColor="#0c1929"/></linearGradient>
+        <linearGradient id="iso_cy_r" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#38bdf8"/><stop offset="100%" stopColor="#0f2942"/></linearGradient>
+        <linearGradient id="iso_em_l" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#059669"/><stop offset="100%" stopColor="#071f17"/></linearGradient>
+        <linearGradient id="iso_em_r" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#34d399"/><stop offset="100%" stopColor="#0b3326"/></linearGradient>
+        <linearGradient id="iso_or_l" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#ea580c"/><stop offset="100%" stopColor="#271209"/></linearGradient>
+        <linearGradient id="iso_or_r" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#fb923c"/><stop offset="100%" stopColor="#3b1a0c"/></linearGradient>
+      </defs>
+      {ticks.map((ratio,index)=>{
+        const yPos=baseY-ratio*plotH
+        return <g key={index}>
+          <line x1={padX} y1={yPos} x2={width-16} y2={yPos} stroke="rgba(255,255,255,0.08)" strokeDasharray="2 3"/>
+          <text x={padX-18} y={yPos+3.5} textAnchor="end" fontSize="10" fontWeight="700" fill="#94a3b8">{fmtNumber(max*ratio,0)}</text>
+          <polygon points={`${padX-12},${yPos-3} ${padX-6},${yPos} ${padX-12},${yPos+3}`} fill="#475569"/>
+        </g>
+      })}
+      {plotRows.map((row,index)=>{
+        const cx=padX+step*index+step/2
+        const met=row.actual>=row.plan&&row.actual>0
+        const pctDay=row.plan>0?`${Math.round((row.actual/row.plan)*100)}%`:row.actual>0?'100%':'0%'
+        return <g
+          key={row.date}
+          className="iso-day-group"
+          role={onSelectDate?'button':undefined}
+          tabIndex={onSelectDate?0:undefined}
+          onMouseEnter={()=>setHovered(row)}
+          onMouseLeave={()=>setHovered(null)}
+          onClick={()=>onSelectDate?.(row.date)}
+          onKeyDown={e=>{if(onSelectDate&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onSelectDate(row.date)}}}
+        >
+          {row.plan>0&&isoPillar(cx-12,row.plan,'iso_cy_l','iso_cy_r','#7dd3fc','#e0f2fe','rgba(56,189,248,0.78)')}
+          {row.actual>0
+            ?isoPillar(cx+11,row.actual,met?'iso_em_l':'iso_or_l',met?'iso_em_r':'iso_or_r',met?'#6ee7b7':'#fdba74',met?'#d1fae5':'#ffedd5',met?'rgba(52,211,153,0.8)':'rgba(251,146,60,0.8)',`${fmtNumber(row.actual,0)} Ha`)
+            :<text x={cx+11} y={baseY-6} textAnchor="middle" fill="#fb7185" fontSize="9.5" fontWeight="800">0</text>}
+          <text x={cx} y={baseY+24} textAnchor="middle" fontSize="11" fontWeight="800" fill={met?'#6ee7b7':'#fbbf24'}>Tgl {dayLabel(row.date)}</text>
+          <text x={cx} y={baseY+37} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#94a3b8">{pctDay}</text>
+        </g>
+      })}
     </svg>
-    <div className="summary-chart-legend"><span className="daily">Daily Plan</span><span className="actual">Aktual Plan</span></div>
+    <div className="iso-legend-dark">
+      <span><i className="iso-legend-dot" style={{background:'#38bdf8'}}/>Daily Plan (Ha)</span>
+      <span><i className="iso-legend-dot" style={{background:'#34d399'}}/>Aktual ≥ Plan</span>
+      <span><i className="iso-legend-dot" style={{background:'#fb923c'}}/>Aktual &lt; Plan</span>
+      {onSelectDate&&<span style={{marginLeft:'auto',color:'#94a3b8'}}>Klik pilar tanggal untuk buka Calendar Rekap →</span>}
+    </div>
   </div>
 }
+
+const MP_HA_PALETTE=[
+  {gradId:'mp_ha_0',c1:'#058c5f',c2:'#046645',solid:'#046645',neon:'rgba(4,102,69,0.72)',textCol:'#ffffff'},
+  {gradId:'mp_ha_1',c1:'#34d399',c2:'#0d9488',solid:'#0d9488',neon:'rgba(16,185,129,0.75)',textCol:'#ffffff'},
+  {gradId:'mp_ha_2',c1:'#f43f5e',c2:'#be123c',solid:'#e11d48',neon:'rgba(244,63,94,0.72)',textCol:'#ffffff'},
+  {gradId:'mp_ha_3',c1:'#475569',c2:'#1e293b',solid:'#334155',neon:'rgba(100,116,139,0.65)',textCol:'#ffffff'},
+] as const
 
 function MonthlyProgressDonut({target,actual}:{target:number;actual:number}){
-  const progress=target>0?actual/target*100:0,clamped=Math.max(0,Math.min(progress,100)),remaining=Math.max(target-actual,0),over=Math.max(actual-target,0)
-  const radius=62,circumference=2*Math.PI*radius,dash=circumference*(clamped/100)
-  return <div className="summary-donut-layout">
-    <div className="summary-donut-wrap">
-      <svg viewBox="0 0 170 170" className="summary-donut-chart" role="img" aria-label="Progress Monthly Plan terhadap Aktual">
-        <circle cx="85" cy="85" r={radius} className="summary-donut-bg"/>
-        <circle cx="85" cy="85" r={radius} className="summary-donut-progress" strokeDasharray={`${dash} ${circumference-dash}`} transform="rotate(-90 85 85)"/>
-        <text x="85" y="80" textAnchor="middle" className="summary-donut-percent">{fmtPct(progress)}</text>
-        <text x="85" y="101" textAnchor="middle" className="summary-donut-caption">progress</text>
+  const [hoveredKey,setHoveredKey]=useState<string|null>(null)
+  const progress=target>0?(actual/target)*100:0
+  const remaining=Math.max(target-actual,0)
+  const over=Math.max(actual-target,0)
+  const remPct=target>0?(remaining/target)*100:0
+  const overPct=target>0?(over/target)*100:0
+
+  const rawMetrics=[
+    {key:'target',num:'01',label:'Target',ha:target,pctText:'100%'},
+    {key:'aktual',num:'02',label:'Aktual',ha:actual,pctText:fmtPct(progress)},
+    {key:'sisa',num:'03',label:'Sisa',ha:remaining,pctText:fmtPct(remPct)},
+    {key:'over',num:'04',label:'Over',ha:over,pctText:fmtPct(overPct)},
+  ]
+  const sortedPos=rawMetrics.filter(m=>m.ha>0).sort((a,b)=>b.ha-a.ha)
+  const maxHa=sortedPos[0]?.ha||1
+  const totalHaSum=sortedPos.reduce((s,m)=>s+m.ha,0)||1
+  const colorMap=new Map<string,(typeof MP_HA_PALETTE)[number]>()
+  sortedPos.forEach((m,i)=>colorMap.set(m.key,MP_HA_PALETTE[i%MP_HA_PALETTE.length]))
+
+  const cx=120,cy=114
+  const mPolar=(rad:number,deg:number)=>{const a=(deg-90)*Math.PI/180;return[cx+rad*Math.cos(a),cy+rad*Math.sin(a)] as const}
+  const solidWedge=(rad:number,a0:number,a1:number)=>{
+    const span=Math.max(0.5,a1-a0)
+    if(span>=359.9)return `M ${cx} ${cy-rad} A ${rad} ${rad} 0 1 1 ${cx-0.01} ${cy-rad} Z`
+    const large=span>180?1:0
+    const[x1,y1]=mPolar(rad,a0),[x2,y2]=mPolar(rad,a1)
+    return `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rad} ${rad} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`
+  }
+  const arcStroke=(rad:number,a0:number,a1:number)=>{
+    const span=Math.max(0.5,a1-a0)
+    const large=span>180?1:0
+    const[x1,y1]=mPolar(rad,a0),[x2,y2]=mPolar(rad,a1)
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rad} ${rad} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`
+  }
+
+  let curA=0
+  const wedges=sortedPos.map(m=>{
+    const pal=colorMap.get(m.key)||MP_HA_PALETTE[0]
+    const sweep=(m.ha/totalHaSum)*360
+    const a0=curA,a1=curA+sweep
+    curA=a1
+    const r=Math.round(56+(m.ha/maxHa)*40)
+    return{...m,a0,a1,sweep,r,pal}
+  })
+
+  return <div className="monthly-stepped-wrap">
+    <div className="monthly-stepped-stage">
+      <svg className="monthly-stepped-svg" viewBox="0 0 240 232" role="img" aria-label="Progress Monthly Plan berdasarkan besaran Ha">
+        <defs>
+          {MP_HA_PALETTE.map(pal=><linearGradient key={pal.gradId} id={pal.gradId} x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor={pal.c1}/><stop offset="100%" stopColor={pal.c2}/></linearGradient>)}
+          <radialGradient id="mp_shadow" cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor="rgba(0,31,31,0.18)"/><stop offset="100%" stopColor="rgba(0,31,31,0)"/></radialGradient>
+        </defs>
+        <ellipse cx="120" cy="214" rx="76" ry="11" fill="url(#mp_shadow)"/>
+        {wedges.length?wedges.map(sl=>{
+          const mid=(sl.a0+sl.a1)/2,radM=(mid-90)*Math.PI/180
+          const dx=(Math.cos(radM)*8).toFixed(1),dy=(Math.sin(radM)*8).toFixed(1)
+          const[lx,ly]=mPolar(sl.r*0.57,mid)
+          const fSize=sl.sweep>=110?14.5:sl.sweep>=55?12:10
+          return <g
+            key={sl.key}
+            className={'mp-slice'+(hoveredKey===sl.key?' is-hovered':'')}
+            style={{['--dx' as string]:dx+'px',['--dy' as string]:dy+'px',['--neon' as string]:sl.pal.neon}}
+            onMouseEnter={()=>setHoveredKey(sl.key)}
+            onMouseLeave={()=>setHoveredKey(null)}
+          >
+            <path d={solidWedge(sl.r,sl.a0,sl.a1)} fill={`url(#${sl.pal.gradId})`}/>
+            <path className="mp-wave-arc" d={arcStroke(sl.r+3,sl.a0+1.5,sl.a1-1.5)} fill="none" stroke={sl.pal.solid} strokeLinecap="round"/>
+            <text x={lx.toFixed(1)} y={(ly-1).toFixed(1)} textAnchor="middle" fill={sl.pal.textCol} fontSize={fSize} fontWeight="800">{fmtHa(sl.ha,1)}</text>
+            <text x={lx.toFixed(1)} y={(ly+12).toFixed(1)} textAnchor="middle" fill="rgba(255,255,255,0.9)" fontSize="9.5" fontWeight="700">{sl.label} ({sl.pctText})</text>
+          </g>
+        }):<text x="120" y="118" textAnchor="middle" fill="#455252" fontSize="12">Belum ada data Ha</text>}
       </svg>
     </div>
-    <div className="summary-pie-stats">
-      <div><span>Target</span><strong>{fmtHa(target)}</strong></div>
-      <div><span>Aktual</span><strong>{fmtHa(actual)}</strong></div>
-      <div><span>Sisa</span><strong>{fmtHa(remaining)}</strong></div>
-      <div><span>Over</span><strong className={over>0?'summary-over-value':''}>{fmtHa(over)}</strong></div>
+    <div className="mp-metric-strip">
+      {rawMetrics.map(m=>{
+        const pal=colorMap.get(m.key)
+        const solid=pal?.solid||'#94a3b8'
+        const dots=m.ha>0?Math.min(5,Math.max(1,Math.round((m.ha/maxHa)*5))):0
+        return <button
+          key={m.key}
+          type="button"
+          className={'mp-metric-card ux-bounce-glass'+(hoveredKey===m.key?' is-neon-active':'')}
+          style={{['--mp-col' as string]:solid}}
+          onMouseEnter={()=>setHoveredKey(m.key)}
+          onMouseLeave={()=>setHoveredKey(null)}
+        >
+          <span className="mp-metric-num">{m.num}</span>
+          <span>{m.label}</span>
+          <strong>{fmtHa(m.ha,1)}</strong>
+          <span className="mp-dots">{[1,2,3,4,5].map(n=><i key={n} className={'mp-dot'+(n<=dots?' on':'')}/>)}</span>
+        </button>
+      })}
     </div>
   </div>
 }
 
+const ROSE_PIE_PALETTE=[
+  {id:'g0',start:'#f45c96',end:'#c92f7b',neon:'rgba(244,92,150,0.78)',solid:'#e13b86'},
+  {id:'g1',start:'#fb923c',end:'#ea431d',neon:'rgba(251,146,60,0.78)',solid:'#f97316'},
+  {id:'g2',start:'#facc15',end:'#f59e0b',neon:'rgba(250,204,21,0.78)',solid:'#eab308'},
+  {id:'g3',start:'#2dd4bf',end:'#046645',neon:'rgba(45,212,191,0.8)',solid:'#0d9488'},
+  {id:'g4',start:'#818cf8',end:'#6344d4',neon:'rgba(129,140,248,0.78)',solid:'#6d4aff'},
+  {id:'g5',start:'#38bdf8',end:'#0284c7',neon:'rgba(56,189,248,0.78)',solid:'#0284c7'},
+] as const
 
-const ACTIVITY_PIE_COLORS=['#2563eb','#f97316','#16a34a','#a855f7','#eab308','#06b6d4','#ef4444','#64748b','#ec4899','#84cc16','#0ea5e9','#f43f5e']
-
-/** Transparent sector overlay keeps the original conic-gradient appearance and
- * makes individual wedges keyboard- and pointer-selectable. */
-function pieSectorPath(startPct:number,endPct:number){
-  const center=100,radius=100
-  const coord=(pct:number)=>{
-    const angle=(pct/100*360-90)*Math.PI/180
-    return [center+radius*Math.cos(angle),center+radius*Math.sin(angle)]
-  }
-  const [sx,sy]=coord(startPct),[ex,ey]=coord(endPct)
-  if(endPct-startPct>=99.999){
-    return 'M 100 100 L 100 0 A 100 100 0 1 1 100 200 A 100 100 0 1 1 100 0 Z'
-  }
-  return 'M 100 100 L '+sx+' '+sy+' A 100 100 0 '+(endPct-startPct>50?1:0)+' 1 '+ex+' '+ey+' Z'
-}
-function ActivityCompositionPie({rows,basisLabel,onSelect}:{rows:ActivityPieRow[];basisLabel:string;onSelect:(activity:string)=>void}){
+function ActivityCompositionPie({
+  rows,basisLabel,pidCounts,onSelect,
+}:{rows:ActivityPieRow[];basisLabel:string;pidCounts:Map<string,number>;onSelect:(activity:string)=>void}){
+  const [hoveredIdx,setHoveredIdx]=useState<number|null>(null)
   const positive=rows.filter(row=>row.value>0),total=positive.reduce((sum,row)=>sum+row.value,0)
   if(!total)return <div className="summary-chart-empty">Belum ada luasan {basisLabel.toLowerCase()} pada filter ini.</div>
-  let cursor=0
-  const slices=positive.map((row,index)=>{const start=cursor/total*100,end=(cursor+row.value)/total*100,color=ACTIVITY_PIE_COLORS[index%ACTIVITY_PIE_COLORS.length];cursor+=row.value;return{...row,start,end,color,percent:row.value/total*100}})
-  const gradient=slices.map(row=>row.color+' '+row.start+'% '+row.end+'%').join(',')
-  return <div className="summary-activity-pie-layout">
-    <div className="summary-activity-pie-visual">
-      <div className="summary-activity-pie-circle" style={{background:'conic-gradient('+gradient+')'}}>
-        <svg viewBox="0 0 200 200" className="summary-activity-pie-click-map" role="group" aria-label={'Pilih activity dari grafik '+basisLabel}>
-          {slices.map(row=><path key={row.activity} d={pieSectorPath(row.start,row.end)} fill="transparent" stroke="transparent" role="button" tabIndex={0} aria-label={'Lihat pencapaian '+row.activity+' ('+fmtPct(row.percent)+')'} onClick={()=>onSelect(row.activity)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(row.activity)}}}/>)}
-        </svg>
-      </div>
-      <div className="summary-activity-pie-total"><span>Total {basisLabel}</span><strong>{fmtHa(total)}</strong><small>{slices.length} activity</small></div>
-      <small className="summary-activity-pie-hint">Klik warna grafik atau nama activity untuk melihat pencapaian.</small>
+
+  const cx=230,cy=230,rHub=64,rInner=76,rMin=148,rMax=204
+  const maxVal=Math.max(1,...positive.map(r=>r.value))
+  const polar=(r:number,deg:number)=>{const rad=(deg-90)*Math.PI/180;return[cx+r*Math.cos(rad),cy+r*Math.sin(rad)] as const}
+  const annularArc=(rIn:number,rOut:number,a0:number,a1:number)=>{
+    const span=Math.max(0.5,a1-a0)
+    if(span>=359.9){
+      return `M ${cx} ${cy-rOut} A ${rOut} ${rOut} 0 1 1 ${cx-0.01} ${cy-rOut} Z M ${cx} ${cy-rIn} A ${rIn} ${rIn} 0 1 0 ${cx-0.01} ${cy-rIn} Z`
+    }
+    const large=span>180?1:0
+    const[x1,y1]=polar(rOut,a0),[x2,y2]=polar(rOut,a1),[x3,y3]=polar(rIn,a1),[x4,y4]=polar(rIn,a0)
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOut} ${rOut} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rIn} ${rIn} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`
+  }
+  const outerArc=(rOut:number,a0:number,a1:number)=>{
+    const span=Math.max(0.5,a1-a0),large=span>180?1:0
+    const[x1,y1]=polar(rOut,a0),[x2,y2]=polar(rOut,a1)
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOut} ${rOut} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`
+  }
+
+  let curDeg=-35
+  const slices=positive.map((row,idx)=>{
+    const pal=ROSE_PIE_PALETTE[idx%ROSE_PIE_PALETTE.length]
+    const percent=(row.value/total)*100
+    const sweep=(row.value/total)*360
+    const a0=curDeg,a1=curDeg+sweep
+    curDeg=a1
+    const rOut=Math.round(rMin+(row.value/maxVal)*(rMax-rMin))
+    const pidCount=pidCounts.get(normalizeActivity(row.activity))||0
+    return{...row,idx,pal,percent,sweep,a0,a1,rOut,pidCount}
+  })
+  const activeNeon=hoveredIdx!==null?slices[hoveredIdx]?.pal.solid||'#33b88c':'#33b88c'
+
+  return <div className="rose-pie-layout">
+    <div className={'rose-pie-stage'+(hoveredIdx!==null?' is-waving':'')} style={{['--hub-neon' as string]:activeNeon}}>
+      <svg className="rose-pie-svg" viewBox="0 0 460 460" role="img" aria-label={'Pilih activity dari grafik '+basisLabel}>
+        <defs>
+          {ROSE_PIE_PALETTE.map(pal=><linearGradient key={pal.id} id={'rose_'+pal.id} x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor={pal.start}/><stop offset="100%" stopColor={pal.end}/></linearGradient>)}
+          <radialGradient id="rose_hub_grad" cx="35%" cy="30%" r="70%"><stop offset="0%" stopColor="#ffffff"/><stop offset="78%" stopColor="#f5f7f6"/><stop offset="100%" stopColor="#e3e8e6"/></radialGradient>
+        </defs>
+        <circle className="neon-wave-hub-ring" cx="230" cy="230" r="68"/>
+        {slices.map(sl=>{
+          const mid=(sl.a0+sl.a1)/2,radMid=(mid-90)*Math.PI/180
+          const dx=(Math.cos(radMid)*10).toFixed(1),dy=(Math.sin(radMid)*10).toFixed(1)
+          const[lx,ly]=polar(rInner+(sl.rOut-rInner)*0.56,mid)
+          const shortName=sl.activity.length>15?sl.activity.slice(0,14)+'…':sl.activity
+          return <g
+            key={sl.activity}
+            className={'neon-rose-slice'+(hoveredIdx===sl.idx?' is-hovered':'')}
+            role="button"
+            tabIndex={0}
+            aria-label={'Lihat pencapaian '+sl.activity+' ('+fmtPct(sl.percent)+')'}
+            style={{['--dx' as string]:dx+'px',['--dy' as string]:dy+'px',['--neon' as string]:sl.pal.neon}}
+            onMouseEnter={()=>setHoveredIdx(sl.idx)}
+            onMouseLeave={()=>setHoveredIdx(null)}
+            onClick={()=>onSelect(sl.activity)}
+            onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(sl.activity)}}}
+          >
+            <path d={annularArc(rHub,sl.rOut,sl.a0,sl.a1)} fill={`url(#rose_${sl.pal.id})`}/>
+            <path d={annularArc(rHub,rInner,sl.a0,sl.a1)} fill="rgba(10,18,28,0.22)"/>
+            {sl.sweep<359.9&&<path className="slice-wave-arc" d={outerArc(sl.rOut+4,sl.a0+1.5,sl.a1-1.5)} fill="none" stroke={sl.pal.start} strokeLinecap="round"/>}
+            {sl.sweep>=26?<>
+              <text x={lx.toFixed(1)} y={(ly-4).toFixed(1)} textAnchor="middle" fill="#ffffff" fontSize="15.5" fontWeight="800">{fmtPct(sl.percent)}</text>
+              <text x={lx.toFixed(1)} y={(ly+12).toFixed(1)} textAnchor="middle" fill="rgba(255,255,255,0.95)" fontSize="10" fontWeight="700">{shortName}</text>
+              {sl.pidCount>0&&<text x={lx.toFixed(1)} y={(ly+24).toFixed(1)} textAnchor="middle" fill="rgba(255,255,255,0.85)" fontSize="9.5" fontWeight="600">{sl.pidCount} PID</text>}
+            </>:sl.sweep>=12?<text x={lx.toFixed(1)} y={(ly+4).toFixed(1)} textAnchor="middle" fill="#ffffff" fontSize="11.5" fontWeight="800">{fmtPct(sl.percent)}</text>:null}
+          </g>
+        })}
+        <circle cx="230" cy="230" r="64" fill="#ffffff" stroke="rgba(0,31,31,0.08)" strokeWidth="2"/>
+        <circle cx="230" cy="230" r="56" fill="url(#rose_hub_grad)"/>
+        <text x="230" y="218" textAnchor="middle" fill="#455252" fontSize="10" fontWeight="700" letterSpacing="0.06em">TOTAL {basisLabel.toUpperCase()}</text>
+        <text x="230" y="241" textAnchor="middle" fill="#001f1f" fontSize="18" fontWeight="800">{fmtHa(total,1)}</text>
+        <text x="230" y="257" textAnchor="middle" fill="#046645" fontSize="10.5" fontWeight="700">{slices.length} Activity</text>
+      </svg>
     </div>
-    <div className="summary-activity-pie-legend">{slices.map(row=><button key={row.activity} type="button" className="summary-activity-pie-legend-row" onClick={()=>onSelect(row.activity)} title={'Lihat Daily Plan vs Actual untuk '+row.activity}><span className="summary-activity-pie-swatch" style={{background:row.color}}/><span className="summary-activity-pie-legend-text"><strong>{row.activity}</strong><small>{fmtHa(row.value)}</small></span><b>{fmtPct(row.percent)}</b></button>)}</div>
+    <div className="summary-activity-pie-legend">
+      {slices.map(sl=><button
+        key={sl.activity}
+        type="button"
+        className={'summary-activity-pie-legend-row ux-bounce-glass'+(hoveredIdx===sl.idx?' is-neon-active':'')}
+        style={{['--neon-solid' as string]:sl.pal.solid}}
+        onMouseEnter={()=>setHoveredIdx(sl.idx)}
+        onMouseLeave={()=>setHoveredIdx(null)}
+        onClick={()=>onSelect(sl.activity)}
+        title={'Lihat rincian PID & pencapaian Monthly untuk '+sl.activity}
+      >
+        <span className="summary-activity-pie-swatch" style={{background:`linear-gradient(135deg,${sl.pal.start},${sl.pal.end})`}}/>
+        <span className="summary-activity-pie-legend-text">
+          <strong>{sl.activity}</strong>
+          <small>{fmtHa(sl.value)}{sl.pidCount>0?` · ${sl.pidCount} PID`:''}</small>
+        </span>
+        <b style={{color:sl.pal.solid}}>{fmtPct(sl.percent)}</b>
+      </button>)}
+    </div>
   </div>
 }
 
-function ActivityAchievementDetail({stats,onBack}:{stats:MonthlyActivityAchievement;onBack:()=>void}){
+function ActivityAchievementDetail({
+  stats,pidRows,onBack,
+}:{stats:MonthlyActivityAchievement;pidRows:ActivityPidBreakdownRow[];onBack:()=>void}){
+  const [pidQuery,setPidQuery]=useState('')
   const {plan,actual,percentage,remaining,over,planRecords,actualRecords,activity,manual,linked,unmatchedActualRecords}=stats
   const clamped=percentage===null?0:Math.max(0,Math.min(percentage,100))
   const max=Math.max(plan,actual,1)
+  const filteredPids=useMemo(()=>{
+    const q=pidQuery.trim().toUpperCase()
+    if(!q)return pidRows
+    return pidRows.filter(r=>r.pid.includes(q)||r.farm.toUpperCase().includes(q)||r.companyCode.toUpperCase().includes(q))
+  },[pidRows,pidQuery])
+  const totalPidTarget=filteredPids.reduce((s,r)=>s+r.targetHa,0)
+  const totalPidActual=filteredPids.reduce((s,r)=>s+r.actualHa,0)
+
   return <div className="summary-achievement-detail">
     <div className="summary-achievement-heading">
-      <div><span className="eyebrow">PLAN VS ACTUAL · ACTIVITY TERPILIH</span><h4>{activity}</h4><p>Target Monthly Plan dibanding Actual terhubung + progress manual. Jadwal ulang Daily tidak menambah target.</p></div>
-      <button type="button" className="summary-achievement-back" onClick={onBack}>← Semua Activity</button>
+      <div><span className="eyebrow">PLAN VS ACTUAL · ACTIVITY TERPILIH</span><h4>{activity} <span className="pid-count-chip">{pidRows.length} PID</span></h4><p>Target Monthly Plan dibanding Actual terhubung + progress manual beserta rincian per PID/Paddock.</p></div>
+      <button type="button" className="summary-achievement-back ux-bounce-glass" onClick={onBack}>← Semua Activity</button>
     </div>
     <div className="summary-achievement-layout">
       <div className="summary-achievement-ring-block">
-        <div className="summary-achievement-ring" style={{background:'conic-gradient(#16a34a '+clamped+'%, #e2e8f0 '+clamped+'% 100%)'}} role="img" aria-label={percentage===null?'Pencapaian belum dapat dihitung karena target Monthly Plan nol':'Pencapaian '+fmtPct(percentage)}>
+        <div className="summary-achievement-ring" style={{background:'conic-gradient(#046645 '+clamped+'%, #ebe7e1 '+clamped+'% 100%)'}} role="img" aria-label={percentage===null?'Pencapaian belum dapat dihitung karena target Monthly Plan nol':'Pencapaian '+fmtPct(percentage)}>
           <div className="summary-achievement-ring-inner"><strong>{percentage===null?'—':fmtPct(percentage)}</strong><span>Pencapaian</span></div>
         </div>
         <p>{percentage===null?'Persentase tidak tersedia: tidak ada target Monthly Plan pada filter ini.':percentage>100?'Actual melebihi target Monthly Plan.':'Persentase Actual terhadap target Monthly Plan.'}</p>
@@ -147,13 +386,64 @@ function ActivityAchievementDetail({stats,onBack}:{stats:MonthlyActivityAchievem
           <div><span>Sisa target Monthly</span><strong>{fmtHa(remaining)}</strong></div>
           <div><span>Kelebihan Actual</span><strong className={over>0?'summary-over-value':''}>{fmtHa(over)}</strong></div>
         </div>
-        <small className="summary-achievement-footnote">{planRecords} plan line Monthly · {actualRecords} record Actual terhubung ({fmtHa(linked)}) · progress manual/historis {fmtHa(manual)}. Target tidak menjumlahkan penjadwalan ulang Daily. Berlaku filter Tahun, Bulan, Week, Company, Farm, Jenis Pekerjaan. Shift dan Mandor tidak digunakan karena target Monthly tidak memiliki kedua dimensi tersebut.{unmatchedActualRecords>0?' Perhatian: '+unmatchedActualRecords+' record Actual memiliki link Monthly ambigu dan tidak ikut dihitung.':''}</small>
+        <small className="summary-achievement-footnote">{planRecords} plan line Monthly · {actualRecords} record Actual terhubung ({fmtHa(linked)}) · progress manual/historis {fmtHa(manual)}.{unmatchedActualRecords>0?' Perhatian: '+unmatchedActualRecords+' record Actual memiliki link Monthly ambigu dan tidak ikut dihitung.':''}</small>
       </div>
+    </div>
+
+    <div className="pid-breakdown-head">
+      <div>
+        <h4>Rincian Paddock (PID) dari Monthly Plan</h4>
+        <p className="muted">Menampilkan setiap PID untuk activity <strong>{activity}</strong> beserta target Monthly Plan, aktual terhubung + manual, sisa/over, dan progres.</p>
+      </div>
+      <input type="search" className="pid-breakdown-search" value={pidQuery} onChange={e=>setPidQuery(e.target.value)} placeholder="Cari PID / Farm…"/>
+    </div>
+    <div className="summary-wide-table">
+      <table className="summary-plan-report-table pid-breakdown-table">
+        <thead>
+          <tr><th>PID / Paddock</th><th>Company · Farm</th><th>Week</th><th>Target Monthly</th><th>Aktual</th><th>Sisa / Over</th><th>Progress</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {filteredPids.length?filteredPids.map(item=>{
+            const rem=item.targetHa-item.actualHa
+            const pct=item.targetHa>0?(item.actualHa/item.targetHa)*100:0
+            const clampedW=Math.min(100,Math.max(0,pct))
+            const statusText=item.actualHa<=0?'Belum Mulai':item.actualHa>item.targetHa?'Over Target':item.actualHa>=item.targetHa?'Selesai':'Berjalan'
+            const statusCls=item.actualHa<=0?'is-off':item.actualHa>=item.targetHa?'is-ok':'is-warn'
+            const fillCls=item.actualHa<=0?' is-zero':item.actualHa>item.targetHa?' is-over':''
+            return <tr key={item.pid}>
+              <td><strong>{item.pid}</strong></td>
+              <td>{[item.companyCode,item.farm].filter(Boolean).join(' · ')||'—'}</td>
+              <td><span className="pid-week-chip">{item.weeks.join(', ')||'—'}</span></td>
+              <td><strong>{fmtHa(item.targetHa)}</strong></td>
+              <td className={item.actualHa>=item.targetHa&&item.targetHa>0?'summary-actual-good':item.actualHa<=0?'summary-actual-low':''}>
+                {fmtHa(item.actualHa)}{item.manualHa>0&&<small className="summary-manual-tag">Manual {fmtHa(item.manualHa)}</small>}
+              </td>
+              <td>{rem>=0?`Sisa ${fmtHa(rem)}`:`+${fmtHa(Math.abs(rem))}`}</td>
+              <td>
+                <div className="pid-progress-wrap">
+                  <div className="pid-progress-track"><div className={'pid-progress-fill'+fillCls} style={{width:clampedW.toFixed(1)+'%'}}/></div>
+                  <strong style={{fontSize:12}}>{fmtPct(pct)}</strong>
+                </div>
+              </td>
+              <td><span className={'pid-status-badge '+statusCls}>{statusText}</span></td>
+            </tr>
+          }):<tr><td colSpan={8} className="muted" style={{textAlign:'center',padding:14}}>Belum ada PID Monthly Plan yang cocok untuk activity ini.</td></tr>}
+        </tbody>
+        {filteredPids.length>0&&<tfoot>
+          <tr className="pid-total-row">
+            <td colSpan={3}>Total ({filteredPids.length} PID)</td>
+            <td>{fmtHa(totalPidTarget)}</td>
+            <td>{fmtHa(totalPidActual)}</td>
+            <td>{fmtHa(Math.max(0,totalPidTarget-totalPidActual))}</td>
+            <td colSpan={2}>{totalPidTarget>0?fmtPct((totalPidActual/totalPidTarget)*100):'—'}</td>
+          </tr>
+        </tfoot>}
+      </table>
     </div>
   </div>
 }
 
-export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}:{externalMonthKey?:string;onMonthKeyChange?:(monthKey:string)=>void}={}){
+export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange,onSelectDate}:{externalMonthKey?:string;onMonthKeyChange?:(monthKey:string)=>void;onSelectDate?:(date:string)=>void}={}){
   const witNow=witNowParts(),currentYear=witNow.year
   const initialYear=externalMonthKey&&/^\d{4}-\d{2}$/.test(externalMonthKey)?externalMonthKey.slice(0,4):String(currentYear)
   const initialMonth=externalMonthKey&&/^\d{4}-\d{2}$/.test(externalMonthKey)?externalMonthKey.slice(5,7):String(witNow.month).padStart(2,'0')
@@ -270,6 +560,56 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}
   const selectedAchievement=useMemo(()=>selectedActivity===null||monthlyLinked.monthKey!==monthKey||!monthlyLinked.ready||Boolean(monthlyLinked.error)
     ?null:calculateMonthlyActivityAchievement(selectedActivity,monthlyScope,monthlyLinked.rows,monthly),
     [selectedActivity,monthlyScope,monthlyLinked,monthKey,monthly])
+  const activityPidCounts=useMemo(()=>{
+    const map=new Map<string,Set<string>>()
+    for(const row of activeMonthly){
+      const key=normalizeActivity(row.activity)
+      if(!key||!row.pid)continue
+      let set=map.get(key)
+      if(!set){set=new Set();map.set(key,set)}
+      set.add(row.pid)
+    }
+    const counts=new Map<string,number>()
+    map.forEach((set,key)=>counts.set(key,set.size))
+    return counts
+  },[activeMonthly])
+
+  const selectedActivityPidRows=useMemo<ActivityPidBreakdownRow[]>(()=>{
+    if(!selectedActivity)return []
+    const needle=normalizeActivity(selectedActivity)
+    const matchedPlans=activeMonthly.filter(row=>normalizeActivity(row.activity)===needle)
+    const planIdsByPid=new Map<string,Set<string>>()
+    const byPid=new Map<string,{pid:string;companyCode:string;farm:string;weeks:Set<string>;targetHa:number;actualHa:number;manualHa:number}>()
+    for(const row of matchedPlans){
+      if(!row.pid)continue
+      let entry=byPid.get(row.pid)
+      if(!entry){
+        entry={pid:row.pid,companyCode:row.companyCode,farm:row.farm,weeks:new Set(),targetHa:0,actualHa:0,manualHa:0}
+        byPid.set(row.pid,entry)
+      }
+      if(row.week)entry.weeks.add(row.week)
+      entry.targetHa+=row.targetAreaHa
+      entry.manualHa+=row.manualActualAreaHa
+      entry.actualHa+=row.manualActualAreaHa
+      if(row.planLineId){
+        let idSet=planIdsByPid.get(row.pid)
+        if(!idSet){idSet=new Set();planIdsByPid.set(row.pid,idSet)}
+        idSet.add(row.planLineId)
+      }
+    }
+    for(const act of monthlyLinked.rows){
+      const pid=text(act.pid).toUpperCase()
+      const entry=byPid.get(pid)
+      if(!entry)continue
+      const linkedIds=planIdsByPid.get(pid)
+      if(linkedIds&&act.monthlyPlanLineId&&linkedIds.has(act.monthlyPlanLineId)){
+        entry.actualHa+=act.actualAreaHa
+      }
+    }
+    return [...byPid.values()]
+      .map(x=>({pid:x.pid,companyCode:x.companyCode,farm:x.farm,weeks:[...x.weeks].sort(),targetHa:x.targetHa,actualHa:x.actualHa,manualHa:x.manualHa}))
+      .sort((a,b)=>a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+  },[selectedActivity,activeMonthly,monthlyLinked.rows])
 
   const activityNames=useMemo(()=>[...new Set([...monthlyScope.map(x=>x.activity),...dailyScope.map(x=>x.activity),...actualScope.map(x=>x.activity)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[monthlyScope,dailyScope,actualScope])
   const dayMatrixRows=useMemo(()=>activityNames.map(activityName=>({activity:activityName,days:selectedDays.map(date=>({date,plan:dailyScope.filter(x=>x.activity===activityName&&x.date===date).reduce((sum,x)=>sum+x.areaHa,0),actual:actualScope.filter(x=>x.activity===activityName&&x.date===date).reduce((sum,x)=>sum+x.actualAreaHa,0)}))})),[activityNames,selectedDays,dailyScope,actualScope])
@@ -361,7 +701,7 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}
     </section>
 
     <div className="summary-dashboard-grid summary-main-charts">
-      <section className="panel summary-chart-panel"><div className="section-head"><div><h3>Produktivitas Harian</h3><p className="muted">Daily Plan dibanding Aktual Plan per hari. Filter Tahun, Bulan, Week, Company, Farm, Shift, Mandor, dan Jenis Pekerjaan dipakai bersama.</p></div></div><DailyProductivityChart rows={productivityRows}/></section>
+      <section className="panel summary-chart-panel"><div className="section-head"><div><h3>Produktivitas Harian</h3><p className="muted">Daily Plan dibanding Aktual Plan per hari. Filter Tahun, Bulan, Week, Company, Farm, Shift, Mandor, dan Jenis Pekerjaan dipakai bersama.</p></div></div><DailyProductivityChart rows={productivityRows} onSelectDate={onSelectDate}/></section>
       <section className="panel summary-pie-panel"><div className="section-head"><div><h3>Progress Monthly Plan</h3><p className="muted">Target Monthly dibanding Aktual terhubung + progress manual. Progress mengikuti Tahun, Bulan, Week, Company, Farm, dan Jenis Pekerjaan.</p></div></div><MonthlyProgressDonut target={monthlyTarget} actual={monthlyActual}/></section>
     </div>
 
@@ -372,8 +712,8 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange}
           ?<div className="summary-achievement-loading" role="status">Memuat hubungan Monthly Plan dan Actual untuk {selectedActivity}…</div>
           :monthlyLinked.error
             ?<div className="summary-achievement-loading" role="alert">Perhitungan pencapaian tidak tersedia: {monthlyLinked.error}. Actual tidak akan dianggap 0 jika datanya gagal dimuat. <button type="button" onClick={()=>void load()}>Coba lagi</button><button type="button" onClick={()=>setSelectedActivity(null)}>← Semua Activity</button></div>
-            :selectedAchievement&&<ActivityAchievementDetail stats={selectedAchievement} onBack={()=>setSelectedActivity(null)}/>
-        :<ActivityCompositionPie rows={activityPieRows} basisLabel={activityBasis==='ACTUAL'?'Actual Ha':'Daily Plan Ha'} onSelect={setSelectedActivity}/>}
+            :selectedAchievement&&<ActivityAchievementDetail stats={selectedAchievement} pidRows={selectedActivityPidRows} onBack={()=>setSelectedActivity(null)}/>
+        :<ActivityCompositionPie rows={activityPieRows} basisLabel={activityBasis==='ACTUAL'?'Actual Ha':'Daily Plan Ha'} pidCounts={activityPidCounts} onSelect={setSelectedActivity}/>}
     </section>
 
     <MonthlyPlanPdfReport monthKey={monthKey}/>

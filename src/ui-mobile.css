@@ -1,0 +1,102 @@
+/* ==========================================================================
+ * QC Form Web — Smartphone Stylesheet (ONLY Mobile <= 799px & Touch Devices)
+ *
+ * All rules in this file are strictly scoped to smartphone/tablet-portrait
+ * viewports (`<= 799px`) or coarse touch pointers so smartphone adjustments
+ * NEVER collide with or break Desktop Web (`src/ui-desktop.css`) layouts.
+ * ========================================================================== */
+
+@media (max-width: 799px) {
+  /* Stack infographic pie layout cleanly on narrow viewports */
+  .rose-pie-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  /* Prevent sticky desktop hover spotlight glow on coarse touch devices */
+  .ux-bounce-glass::before,
+  .ud-kpi-card::before,
+  .ua-stat-card::before {
+    --spot-on: 0;
+  }
+
+  /* Guarantee comfortable 44px+ touch targets for glass dropdowns and info button */
+  .ux-glass-trigger {
+    min-height: 44px;
+  }
+
+  .ua-info-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Keep info popover safely within narrow smartphone viewport */
+  .ua-info-popover {
+    left: auto;
+    right: 0;
+    width: min(320px, calc(100vw - 32px));
+  }
+
+  /* Disable hover-triggered popover on touch; rely on tap (.is-open) */
+  .ua-info-wrap:hover:not(.is-open) .ua-info-popover {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .pid-breakdown-search {
+    max-width: 100%;
+    width: 100%;
+  }
+}
+
+/* 360px - 640px Smartphone Field Safety (PRD Fase 5) */
+@media (max-width: 640px) {
+  .prd-qc-actions-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prd-home-identity {
+    padding: 14px;
+  }
+
+  .prd-home-greeting {
+    font-size: 21px !important;
+  }
+
+  .prd-org-children {
+    margin-left: 6px;
+    padding-left: 8px;
+  }
+
+  .prd-table-footer {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .prd-load-more-btn {
+    width: 100%;
+  }
+
+  .qc-wheel-sheet,
+  .qc-paper-calendar {
+    width: min(360px, calc(100vw - 20px));
+    max-width: calc(100vw - 20px);
+  }
+}
+
+@media (max-width: 520px) {
+  .mp-metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 390px) {
+  .qc-sidebar-content {
+    padding: 14px 12px 28px;
+  }
+
+  .ux-glass-menu {
+    max-width: calc(100vw - 20px);
+  }
+}

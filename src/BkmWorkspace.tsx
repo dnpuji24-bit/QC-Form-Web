@@ -1,5 +1,5 @@
-import {useEffect,useRef,useState,type ClipboardEvent,type KeyboardEvent} from 'react'
-import {Alert,AutoComplete,Button,Input,InputNumber,Select,Typography,Tooltip,Popover,message as antdMessage} from 'antd'
+import {useEffect,useRef,useState,type ClipboardEvent,type KeyboardEvent,type ReactNode} from 'react'
+import {Alert,AutoComplete,Button,Input,InputNumber,Select,Tooltip,Popover,message as antdMessage} from 'antd'
 import {firebaseAuth} from './firebase'
 import {canEditAccess} from './accessControl'
 import {bkmAvailableCandidates,type BkmCandidate} from './bkmAggregation.mjs'
@@ -117,16 +117,16 @@ function OperationHeader({actions=false}:{actions?:boolean}){
   <tr className="bkm-sheet-header">{opHeaders.slice(8,11).map(h=><th scope="col" key={h}>{h}</th>)}</tr>
  </thead>
 }
-function MaterialHeader({extra,actions=false}:{extra:string[];actions?:boolean}){
+function MaterialHeader({extra,actions=false,addColSlot}:{extra:string[];actions?:boolean;addColSlot?:ReactNode}){
  return <thead>
-  <SheetHeading title="Material" columns={matHeaders.length} extraColumns={extra.length+(actions?1:0)}/>
-  <tr className="bkm-sheet-header">{[...matHeaders,...extra,...(actions?['Aksi']:[])].map((h,i)=><th scope="col" className={i===0?'bkm-frozen-no':undefined} key={h}>{h}</th>)}</tr>
+  <SheetHeading title="Material" columns={matHeaders.length} extraColumns={extra.length+(actions?1:0)+(addColSlot?1:0)}/>
+  <tr className="bkm-sheet-header">{[...matHeaders,...extra,...(actions?['Aksi']:[])].map((h,i)=><th scope="col" className={i===0?'bkm-frozen-no':undefined} key={h}>{h}</th>)}{addColSlot&&<th scope="col" className="bkm-add-col-th">{addColSlot}</th>}</tr>
  </thead>
 }
-function Paper({report,onEditMaterial}:{report:BkmDocument;onEditMaterial?:()=>void}){
+function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR'}:{report:BkmDocument;onEditMaterial?:()=>void;sheetTitle?:string}){
  const ops=operationGrid(report),mats=materialGrid(report)
  return <div className="bkm-paper"><div className="bkm-paper-content" style={{width:gridWidth(opPaperWidths.map(toCssPixels))}}>
-  <h2 className="bkm-sheet-title">REKAP BUKU KERJA MANDOR</h2>
+  <h2 className="bkm-sheet-title">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2>
   <div className="bkm-print-meta">{[['No',report.number],['PT',report.company],['Divisi',report.division],['Tanggal',report.date]].map(([k,v])=><div key={k}><b>{k}</b><span>: {v}</span></div>)}</div>
   <table className="bkm-print-table bkm-sheet-grid bkm-operation-sheet"><PaperCols widths={opPaperWidths}/><OperationHeader/>
    <tbody>{ops.map((row,i)=><tr key={i}>{values(row,i).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{j===10&&typeof v==='number'?formatPercent(v*100):typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
@@ -231,6 +231,9 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [loadedAt,setLoadedAt]=useState('')
  const [saved,setSaved]=useState<BkmDocument[]>([])
  const [view,setView]=useState<'input'|'data'|'preview'>('input')
+ const [sheetTitle,setSheetTitle]=useState(()=>{try{return localStorage.getItem('qc_bkm_sheet_title')||'REKAP BUKU KERJA MANDOR'}catch{return 'REKAP BUKU KERJA MANDOR'}})
+ const [addColOpen,setAddColOpen]=useState(false)
+ useEffect(()=>{try{localStorage.setItem('qc_bkm_sheet_title',sheetTitle)}catch{}},[sheetTitle])
  const materialTable=useRef<HTMLTableElement>(null)
  const focusMaterial=useRef(false)
  useEffect(()=>{
@@ -269,7 +272,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const valid=!incompleteOperation&&validMaterials&&!!report.company.trim()&&!!report.division.trim()&&selected.length>0&&new Set(actualIds).size===actualIds.length&&!selected.some(r=>r.candidate?.conflict||r.candidate?.company!==report.company.toUpperCase())
  const companies=[...new Set([...candidates.map(c=>c.company),...masterPaddocks.map(p=>p.company)])].sort()
  const materialColumns=report.materialColumns||[]
- const materialWidths=[...matEntryWidths,...materialColumns.map(()=>100),56]
+ const materialWidths=[...matEntryWidths,...materialColumns.map(()=>100),56,38]
  const [newColumn,setNewColumn]=useState('')
  const sourceLoaded=loadedDate===report.date
  const scoped=sourceLoaded?candidates.filter(c=>c.company===report.company.toUpperCase()):[]
@@ -405,11 +408,11 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    </div>
   </div>
   {error&&<Alert type="error" title={error} showIcon closable onClose={()=>setError('')}/>}
-  {view==='data'?<><div className="bkm-toolbar"><label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label><Button onClick={()=>void showSaved()} loading={busy}>Cari rekap</Button></div><div className="bkm-grid-scroll"><table className="bkm-grid"><thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Pekerjaan</th><th>Aksi</th></tr></thead><tbody>{busy&&!saved.length?<TableSkeletonRows columns={6} rows={5}/>:savedPager.visibleRows.map(d=><tr key={d.id}><td>{d.number||'—'}</td><td>{d.company}</td><td>{d.division}</td><td>{d.date}</td><td>{actualRows(d).length}</td><td><Button onClick={()=>openSaved(d)}>Buka</Button></td></tr>)}</tbody></table></div>{!saved.length&&!busy&&<p>Belum ada rekap yang ditampilkan pada tanggal ini.</p>}<TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/></>:view==='preview'?<Paper report={report} onEditMaterial={editable&&!busy?()=>{
+  {view==='data'?<><div className="bkm-toolbar"><label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label><Button onClick={()=>void showSaved()} loading={busy}>Cari rekap</Button></div><div className="bkm-grid-scroll"><table className="bkm-grid"><thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Pekerjaan</th><th>Aksi</th></tr></thead><tbody>{busy&&!saved.length?<TableSkeletonRows columns={6} rows={5}/>:savedPager.visibleRows.map(d=><tr key={d.id}><td>{d.number||'—'}</td><td>{d.company}</td><td>{d.division}</td><td>{d.date}</td><td>{actualRows(d).length}</td><td><Button onClick={()=>openSaved(d)}>Buka</Button></td></tr>)}</tbody></table></div>{!saved.length&&!busy&&<p>Belum ada rekap yang ditampilkan pada tanggal ini.</p>}<TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/></>:view==='preview'?<Paper report={report} sheetTitle={sheetTitle} onEditMaterial={editable&&!busy?()=>{
    focusMaterial.current=true
    setView('input')
   }:undefined}/>:<>
-   <Typography.Title level={4} className="bkm-sheet-title">REKAP BUKU KERJA MANDOR</Typography.Title>
+   <div className="bkm-sheet-title-wrap"><Input variant="borderless" className="bkm-sheet-title bkm-sheet-title-input" aria-label="Judul Rekap BKM" disabled={busy||!editable} maxLength={120} value={sheetTitle} onChange={e=>setSheetTitle(e.target.value)} onBlur={()=>{if(!sheetTitle.trim())setSheetTitle('REKAP BUKU KERJA MANDOR')}} placeholder="REKAP BUKU KERJA MANDOR"/></div>
    <div className="bkm-header-fields">
     <label>No <Input disabled={busy} value={report.number} maxLength={120} onChange={e=>patchHeader('number',e.target.value)} placeholder="Opsional"/></label>
     <label>PT <Select disabled={busy} showSearch value={report.company||undefined} placeholder="Pilih PT" options={[...new Set([...companies,report.company].filter(Boolean))].map(value=>({value,label:value}))} onChange={v=>patchHeader('company',v)}/></label>
@@ -505,9 +508,17 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     onChange={busy||!editable?undefined:operationTotal=>setReport(old=>({...old,operationTotal}))}/></table></div>
    {incompleteOperation&&<Alert type="warning" title="Lengkapi Desc dan Paddock pada setiap baris Operation yang diisi."/>}
    <div className="bkm-toolbar"><Button disabled={!editable||report.rows.length>=100} onClick={()=>setReport(old=>({...old,rows:[...old.rows,blank()]}))}>+ Tambah baris</Button><Button disabled={!editable||report.rows.length<=1} onClick={()=>{const last=report.rows.at(-1);if(!last||(!bkmOperationCandidate(last,report.company)&&!bkmOperationIncomplete(last,report.company))||window.confirm('Hapus isian pada baris terakhir?'))setReport(old=>({...old,rows:old.rows.slice(0,-1)}))}}>Hapus baris terakhir</Button><Button disabled={busy||!editable} onClick={()=>{if(window.confirm('Buat rekap baru? Draft lokal yang sudah disimpan tetap ada sampai ditimpa.')){setReport(initial());setCandidates([]);setLoadedDate('');setLoadedAt('')}}}>Rekap baru</Button></div>
-   <div className="bkm-toolbar"><Button disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}>+ Tambah baris Material</Button><Button disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan alokasi QC yang terverifikasi?'))setReport(old=>({...old,materialEntries:qcMaterialGrid(old)}))}}>Ambil Material dari QC</Button><Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
    <datalist id="bkm-master-materials">{masterMaterials.map((m,i)=><option key={i} value={m.name}/>)}</datalist>
-   <div className="bkm-grid-scroll"><table ref={materialTable} className="bkm-grid bkm-sheet-grid bkm-material-sheet bkm-entry-grid" style={{width:gridWidth(materialWidths)}}><EntryCols widths={materialWidths}/><MaterialHeader extra={materialColumns} actions/><tbody onClick={event=>{
+   <div className="bkm-grid-scroll"><table ref={materialTable} className="bkm-grid bkm-sheet-grid bkm-material-sheet bkm-entry-grid" style={{width:gridWidth(materialWidths)}}><EntryCols widths={materialWidths}/><MaterialHeader extra={materialColumns} actions addColSlot={
+    <Popover trigger="click" open={addColOpen} onOpenChange={setAddColOpen} placement="bottomRight" title="Tambah Kolom Material" content={
+     <div style={{display:'flex',gap:8,alignItems:'center'}}>
+      <Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan" onPressEnter={()=>{if(!busy&&editable&&newColumn.trim()&&materialColumns.length<8&&![...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())){addMaterialColumn();setAddColOpen(false)}}}/>
+      <Button type="primary" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={()=>{addMaterialColumn();setAddColOpen(false)}}>Tambah</Button>
+     </div>
+    }>
+     <Tooltip title="Tambah kolom tambahan"><Button size="small" type="text" className="bkm-add-col-btn" aria-label="Tambah kolom Material" disabled={busy||!editable||materialColumns.length>=8}>+</Button></Tooltip>
+    </Popover>
+   }/><tbody onClick={event=>{
     const target=event.target
     if(target instanceof Element&&!target.closest('input,button'))target.closest('td')?.querySelector<HTMLInputElement>('input:not([disabled])')?.focus()
    }}>{gridMaterials.map((m,i)=><tr key={i}>
@@ -531,7 +542,9 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
      <Tooltip title="Bersihkan isi baris"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Bersihkan Material baris '+(i+1)} icon={<ToolbarIcon name="clear"/>} disabled={busy||!editable||!hasMaterial(m)} onClick={()=>editMaterial(i,blankMaterial(materialColumns.length))}/></span></Tooltip>
      <Tooltip title="Hapus baris Material"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Hapus Material baris '+(i+1)} icon={<ToolbarIcon name="trash"/>} disabled={busy||!editable||gridMaterials.length<=1} onClick={()=>setReport(old=>({...old,materialEntries:materialGrid(old).filter((_,j)=>j!==i)}))}/></span></Tooltip>
     </div></td>
+    <td className="bkm-auto bkm-add-col-td"/>
    </tr>)}</tbody></table></div>
+   <div className="bkm-toolbar bkm-material-footer"><Button disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}>+ Tambah baris Material</Button><Button disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan alokasi QC yang terverifikasi?'))setReport(old=>({...old,materialEntries:qcMaterialGrid(old)}))}}>Ambil Material dari QC</Button></div>
    {!validMaterials&&<Alert type="warning" title="Lengkapi Paddock, Nama Material dan UoM pada setiap baris Material yang diisi."/>}
    <small>Pilihan Paddock, No WO, dan No BKM Material mengikuti isian Operation pada rekap ini. Material bisa diisi manual, termasuk Qty HI dan Qty SHI (akumulasi material). Kolom tambahan disimpan dan ikut dalam Excel serta PDF. Tidak mengubah transaksi stok atau Actual Plan.</small>
   </>}

@@ -49,7 +49,7 @@
 }
 
 .activity-logs-refresh-btn.is-online-server.yin-refresh-button:hover:not(:disabled) {
-  border-color: #2256d8 !important;
+  border-color: #046645 !important;
   background: #dfeaff !important;
   color: #0c2754 !important;
 }
@@ -132,7 +132,7 @@
 }
 
 .activity-logs-cache-banner.is-reconnect-ready .activity-logs-cache-badge {
-  background: #173f9f;
+  background: #0f4d38;
   color: #ffffff;
 }
 

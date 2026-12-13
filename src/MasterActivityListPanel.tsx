@@ -53,7 +53,7 @@ async function writerContext(appUser:User){
 export default function MasterActivityListPanel({user,readOnly=false}:{user:User;readOnly?:boolean}){
   const[activities,setActivities]=useState<ActivityRow[]>([]),[materials,setMaterials]=useState<MaterialRow[]>([]),[logs,setLogs]=useState<ImportLog[]>([])
   const[busy,setBusy]=useState(false),[message,setMessage]=useState('')
-  const[query,setQuery]=useState(''),[type,setType]=useState('ALL'),[category,setCategory]=useState('ALL'),[status,setStatus]=useState('ALL'),[scope,setScope]=useState('ALL')
+  const[query,setQuery]=useState(''),[searchOpen,setSearchOpen]=useState(false),[type,setType]=useState('ALL'),[category,setCategory]=useState('ALL'),[status,setStatus]=useState('ALL'),[scope,setScope]=useState('ALL')
   const debouncedQuery=useDebouncedValue(query)
   const[selectedId,setSelectedId]=useState(''),[editMode,setEditMode]=useState(false),[editComponents,setEditComponents]=useState<ActivityComponent[]>([])
 
@@ -171,7 +171,20 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
 
     <div className="panel premium-filter-panel master-filter-panel">
       <div className="record-filters premium-record-filters">
-        <div><input list="master-activity-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari Activity / bahan aktif / produk…"/><datalist id="master-activity-search">{searchSuggestions.map(item=><option key={item} value={item}/>)}</datalist></div>
+        <div className="lg-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setSearchOpen(false)}}>
+          <div className="ss-input-box">
+            <input value={query} autoComplete="off" onFocus={()=>setSearchOpen(true)} onChange={e=>{setQuery(e.target.value);setSearchOpen(true)}} placeholder="Cari Activity / bahan aktif / produk…"/>
+            {query&&<button type="button" className="ss-clear" aria-label="Bersihkan pencarian" onMouseDown={e=>e.preventDefault()} onClick={()=>{setQuery('');setSearchOpen(false)}}>×</button>}
+          </div>
+          {searchOpen&&(()=>{
+            const needle=query.trim().toLowerCase()
+            const matched=(needle?searchSuggestions.filter(item=>item.toLowerCase().includes(needle)):searchSuggestions).slice(0,18)
+            return <div className="lg-menu" role="listbox">
+              <div className="lg-menu-head"><span>Pilihan SmartSearch Activity</span><span>{matched.length} cocok</span></div>
+              {matched.length?matched.map(item=><button key={item} type="button" className={'lg-opt'+(item.toLowerCase()===needle?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>{setQuery(item);setSearchOpen(false)}}><span>{item}</span><span className="lg-opt-pick">Pilih</span></button>):<div className="lg-empty">Tidak ada pilihan yang cocok dengan &ldquo;{query}&rdquo;.</div>}
+            </div>
+          })()}
+        </div>
         <select value={type} onChange={e=>setType(e.target.value)}><option value="ALL">Semua Type</option>{typeOptions.map(item=><option key={item} value={item}>{item}</option>)}</select>
         <select value={category} onChange={e=>setCategory(e.target.value)}><option value="ALL">Semua Category</option>{categoryOptions.map(item=><option key={item} value={item}>{item}</option>)}</select>
         <select value={scope} onChange={e=>setScope(e.target.value)}><option value="ALL">Semua Scope</option>{scopeOptions.map(item=><option key={item} value={item}>{item}</option>)}</select>

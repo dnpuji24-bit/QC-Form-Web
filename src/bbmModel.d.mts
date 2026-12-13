@@ -1,5 +1,6 @@
 export type BbmColumnKey =
   | 'kode_unit'
+  | 'lokasi'
   | 'jam'
   | 'liter_diminta'
   | 'liter_aktual'
@@ -10,12 +11,14 @@ export type BbmColumnKey =
 export type BbmRequestItem = {
   id_item: string
   kode_unit: string
+  lokasi?: string
+  pengisian_luar?: boolean
   jam: string
   liter_diminta: number
   liter_aktual: number
   harga_saat_itu: number
   biaya: number
-  keterangan: string
+  keterangan?: string
 }
 
 export type BbmRequestDoc = {
@@ -57,8 +60,12 @@ export declare function calculateBbmTotals(
   items: Array<Partial<BbmRequestItem>>,
   pricePerLiter: number,
 ): { totalLiterDiminta: number; totalLiterAktual: number; totalBiaya: number }
+export declare function resolveBbmItemLocation(
+  item: Partial<BbmRequestItem> | undefined,
+  request: Partial<Pick<BbmRequestDoc, 'kode_paddock' | 'lokasi_lain' | 'pengisian_luar'>> | undefined,
+): string
 export declare function resolveBbmLocationLabel(
-  request: Pick<BbmRequestDoc, 'kode_paddock' | 'lokasi_lain' | 'pengisian_luar'>,
+  request: Partial<Pick<BbmRequestDoc, 'kode_paddock' | 'lokasi_lain' | 'pengisian_luar' | 'items'>>,
 ): string
 export declare function validateBbmRequest(
   draft: Partial<BbmRequestDoc>,

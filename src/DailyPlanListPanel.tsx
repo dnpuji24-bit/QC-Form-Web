@@ -430,8 +430,8 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
           {!readOnly&&<button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" disabled={activeIndex<=0||busy} onClick={()=>void moveGroup(group,-1)}><DailyActionIcon name="up"/></button>}
           {!readOnly&&<button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" disabled={activeIndex>=activeShift.length-1||busy} onClick={()=>void moveGroup(group,1)}><DailyActionIcon name="down"/></button>}
           <button type="button" className="daily-icon-action wa" title="Copy WA" aria-label="Copy WA" onClick={()=>void copyWaGroups([group])}><DailyActionIcon name="wa"/></button>
-          {onCopyToActual&&<button type="button" className="daily-icon-action" title="Isi aktual" aria-label="Isi aktual"
-            disabled={busy} onClick={()=>onCopyToActual(group.rows.map(row=>row.dailyPlanId),group.groupKey)}><DailyActionIcon name="actual"/></button>}
+          {onCopyToActual&&<button type="button" className="daily-quick-actual-btn" title="Input aktual langsung masuk ke Actual Plan" aria-label="Input Aktual"
+            disabled={busy} onClick={()=>onCopyToActual(group.rows.map(row=>row.dailyPlanId),group.groupKey)}>{realizations&&group.rows.some(row=>realizations.has(row.dailyPlanId))?'✓ Update Actual':'⚡ Input Actual'}</button>}
           {!readOnly&&<>
           <button type="button" className="daily-icon-action" title="Salin ke tanggal" aria-label="Salin ke tanggal" onClick={()=>{setCopyGroupKey(current=>current===group.groupKey?'':group.groupKey);setGroupCopyDate(selectedDate||new Date().toISOString().slice(0,10))}}><DailyActionIcon name="calendar"/></button>
           <button type="button" className="daily-icon-action" title="Duplikat ke form" aria-label="Duplikat" onClick={()=>onDuplicateGroup?.(group)}><DailyActionIcon name="copy"/></button>

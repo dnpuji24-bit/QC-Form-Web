@@ -1,9 +1,9 @@
 /**
  * Halaman "Permintaan Pengisian BBM" (PRD Fase 3 — Data UnM › Permintaan Pengisian BBM).
  * - Terbuka untuk semua petugas; satu formulir per tanggal memuat banyak unit.
- * - Lokasi dari Master Paddock, atau diisi manual & ditandai Pengisian Luar.
+ * - Lokasi dipilih per unit dari Master Paddock, atau diketik manual (otomatis ditandai Luar Paddock).
  * - Biaya dihitung otomatis dari satu harga BBM aktif (ditetapkan Admin/Owner) dan dikunci saat finalisasi.
- * - Ekspor Excel & PDF mengikuti kolom yang tampil, plus Salin Teks WhatsApp rapi.
+ * - Ekspor Excel, PDF & Salin WhatsApp strictly mengikuti kolom yang dicentang (Harga/L & Total Biaya hilang saat tidak dicentang).
  */
 import { useEffect, useMemo, useState } from 'react'
 import { collection, query } from 'firebase/firestore'
@@ -39,6 +39,7 @@ import {
   formatBbmWhatsappText,
   formatLiter,
   formatRupiah,
+  resolveBbmItemLocation,
   resolveBbmLocationLabel,
   type BbmColumnKey,
   type BbmHargaDoc,
@@ -55,6 +56,8 @@ function blankItem(index: number): BbmRequestItem {
   return {
     id_item: `item_${Date.now().toString(36)}_${index}`,
     kode_unit: '',
+    lokasi: '',
+    pengisian_luar: false,
     jam: witNowParts().time,
     liter_diminta: 0,
     liter_aktual: 0,
@@ -101,6 +104,13 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
     () => BBM_DEFAULT_COLUMNS.map(c => c.key),
   )
 
+  const paddockSet = useMemo(() => new Set(paddockOptions.map(p => p.toUpperCase())), [paddockOptions])
+  const isOutsidePaddock = (loc?: string) => {
+    const cleanLoc = String(loc || '').trim()
+    if (!cleanLoc) return false
+    return paddockSet.size > 0 ? !paddockSet.has(cleanLoc.toUpperCase()) : false
+  }
+
   const implementOptions = useMemo(
     () => [...new Set(unitMeta.map(u => u.implement).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
     [unitMeta],
@@ -135,7 +145,6 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
       setPrices(priceRes.items)
       setRequests(reqRes.items)
       setPendingQueueCount(reqRes.pendingCount)
-      // Prefer the stricter offline freshness state so unloaded/cached status is always visible.
       const combinedFreshness =
         priceRes.freshness.state === 'unloaded' || reqRes.freshness.state === 'unloaded'
           ? (priceRes.freshness.state === 'unloaded' ? priceRes.freshness : reqRes.freshness)
@@ -227,18 +236,47 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
 
   const debouncedSearch = useDebouncedValue(search)
 
+  const monthRequests = useMemo(
+    () => requests.filter(r => !filterMonth || r.tanggal.startsWith(filterMonth)),
+    [requests, filterMonth],
+  )
+
   const filteredRequests = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase()
-    return requests.filter(r => {
-      if (filterMonth && !r.tanggal.startsWith(filterMonth)) return false
+    return monthRequests.filter(r => {
       if (filterStatus !== 'all' && r.status !== filterStatus) return false
       if (!q) return true
-      const units = r.items.map(i => i.kode_unit).join(' ')
-      return `${r.tanggal} ${r.kode_paddock} ${r.lokasi_lain} ${r.username} ${units} ${r.catatan}`
+      const units = r.items.map(i => `${i.kode_unit} ${i.lokasi || ''} ${i.keterangan || ''}`).join(' ')
+      return `${r.tanggal} ${r.kode_paddock} ${r.lokasi_lain} ${r.username} ${r.catatan || ''} ${units}`
         .toLowerCase()
         .includes(q)
     })
-  }, [requests, filterMonth, filterStatus, debouncedSearch])
+  }, [monthRequests, filterStatus, debouncedSearch])
+
+  const historyStats = useMemo(() => {
+    const finalCount = monthRequests.filter(r => r.status === 'final').length
+    const draftCount = monthRequests.filter(r => r.status === 'draft').length
+    const totalCost = monthRequests.reduce((acc, r) => acc + (r.total_biaya || 0), 0)
+    return { total: monthRequests.length, finalCount, draftCount, totalCost }
+  }, [monthRequests])
+
+  // Dynamic schema for ExcelExportMenu so Harga/L & Biaya are omitted when unchecked
+  const dynamicBbmSchema = useMemo(() => {
+    const show = new Set(visibleColumns)
+    return {
+      ...SCHEMA_BBM_REQUEST,
+      columns: SCHEMA_BBM_REQUEST.columns.filter(col => {
+        if (col.key === 'harga_saat_itu') return show.has('harga_saat_itu')
+        if (col.key === 'biaya') return show.has('biaya')
+        if (col.key === 'liter_diminta') return show.has('liter_diminta')
+        if (col.key === 'liter_aktual') return show.has('liter_aktual')
+        if (col.key === 'jam') return show.has('jam')
+        if (col.key === 'kode_unit') return show.has('kode_unit')
+        if (col.key === 'keterangan') return show.has('keterangan')
+        return true
+      }),
+    }
+  }, [visibleColumns])
 
   const requestPager = useProgressiveRows(filteredRequests, {
     sortComparator: (a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')),
@@ -275,6 +313,27 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
     })
   }
 
+  function hydrateDraftLocations(rawDraft: BbmRequestDoc): BbmRequestDoc {
+    const normalizedItems = rawDraft.items.map(item => {
+      const loc = String(item.lokasi || '').trim()
+      return {
+        ...item,
+        lokasi: loc,
+        pengisian_luar: isOutsidePaddock(loc),
+      }
+    })
+    const locs = [...new Set(normalizedItems.map(i => i.lokasi).filter(Boolean))]
+    const anyOutside = normalizedItems.some(i => i.pengisian_luar)
+    return {
+      ...rawDraft,
+      items: normalizedItems,
+      pengisian_luar: anyOutside,
+      kode_paddock: anyOutside ? '' : (locs[0] || '').toUpperCase(),
+      lokasi_lain: anyOutside ? locs.join(', ') : '',
+      catatan: String(rawDraft.catatan || '').trim(),
+    }
+  }
+
   async function handleSave(mode: 'draft' | 'final') {
     if (!canEdit || busy) return
     setError('')
@@ -294,7 +353,8 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
     }
     setBusy(true)
     try {
-      const saved = await saveBbmRequest(user, draft, mode, activePrice, editReason, editingDoc)
+      const preparedDraft = hydrateDraftLocations(draft)
+      const saved = await saveBbmRequest(user, preparedDraft, mode, activePrice, editReason, editingDoc)
       if (mode === 'final') {
         setMessage(
           saved.pendingSync
@@ -351,6 +411,11 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
     }
   }
 
+  const showReqTotal = visibleColumns.includes('liter_diminta')
+  const showActTotal = visibleColumns.includes('liter_aktual')
+  const showPriceCol = visibleColumns.includes('harga_saat_itu')
+  const showCostCol = visibleColumns.includes('biaya')
+
   return (
     <section className="bbm-workspace">
       <div className="section-head">
@@ -362,7 +427,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
           </p>
         </div>
         <div className="row-actions">
-          <button type="button" disabled={busy} onClick={() => void loadAll()}>
+          <button type="button" className="ux-bounce-glass" disabled={busy} onClick={() => void loadAll()}>
             ↻ Refresh
           </button>
         </div>
@@ -394,7 +459,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             )}
           </div>
           {isPriceAdmin && (
-            <button type="button" onClick={() => setTab('price')}>
+            <button type="button" className="ux-bounce-glass" onClick={() => setTab('price')}>
               Atur Harga BBM →
             </button>
           )}
@@ -417,31 +482,42 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
 
       {/* Column selector shared by screen table, Excel, PDF & WhatsApp */}
       <div className="panel" style={{ marginBottom: 12, padding: '12px 16px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <strong style={{ fontSize: 13 }}>Kolom tampil (ikut terbawa ke Excel, PDF &amp; WhatsApp):</strong>
-          {BBM_DEFAULT_COLUMNS.map(col => (
-            <label key={col.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={visibleColumns.includes(col.key)}
-                onChange={() => toggleColumn(col.key)}
-              />
-              <span>{col.label}</span>
-            </label>
-          ))}
+          {BBM_DEFAULT_COLUMNS.map(col => {
+            const checked = visibleColumns.includes(col.key)
+            return (
+              <button
+                key={col.key}
+                type="button"
+                className={`ux-bounce-glass bbm-col-chip${checked ? ' is-checked' : ''}`}
+                aria-pressed={checked}
+                onClick={() => toggleColumn(col.key)}
+              >
+                {checked ? '✓ ' : ''}{col.label}
+              </button>
+            )
+          })}
         </div>
       </div>
+
+      <datalist id="bbm-paddock-list">
+        {paddockOptions.map(pid => (
+          <option key={pid} value={pid} />
+        ))}
+      </datalist>
 
       {tab === 'form' && (
         <div className="panel form-stack">
           <div className="section-head">
             <div>
               <h3>{editingDoc ? `Formulir BBM (${editingDoc.status.toUpperCase()})` : 'Buat Permintaan Pengisian BBM'}</h3>
-              <p className="muted">Satu formulir per tanggal memuat banyak unit sekaligus. Petugas tidak mengetik harga BBM.</p>
+              <p className="muted">Satu formulir per tanggal memuat banyak unit sekaligus. Pilih lokasi per unit dari Master Paddock atau ketik manual untuk pengisian di luar paddock.</p>
             </div>
             {editingDoc && (
               <button
                 type="button"
+                className="ux-bounce-glass"
                 onClick={() => {
                   setEditingDoc(null)
                   setDraft(createEmptyDraft(user, activePrice))
@@ -452,7 +528,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             )}
           </div>
 
-          <div className="form-grid">
+          <div className="form-grid" style={{ maxWidth: 680 }}>
             <label>
               Tanggal Pengisian (WIT)
               <input
@@ -462,51 +538,6 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                 onChange={e => setDraft(prev => ({ ...prev, tanggal: e.target.value }))}
               />
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={draft.pengisian_luar}
-                disabled={!canEdit || busy}
-                onChange={e =>
-                  setDraft(prev => ({
-                    ...prev,
-                    pengisian_luar: e.target.checked,
-                    kode_paddock: e.target.checked ? '' : prev.kode_paddock,
-                    lokasi_lain: e.target.checked ? prev.lokasi_lain : '',
-                  }))
-                }
-              />
-              <span><strong>Pengisian di luar paddock</strong> (isi lokasi manual)</span>
-            </label>
-
-            {draft.pengisian_luar ? (
-              <label>
-                Lokasi Manual (Ditandai Pengisian Luar)
-                <input
-                  value={draft.lokasi_lain}
-                  disabled={!canEdit || busy}
-                  placeholder="Contoh: Workshop Utama / SPBU Merauke / Basecamp"
-                  onChange={e => setDraft(prev => ({ ...prev, lokasi_lain: e.target.value }))}
-                />
-              </label>
-            ) : (
-              <label>
-                Lokasi Pengisian (Master Paddock)
-                <input
-                  list="bbm-paddock-list"
-                  value={draft.kode_paddock}
-                  disabled={!canEdit || busy}
-                  placeholder="Pilih atau ketik kode paddock…"
-                  onChange={e => setDraft(prev => ({ ...prev, kode_paddock: e.target.value.toUpperCase() }))}
-                />
-                <datalist id="bbm-paddock-list">
-                  {paddockOptions.map(pid => (
-                    <option key={pid} value={pid} />
-                  ))}
-                </datalist>
-              </label>
-            )}
-
             <label>
               Catatan Umum (Opsional)
               <input
@@ -545,7 +576,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                 </label>
               )}
               {canEdit && (
-                <button type="button" disabled={busy} onClick={addItemRow}>
+                <button type="button" className="ux-bounce-glass" disabled={busy} onClick={addItemRow}>
                   + Tambah Unit
                 </button>
               )}
@@ -558,6 +589,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                 <tr>
                   <th>#</th>
                   {visibleColumns.includes('kode_unit') && <th>Unit</th>}
+                  {visibleColumns.includes('lokasi') && <th>Lokasi (Paddock / Manual)</th>}
                   {visibleColumns.includes('jam') && <th>Jam (WIT)</th>}
                   {visibleColumns.includes('liter_diminta') && <th>Liter Diminta</th>}
                   {visibleColumns.includes('liter_aktual') && <th>Liter Aktual</th>}
@@ -570,6 +602,8 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
               <tbody>
                 {draft.items.map((item, idx) => {
                   const rowCost = calculateBbmItemCost(item, effectivePrice)
+                  const rowLoc = item.lokasi ?? resolveBbmItemLocation(item, draft)
+                  const outside = isOutsidePaddock(rowLoc)
                   return (
                     <tr key={item.id_item}>
                       <td>{idx + 1}</td>
@@ -583,6 +617,26 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                             onChange={e => updateItem(idx, { kode_unit: e.target.value.toUpperCase() })}
                             style={{ minWidth: 115 }}
                           />
+                        </td>
+                      )}
+                      {visibleColumns.includes('lokasi') && (
+                        <td>
+                          <input
+                            list="bbm-paddock-list"
+                            value={item.lokasi || ''}
+                            disabled={!canEdit || busy}
+                            placeholder="Pilih paddock / ketik manual…"
+                            onChange={e => updateItem(idx, {
+                              lokasi: e.target.value,
+                              pengisian_luar: isOutsidePaddock(e.target.value),
+                            })}
+                            style={{ minWidth: 155 }}
+                          />
+                          {outside && (
+                            <div style={{ marginTop: 4 }}>
+                              <span className="badge" style={{ background: '#e0f2fe', color: '#075985' }}>Luar Paddock</span>
+                            </div>
+                          )}
                         </td>
                       )}
                       {visibleColumns.includes('jam') && (
@@ -632,9 +686,9 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                       {visibleColumns.includes('keterangan') && (
                         <td>
                           <input
-                            value={item.keterangan}
+                            value={item.keterangan || ''}
                             disabled={!canEdit || busy}
-                            placeholder="Keterangan unit…"
+                            placeholder="Catatan unit…"
                             onChange={e => updateItem(idx, { keterangan: e.target.value })}
                             style={{ minWidth: 130 }}
                           />
@@ -642,7 +696,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                       )}
                       {canEdit && (
                         <td>
-                          <button type="button" disabled={busy} onClick={() => removeItemRow(idx)}>
+                          <button type="button" className="ux-bounce-glass" disabled={busy} onClick={() => removeItemRow(idx)}>
                             Hapus
                           </button>
                         </td>
@@ -654,35 +708,45 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             </table>
           </div>
 
-          <div className="prd-today-strip" style={{ marginTop: 12 }}>
-            <div className="prd-kpi-tile"><span>Total Liter Diminta</span><strong>{formatLiter(liveTotals.totalLiterDiminta)}</strong></div>
-            <div className="prd-kpi-tile"><span>Total Liter Aktual</span><strong>{formatLiter(liveTotals.totalLiterAktual)}</strong></div>
-            <div className="prd-kpi-tile"><span>Total Biaya (Otomatis)</span><strong>{formatRupiah(liveTotals.totalBiaya)}</strong></div>
-          </div>
+          {(showReqTotal || showActTotal || showCostCol) && (
+            <div className="prd-today-strip" style={{ marginTop: 12 }}>
+              {showReqTotal && <div className="prd-kpi-tile"><span>Total Liter Diminta</span><strong>{formatLiter(liveTotals.totalLiterDiminta)}</strong></div>}
+              {showActTotal && <div className="prd-kpi-tile"><span>Total Liter Aktual</span><strong>{formatLiter(liveTotals.totalLiterAktual)}</strong></div>}
+              {showCostCol && (
+                <div className="prd-kpi-tile">
+                  <span>Total Biaya (Otomatis)</span>
+                  <strong>{formatRupiah(liveTotals.totalBiaya)}</strong>
+                  {showPriceCol && <small className="muted">Tarif {formatRupiah(effectivePrice)}/L</small>}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="row-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {canEdit && (
               <>
-                <button type="button" disabled={busy} onClick={() => void handleSave('draft')}>
+                <button type="button" className="ux-bounce-glass" disabled={busy} onClick={() => void handleSave('draft')}>
                   Simpan Draft
                 </button>
-                <button type="button" className="primary" disabled={busy || activePrice <= 0} onClick={() => void handleSave('final')}>
+                <button type="button" className="primary ux-bounce-glass" disabled={busy || activePrice <= 0} onClick={() => void handleSave('final')}>
                   Finalisasi Permintaan
                 </button>
               </>
             )}
             <button
               type="button"
+              className="ux-bounce-glass"
               disabled={busy}
-              onClick={() => void copyWhatsapp({ ...draft, harga_saat_itu: effectivePrice })}
+              onClick={() => void copyWhatsapp({ ...hydrateDraftLocations(draft), harga_saat_itu: effectivePrice })}
             >
               Salin WhatsApp
             </button>
             <button
               type="button"
+              className="ux-bounce-glass"
               disabled={busy}
               onClick={async () => {
-                const file = await exportBbmPdf({ ...draft, harga_saat_itu: effectivePrice }, visibleColumns)
+                const file = await exportBbmPdf({ ...hydrateDraftLocations(draft), harga_saat_itu: effectivePrice }, visibleColumns)
                 setMessage(`PDF diunduh: ${file}`)
               }}
             >
@@ -690,9 +754,10 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             </button>
             <button
               type="button"
+              className="ux-bounce-glass"
               disabled={busy}
               onClick={async () => {
-                const file = await exportBbmExcel([{ ...draft, harga_saat_itu: effectivePrice }], visibleColumns, user)
+                const file = await exportBbmExcel([{ ...hydrateDraftLocations(draft), harga_saat_itu: effectivePrice }], visibleColumns, user)
                 setMessage(`Excel diunduh: ${file}`)
               }}
             >
@@ -704,6 +769,34 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
 
       {tab === 'history' && (
         <div className="panel form-stack">
+          <div className="ud-kpi-grid" style={{ marginTop: 0, marginBottom: 12 }}>
+            <button type="button" className={`ud-kpi-card ux-bounce-glass${filterStatus === 'all' ? ' is-active' : ''}`} onClick={() => setFilterStatus('all')}>
+              <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+              <small>Total Permintaan</small>
+              <strong>{historyStats.total}</strong>
+              <span className="ud-kpi-meta">Klik tampilkan semua</span>
+            </button>
+            <button type="button" className={`ud-kpi-card is-highlight ux-bounce-glass${filterStatus === 'final' ? ' is-active' : ''}`} onClick={() => setFilterStatus('final')}>
+              <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+              <small>Final (Terkunci)</small>
+              <strong>{historyStats.finalCount}</strong>
+              <span className="ud-kpi-meta">Harga terkunci permanen</span>
+            </button>
+            <button type="button" className={`ud-kpi-card ux-bounce-glass${filterStatus === 'draft' ? ' is-active' : ''}`} onClick={() => setFilterStatus('draft')}>
+              <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+              <small>Masih Draft</small>
+              <strong style={{ color: historyStats.draftCount > 0 ? '#b54708' : '#001f1f' }}>{historyStats.draftCount}</strong>
+              <span className="ud-kpi-meta">Klik fokus draft</span>
+            </button>
+            {showCostCol && (
+              <div className="ud-kpi-card is-highlight" style={{ cursor: 'default' }}>
+                <small>Total Biaya Bulan Ini</small>
+                <strong style={{ fontSize: 18, color: '#046645' }}>{formatRupiah(historyStats.totalCost)}</strong>
+                <span className="ud-kpi-meta">Akumulasi seluruh unit</span>
+              </div>
+            )}
+          </div>
+
           <div className="section-head">
             <div>
               <h3>Riwayat Permintaan &amp; Aktual BBM ({filteredRequests.length})</h3>
@@ -711,12 +804,12 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             </div>
             <div className="row-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <ExcelExportMenu
-                schema={SCHEMA_BBM_REQUEST}
+                schema={dynamicBbmSchema}
                 allRows={requests.flatMap(req => (req.items || []).map(it => ({
                   tanggal: req.tanggal,
-                  kode_paddock: req.kode_paddock || '',
-                  lokasi_lain: req.lokasi_lain || '',
-                  pengisian_luar: Boolean(req.pengisian_luar),
+                  kode_paddock: resolveBbmItemLocation(it, req),
+                  lokasi_lain: it.pengisian_luar ? resolveBbmItemLocation(it, req) : '',
+                  pengisian_luar: Boolean(it.pengisian_luar || req.pengisian_luar),
                   kode_unit: it.kode_unit,
                   jam: it.jam,
                   liter_diminta: it.liter_diminta,
@@ -728,9 +821,9 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                 })))}
                 filteredRows={filteredRequests.flatMap(req => (req.items || []).map(it => ({
                   tanggal: req.tanggal,
-                  kode_paddock: req.kode_paddock || '',
-                  lokasi_lain: req.lokasi_lain || '',
-                  pengisian_luar: Boolean(req.pengisian_luar),
+                  kode_paddock: resolveBbmItemLocation(it, req),
+                  lokasi_lain: it.pengisian_luar ? resolveBbmItemLocation(it, req) : '',
+                  pengisian_luar: Boolean(it.pengisian_luar || req.pengisian_luar),
                   kode_unit: it.kode_unit,
                   jam: it.jam,
                   liter_diminta: it.liter_diminta,
@@ -745,9 +838,6 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                 onImportRows={canEdit ? async (importedRows) => {
                   const groups = new Map<string, {
                     tanggal: string
-                    kode_paddock: string
-                    lokasi_lain: string
-                    pengisian_luar: boolean
                     catatan: string
                     items: BbmRequestItem[]
                   }>()
@@ -757,26 +847,23 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                     const kodeUnit = String(row.kode_unit || '').trim().toUpperCase()
                     const literDiminta = Number(row.liter_diminta) || 0
                     const literAktual = Number(row.liter_aktual) || 0
-                    const pengisianLuar = Boolean(row.pengisian_luar)
-                    const kodePaddock = pengisianLuar ? '' : String(row.kode_paddock || '').trim().toUpperCase()
-                    const lokasiLain = pengisianLuar ? String(row.lokasi_lain || '').trim() : ''
-                    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || !kodeUnit || (!kodePaddock && !lokasiLain)) {
+                    const rawLoc = String(row.lokasi || row.lokasi_lain || row.kode_paddock || '').trim()
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || !kodeUnit || !rawLoc) {
                       skipped++
                       continue
                     }
-                    const gKey = `${tanggal}|${pengisianLuar ? '1' : '0'}|${kodePaddock}|${lokasiLain}`
-                    const group = groups.get(gKey) || {
+                    const group = groups.get(tanggal) || {
                       tanggal,
-                      kode_paddock: kodePaddock,
-                      lokasi_lain: lokasiLain,
-                      pengisian_luar: pengisianLuar,
                       catatan: String(row.catatan || '').trim(),
                       items: [],
                     }
+                    if (!group.catatan && row.catatan) group.catatan = String(row.catatan).trim()
                     const unitPrice = Number(row.harga_saat_itu) > 0 ? Number(row.harga_saat_itu) : activePrice
                     const item: BbmRequestItem = {
                       id_item: `item_${group.items.length + 1}`,
                       kode_unit: kodeUnit,
+                      lokasi: rawLoc,
+                      pengisian_luar: isOutsidePaddock(rawLoc),
                       jam: String(row.jam || witNowParts().time).trim(),
                       liter_diminta: literDiminta,
                       liter_aktual: literAktual,
@@ -785,18 +872,18 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                       keterangan: String(row.keterangan || '').trim(),
                     }
                     group.items.push(item)
-                    groups.set(gKey, group)
+                    groups.set(tanggal, group)
                   }
                   let applied = 0
                   for (const g of groups.values()) {
                     const effectiveUnitPrice = activePrice || g.items[0]?.harga_saat_itu || 0
                     const totals = calculateBbmTotals(g.items, effectiveUnitPrice)
-                    const docDraft: BbmRequestDoc = {
+                    const docDraft = hydrateDraftLocations({
                       id_permintaan: `bbm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
                       tanggal: g.tanggal,
-                      kode_paddock: g.kode_paddock,
-                      lokasi_lain: g.lokasi_lain,
-                      pengisian_luar: g.pengisian_luar,
+                      kode_paddock: '',
+                      lokasi_lain: '',
+                      pengisian_luar: false,
                       username: user.username || user.fullName || 'petugas',
                       ownerUid: user.firebaseUid || '',
                       status: 'draft',
@@ -806,7 +893,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                       total_biaya: totals.totalBiaya,
                       catatan: g.catatan || 'Diimpor dari Excel BBM',
                       items: g.items,
-                    }
+                    })
                     await saveBbmRequest(user, docDraft, 'draft', effectiveUnitPrice)
                     applied += g.items.length
                   }
@@ -820,6 +907,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
               />
               <button
                 type="button"
+                className="ux-bounce-glass"
                 disabled={busy || !filteredRequests.length}
                 onClick={async () => {
                   const file = await exportBbmExcel(filteredRequests, visibleColumns, user)
@@ -862,32 +950,35 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                       <th>Lokasi</th>
                       <th>Unit</th>
                       <th>Diminta / Aktual</th>
-                      <th>Harga/L &amp; Biaya</th>
+                      {(showPriceCol || showCostCol) && <th>Harga/L &amp; Biaya</th>}
                       <th>Pelapor &amp; Status</th>
                       <th>Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
                     {busy && !requests.length ? (
-                      <TableSkeletonRows columns={7} label="Memuat riwayat permintaan BBM…" />
+                      <TableSkeletonRows columns={showPriceCol || showCostCol ? 7 : 6} label="Memuat riwayat permintaan BBM…" />
                     ) : requestPager.visibleRows.map(req => {
                       const isFinal = req.status === 'final'
                       const canModify = canEdit && (!isFinal || canModifyFinalRecord(user))
+                      const hasOutside = req.pengisian_luar || req.items.some(i => i.pengisian_luar || isOutsidePaddock(i.lokasi))
                       return (
                         <tr key={req.id_permintaan}>
                           <td style={{ whiteSpace: 'nowrap' }}><strong>{req.tanggal}</strong></td>
                           <td>
                             <strong>{resolveBbmLocationLabel(req)}</strong>
-                            {req.pengisian_luar && <span className="badge" style={{ marginLeft: 6 }}>Luar Paddock</span>}
+                            {hasOutside && <span className="badge" style={{ marginLeft: 6, background: '#e0f2fe', color: '#075985' }}>Luar Paddock</span>}
                           </td>
                           <td>{req.items.map(i => i.kode_unit).join(', ') || '—'}</td>
                           <td style={{ whiteSpace: 'nowrap' }}>
                             {formatLiter(req.total_liter_diminta)} / <strong>{formatLiter(req.total_liter_aktual)}</strong>
                           </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <div><small>{formatRupiah(req.harga_saat_itu)}/L</small></div>
-                            <strong>{formatRupiah(req.total_biaya)}</strong>
-                          </td>
+                          {(showPriceCol || showCostCol) && (
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {showPriceCol && <div><small>{formatRupiah(req.harga_saat_itu)}/L</small></div>}
+                              {showCostCol && <strong>{formatRupiah(req.total_biaya)}</strong>}
+                            </td>
+                          )}
                           <td>
                             <div>{req.username}</div>
                             <span className={'status-pill ' + (isFinal ? 'success' : 'warning')}>
@@ -904,9 +995,10 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                           </td>
                           <td>
                             <div className="row-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                              <button type="button" onClick={() => void copyWhatsapp(req)}>WA</button>
+                              <button type="button" className="ux-bounce-glass" onClick={() => void copyWhatsapp(req)}>WA</button>
                               <button
                                 type="button"
+                                className="ux-bounce-glass"
                                 onClick={async () => {
                                   const file = await exportBbmPdf(req, visibleColumns)
                                   setMessage(`PDF diunduh: ${file}`)
@@ -917,9 +1009,16 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                               {canModify && (
                                 <button
                                   type="button"
+                                  className="ux-bounce-glass"
                                   onClick={() => {
                                     setEditingDoc(req)
-                                    setDraft(req)
+                                    setDraft({
+                                      ...req,
+                                      items: req.items.map(i => ({
+                                        ...i,
+                                        lokasi: i.lokasi || resolveBbmItemLocation(i, req),
+                                      })),
+                                    })
                                     setTab('form')
                                   }}
                                 >
@@ -929,6 +1028,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                               {isFinal && canModifyFinalRecord(user) && (
                                 <button
                                   type="button"
+                                  className="ux-bounce-glass"
                                   onClick={async () => {
                                     const reason = window.prompt('Alasan membatalkan finalisasi (kembali ke draft):', '')
                                     if (!reason || reason.trim().length < 3) return
@@ -947,6 +1047,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
                               {canModify && (
                                 <button
                                   type="button"
+                                  className="ux-bounce-glass"
                                   onClick={async () => {
                                     const reason = window.prompt('Alasan hapus (soft delete, dapat dipulihkan):', '')
                                     if (!reason || reason.trim().length < 3) return
@@ -1013,7 +1114,7 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
             </label>
           </div>
           <div className="row-actions">
-            <button type="button" className="primary" disabled={busy || !newPriceInput} onClick={() => void handleSetPrice()}>
+            <button type="button" className="primary ux-bounce-glass" disabled={busy || !newPriceInput} onClick={() => void handleSetPrice()}>
               Simpan Harga BBM Aktif
             </button>
           </div>

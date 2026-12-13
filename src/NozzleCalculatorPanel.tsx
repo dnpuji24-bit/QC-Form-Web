@@ -62,7 +62,7 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
   function selectMaster(name:string){setNozzle(name)}
 
   return <div className="panel nozzle-calc-panel">
-    <div className="section-head"><div><div className="eyebrow">KALKULATOR TRAKTOR SPRAY · MASTER DATA NOZZLE</div><h3>Debit, Droplet & Kecepatan Traktor</h3><p className="muted">Pilih nozzle, target water rate dan kelas droplet. Sistem mencari tekanan yang sesuai dan menghitung kecepatan untuk memenuhi L/ha.</p></div><span className="badge">{specs.reduce((total,item)=>total+item.points.length,0)} titik spesifikasi terunggah</span></div>
+    <div className="section-head"><div><div className="eyebrow">KALKULATOR TRAKTOR SPRAY · MASTER DATA NOZZLE</div><h3>Debit, Droplet &amp; Kecepatan Traktor</h3><p className="muted">Pilih nozzle, target water rate dan kelas droplet. Sistem mencari tekanan yang sesuai dan menghitung kecepatan untuk memenuhi L/ha.</p></div><span className="badge">{specs.reduce((total,item)=>total+item.points.length,0)} titik spesifikasi terunggah</span></div>
     <div className="nozzle-calc-grid">
       <label>Nozzle digunakan
         <select value={chosenName} onChange={event=>selectMaster(event.target.value)}>
@@ -97,7 +97,13 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
       </label>
     </div>
     <div className="nozzle-pressure-control">
-      <div className="nozzle-pressure-head"><strong>Pengaturan tekanan</strong><div className="row-actions"><button type="button" className={pressureMode==='AUTO'?'active':''} aria-pressed={pressureMode==='AUTO'} onClick={()=>setPressureMode('AUTO')}>Otomatis</button><button type="button" className={pressureMode==='MANUAL'?'active':''} aria-pressed={pressureMode==='MANUAL'} onClick={()=>setPressureMode('MANUAL')}>Manual (bar)</button></div></div>
+      <div className="nozzle-pressure-head">
+        <strong>Pengaturan tekanan</strong>
+        <div className="row-actions nozzle-segmented">
+          <button type="button" className={`ux-bounce-glass${pressureMode==='AUTO'?' active':''}`} aria-pressed={pressureMode==='AUTO'} onClick={()=>setPressureMode('AUTO')}>Otomatis</button>
+          <button type="button" className={`ux-bounce-glass${pressureMode==='MANUAL'?' active':''}`} aria-pressed={pressureMode==='MANUAL'} onClick={()=>setPressureMode('MANUAL')}>Manual (bar)</button>
+        </div>
+      </div>
       {pressureMode==='MANUAL'?<label>Tekanan aktual yang digunakan (bar) — wajib diisi
         <input type="number" min={minBar} max={maxBar} step="any" placeholder="Contoh: 4" value={manualBar} onChange={e=>setManualBar(e.target.value)}/>
         <small>Rentang tabel terunggah: {Number.isFinite(minBar)?format(minBar,2):'—'}–{Number.isFinite(maxBar)?format(maxBar,2):'—'} bar. Tekanan selain titik tabel hanya menghasilkan estimasi debit, bukan kategori droplet.</small>
@@ -115,14 +121,14 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
     {selected&&valid&&<div className="nozzle-result">
       <div className="nozzle-result-label">{pressureMode==='AUTO'?'KOMBINASI TABEL PALING SESUAI':'HASIL TEKANAN MANUAL'}</div>
       <div className="nozzle-result-stats">
-        <div><span>Tekanan</span><strong>{format(selected.bar,2)} <small>bar</small></strong></div>
-        <div><span>Droplet</span><strong>{selected.droplet||'—'} <small>{nameFor(selected.droplet)}</small></strong></div>
-        <div><span>Debit/nozzle</span><strong>{format(selected.flow,3)} <small>L/menit</small></strong></div>
-        <div><span>Kecepatan dibutuhkan</span><strong>{format(selected.speedKmh,2)} <small>km/jam</small></strong></div>
-        <div><span>Lebar efektif boom</span><strong>{format(boomWidth,2)} <small>m</small></strong></div>
-        <div><span>Total debit ({count} nozzle)</span><strong>{format(totalFlow,2)} <small>L/menit</small></strong></div>
-        <div><span>Kapasitas teoritis</span><strong>{format(areaPerHour,2)} <small>ha/jam</small></strong></div>
-        <div><span>Kesesuaian kecepatan</span><strong className={selected.inSpeedRange?'nozzle-okay':'nozzle-warning'}>{selected.inSpeedRange?'Dalam rentang':'Di luar rentang'}</strong></div>
+        <div className="nozzle-kpi-card is-highlight"><span>Tekanan</span><strong>{format(selected.bar,2)} <small>bar</small></strong></div>
+        <div className="nozzle-kpi-card"><span>Droplet</span><strong>{selected.droplet?<span className={`nozzle-droplet-pill drop-${selected.droplet}`}>{selected.droplet}</span>:'—'} <small>{nameFor(selected.droplet)}</small></strong></div>
+        <div className="nozzle-kpi-card"><span>Debit/nozzle</span><strong>{format(selected.flow,3)} <small>L/menit</small></strong></div>
+        <div className="nozzle-kpi-card is-highlight"><span>Kecepatan dibutuhkan</span><strong>{format(selected.speedKmh,2)} <small>km/jam</small></strong></div>
+        <div className="nozzle-kpi-card"><span>Lebar efektif boom</span><strong>{format(boomWidth,2)} <small>m</small></strong></div>
+        <div className="nozzle-kpi-card"><span>Total debit ({count} nozzle)</span><strong>{format(totalFlow,2)} <small>L/menit</small></strong></div>
+        <div className="nozzle-kpi-card"><span>Kapasitas teoritis</span><strong>{format(areaPerHour,2)} <small>ha/jam</small></strong></div>
+        <div className="nozzle-kpi-card"><span>Kesesuaian kecepatan</span><strong className={selected.inSpeedRange?'nozzle-okay':'nozzle-warning'}>{selected.inSpeedRange?'Dalam rentang':'Di luar rentang'}</strong></div>
       </div>
       <small className="nozzle-result-formula">Kecepatan = (600 × debit per nozzle L/menit) ÷ (water rate L/ha × jarak nozzle meter). Hasil teoritis tanpa overlap, slip, refill atau efisiensi lapangan.</small>
       <div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',marginTop:12}}>
@@ -136,7 +142,7 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
         />
         <button
           type="button"
-          className="primary"
+          className="primary ux-bounce-glass"
           onClick={()=>{
             const next=saveNozzleHistoryEntry({
               label:historyLabel.trim()||`${chosenName} · ${waterRate} L/ha`,
@@ -173,7 +179,7 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
     {validSource&&valid&&rows.length>0&&<div className="nozzle-candidate-table">
       <div className="section-head"><div><h4>Alternatif tekanan pada nozzle {spec?.code}</h4><p className="muted">Seluruh titik tekanan sesuai file upload; kecepatan dihitung dari water rate dan spacing yang Anda masukkan.</p></div></div>
       <div className="table-wrap"><table><thead><tr><th>Tekanan</th><th>Debit/nozzle</th><th>Droplet</th><th>Kecepatan</th><th>Rentang</th><th>Pilih tekanan</th></tr></thead><tbody>
-        {rows.map(row=><tr key={row.bar} className={selected?.source==='tabel'&&selected.bar===row.bar?'nozzle-row-chosen':''}><td>{format(row.bar,1)} bar</td><td>{format(row.flow,2)} L/min</td><td><strong>{row.droplet}</strong><small>{nameFor(row.droplet)}</small></td><td>{format(row.speedKmh,2)} km/jam</td><td>{row.inSpeedRange?'Sesuai':'Di luar'}</td><td><button type="button" onClick={()=>{setPressureMode('MANUAL');setManualBar(String(row.bar))}}>Gunakan</button></td></tr>)}
+        {rows.map(row=><tr key={row.bar} className={selected?.source==='tabel'&&selected.bar===row.bar?'nozzle-row-chosen':''}><td>{format(row.bar,1)} bar</td><td>{format(row.flow,2)} L/min</td><td>{row.droplet?<span className={`nozzle-droplet-pill drop-${row.droplet}`}>{row.droplet}</span>:'—'} <small>{nameFor(row.droplet)}</small></td><td>{format(row.speedKmh,2)} km/jam</td><td>{row.inSpeedRange?'Sesuai':'Di luar'}</td><td><button type="button" className="ux-bounce-glass" onClick={()=>{setPressureMode('MANUAL');setManualBar(String(row.bar))}}>Gunakan</button></td></tr>)}
       </tbody></table></div>
     </div>}
 
@@ -187,13 +193,13 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
             <td>{item.waterRate} L/ha · {item.spacingCm} cm · {item.nozzleCount} nozzle</td>
             <td>{format(item.summary.bar,2)} bar · {item.summary.droplet||'—'} · {format(item.summary.speedKmh,2)} km/jam</td>
             <td><div className="row-actions">
-              <button type="button" onClick={()=>{
+              <button type="button" className="ux-bounce-glass" onClick={()=>{
                 setNozzle(item.nozzle);setWaterRate(item.waterRate);setSpacingCm(item.spacingCm);setNozzleCount(item.nozzleCount)
                 setPressureMode(item.pressureMode);setManualBar(item.manualBar);setTargetDrop(item.targetDrop)
                 setMinSpeed(item.minSpeed);setMaxSpeed(item.maxSpeed);setPreferredSpeed(item.preferredSpeed)
                 setHistoryNote(`Parameter dari "${item.label}" dimuat kembali.`)
               }}>Pakai Ulang</button>
-              <button type="button" onClick={()=>setHistory(deleteNozzleHistoryEntry(item.id))}>Hapus</button>
+              <button type="button" className="ux-bounce-glass" onClick={()=>setHistory(deleteNozzleHistoryEntry(item.id))}>Hapus</button>
             </div></td>
           </tr>)}
         </tbody></table></div>}

@@ -1,7 +1,8 @@
 /**
- * Unified Laporan page (PRD Fase 4):
+ * Unified Laporan page (PRD Fase 4 + Tahap 7 Visual & Interactive Upgrade):
  * Combines Summary and Calendar Rekap into one page with two tabs via PageTabs,
- * carrying the selected period (monthKey YYYY-MM) seamlessly between tabs.
+ * carrying the selected period (monthKey YYYY-MM) seamlessly between tabs and
+ * supporting click-to-jump from 3D Isometric Daily Productivity pillars to Calendar Rekap.
  */
 import { useEffect, useState } from 'react'
 import { canViewAccess } from './accessControl'
@@ -44,6 +45,7 @@ export default function ReportsWorkspace({
   const [sharedMonth, setSharedMonth] = useState<string>(
     () => calendarAnchor?.date?.slice(0, 7) || witMonthKey(),
   )
+  const [jumpedDate, setJumpedDate] = useState<string>('')
 
   useEffect(() => {
     if (initialTab === 'calendar' && canCalendar) setTab('calendar')
@@ -53,6 +55,7 @@ export default function ReportsWorkspace({
   useEffect(() => {
     if (calendarAnchor?.date && /^\d{4}-\d{2}/.test(calendarAnchor.date)) {
       setSharedMonth(calendarAnchor.date.slice(0, 7))
+      setJumpedDate('')
       if (canCalendar) setTab('calendar')
     }
   }, [calendarAnchor, canCalendar])
@@ -76,10 +79,28 @@ export default function ReportsWorkspace({
     onTabChange?.(next)
   }
 
+  function handleSelectDateFromChart(date: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !canCalendar) return
+    setSharedMonth(date.slice(0, 7))
+    setJumpedDate(date)
+    setTab('calendar')
+    onTabChange?.('calendar')
+  }
+
   const calendarInitialDate =
-    calendarAnchor?.date && calendarAnchor.date.startsWith(sharedMonth)
-      ? calendarAnchor.date
-      : `${sharedMonth}-01`
+    jumpedDate && jumpedDate.startsWith(sharedMonth)
+      ? jumpedDate
+      : calendarAnchor?.date && calendarAnchor.date.startsWith(sharedMonth)
+        ? calendarAnchor.date
+        : `${sharedMonth}-01`
+
+  const calendarInitialMode = jumpedDate
+    ? 'day'
+    : calendarAnchor?.monthView
+      ? 'month'
+      : calendarAnchor
+        ? 'day'
+        : 'month'
 
   return (
     <section className="prd-reports-workspace">
@@ -100,6 +121,7 @@ export default function ReportsWorkspace({
             onChange={event => {
               if (/^\d{4}-\d{2}$/.test(event.target.value)) {
                 setSharedMonth(event.target.value)
+                setJumpedDate('')
               }
             }}
           />
@@ -109,12 +131,13 @@ export default function ReportsWorkspace({
         <PlanSummaryDashboard
           externalMonthKey={sharedMonth}
           onMonthKeyChange={setSharedMonth}
+          onSelectDate={canCalendar ? handleSelectDateFromChart : undefined}
         />
       ) : (
         <PlanCalendarRecap
-          key={`${sharedMonth}:${calendarAnchor?.date || ''}`}
+          key={`${sharedMonth}:${jumpedDate || calendarAnchor?.date || ''}`}
           initialDate={calendarInitialDate}
-          initialMode={calendarAnchor?.monthView ? 'month' : calendarAnchor ? 'day' : 'month'}
+          initialMode={calendarInitialMode}
           onOpenDaily={onOpenDaily}
           onMonthChange={setSharedMonth}
         />

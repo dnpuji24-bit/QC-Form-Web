@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import {
+  BBM_DEFAULT_COLUMNS,
+  formatBbmWhatsappText,
+  snapshotPriceOnFinalize,
+  validateBbmRequest,
+} from '../src/bbmModel.mjs'
+
+test('index.html is valid unescaped HTML mounting /src/main.tsx', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  assert.match(html, /^<!doctype html>/i)
+  assert.doesNotMatch(html, /&lt;!doctype|&lt;script/i)
+  assert.match(html, /<div id="root"><\/div>/)
+  assert.match(html, /<script type="module" src="\/src\/main\.tsx"><\/script>/)
+})
+
+test('UiEnhancers avoids innerHTML template interpolation XSS and never reparents React select nodes', () => {
+  const src = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
+  // Only clearing an empty calendar card container is allowed; no interpolated innerHTML templates.
+  const innerHtmlLines = src
+    .split('\n')
+    .map((line, i) => ({ line: line.trim(), num: i + 1 }))
+    .filter(({ line }) => /\.innerHTML\s*=/.test(line))
+  assert.deepEqual(
+    innerHtmlLines.map(x => x.line),
+    ["card.innerHTML = ''"],
+    'UiEnhancers must not inject interpolated strings via innerHTML',
+  )
+  // Must not move React-managed <select> into a wrapper node (causes React removeChild NotFoundError).
+  assert.doesNotMatch(src, /host\.appendChild\(sel\)/)
+  assert.doesNotMatch(src, /sel\.parentNode\.insertBefore\(host,\s*sel\)/)
+  assert.match(src, /sel\.insertAdjacentElement\('afterend',\s*trigger\)/)
+  assert.match(src, /cleanupDetachedGlassDropdowns/)
+})
+
+test('bbmModel supports both new per-unit lokasi and existing keterangan/catatan/outside-paddock rules', () => {
+  const keys = BBM_DEFAULT_COLUMNS.map(c => c.key)
+  assert.ok(keys.includes('lokasi'), 'per-unit lokasi column must exist')
+  assert.ok(keys.includes('keterangan'), 'existing keterangan column must be preserved')
+
+  const perUnitValid = validateBbmRequest(
+    {
+      tanggal: '2026-08-12',
+      kode_paddock: '',
+      lokasi_lain: '',
+      pengisian_luar: false,
+      items: [
+        { kode_unit: 'TR-01', lokasi: 'A101', pengisian_luar: false, liter_diminta: 40, liter_aktual: 0 },
+        { kode_unit: 'EX-02', lokasi: 'SPBU Merauke', pengisian_luar: true, liter_diminta: 80, liter_aktual: 75 },
+      ],
+    },
+    15000,
+  )
+  assert.equal(perUnitValid.ok, true)
+
+  const shortOutsideItem = validateBbmRequest(
+    {
+      tanggal: '2026-08-12',
+      kode_paddock: '',
+      lokasi_lain: '',
+      pengisian_luar: false,
+      items: [{ kode_unit: 'EX-02', lokasi: 'X', pengisian_luar: true, liter_diminta: 50, liter_aktual: 0 }],
+    },
+    15000,
+  )
+  assert.equal(shortOutsideItem.ok, false)
+
+  const finalized = snapshotPriceOnFinalize(
+    {
+      id_permintaan: 'bbm_mix',
+      tanggal: '2026-08-12',
+      kode_paddock: '',
+      lokasi_lain: '',
+      pengisian_luar: false,
+      username: 'operator_b',
+      status: 'draft',
+      catatan: 'Shift pagi',
+      items: [
+        {
+          id_item: 'i1',
+          kode_unit: 'EX-02',
+          lokasi: 'SPBU Merauke',
+          pengisian_luar: true,
+          jam: '08:00',
+          liter_diminta: 80,
+          liter_aktual: 75,
+          keterangan: 'Solar cadangan',
+        },
+      ],
+    },
+    15000,
+  )
+
+  const fullWa = formatBbmWhatsappText(finalized, keys)
+  assert.match(fullWa, /SPBU Merauke \(Pengisian Luar\)/)
+  assert.match(fullWa, /Ket: Solar cadangan/)
+  assert.match(fullWa, /Catatan: Shift pagi/)
+  assert.match(fullWa, /Harga BBM:/)
+
+  // When harga_saat_itu and biaya are hidden, neither appears in WA output
+  const noCostWa = formatBbmWhatsappText(finalized, ['kode_unit', 'lokasi', 'liter_aktual'])
+  assert.doesNotMatch(noCostWa, /Harga BBM:/)
+  assert.doesNotMatch(noCostWa, /Total Biaya:/)
+})
+
+test('MasterActivityWorkspace ResourceExportImportPanel aligns doc IDs, Firestore permissions, writeBatch, and import_batch audit', () => {
+  const src = readFileSync(new URL('../src/MasterActivityWorkspace.tsx', import.meta.url), 'utf8')
+  assert.match(src, /import \{ unitDocId \} from '\.\/resourceMasterImport'/)
+  assert.match(src, /import \{ logExcelExchangeAudit \} from '\.\/excelExchange'/)
+  assert.match(src, /function canWriteOperationalUnitResource\(/)
+  assert.match(src, /canEditAccess\(user,\s*'data_master_activity_resources'\)/)
+  assert.match(src, /canEditAccess\(user,\s*'data_unit_dispatch'\)/)
+  assert.match(src, /writeBatch\(firestoreDb\)/)
+  assert.match(src, /unitDocId\(/)
+})
+
+test('prd-tokens.css eliminates duplicate sidebar/reduced-motion blocks and preserves high-contrast coverage', () => {
+  const css = readFileSync(new URL('../src/prd-tokens.css', import.meta.url), 'utf8')
+  // Only one @media (prefers-reduced-motion: reduce) block in prd-tokens.css
+  const reducedMotionCount = (css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)/g) || []).length
+  assert.equal(reducedMotionCount, 1)
+  // Base sidebar rules belong canonically in native-sidebar.css, not duplicated in prd-tokens.css
+  assert.doesNotMatch(css, /^\.qc-sidebar-shell\s*\{/m)
+  assert.doesNotMatch(css, /^\.qc-sidebar\s*\{/m)
+  assert.doesNotMatch(css, /^\.qc-side-item\.active\s*\{/m)
+  // High-contrast mode covers sidebar and new glass/KPI/org cards
+  assert.match(css, /html\[data-contrast="high"\]\s+\.qc-sidebar\s*\{/)
+  assert.match(css, /html\[data-contrast="high"\]\s+\.ux-glass-trigger/)
+  assert.match(css, /html\[data-contrast="high"\]\s+\.ud-kpi-card/)
+  assert.match(css, /html\[data-contrast="high"\]\s+\.org-card/)
+  // Mobile max-width breakpoints live in src/ui-mobile.css, not scattered in prd-tokens.css
+  assert.doesNotMatch(css, /@media\s*\(\s*max-width:/)
+})
+
+test('Desktop Web and Smartphone UI layers are strictly separated in both CSS and runtime enhancers with zero forced reflow', () => {
+  const mainTsx = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+  assert.match(mainTsx, /import '\.\/ui-desktop\.css'/)
+  assert.match(mainTsx, /import '\.\/ui-mobile\.css'/)
+
+  const desktopCss = readFileSync(new URL('../src/ui-desktop.css', import.meta.url), 'utf8')
+  const mobileCss = readFileSync(new URL('../src/ui-mobile.css', import.meta.url), 'utf8')
+  assert.match(desktopCss, /@media\s*\(min-width:\s*800px\)/)
+  assert.doesNotMatch(desktopCss, /max-width:/, 'ui-desktop.css must not contain smartphone max-width rules')
+  assert.match(mobileCss, /@media\s*\(max-width:\s*799px\)/)
+  assert.doesNotMatch(mobileCss, /min-width:/, 'ui-mobile.css must not contain desktop min-width rules')
+
+  const orchestrator = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
+  const desktopTs = readFileSync(new URL('../src/uiEnhancersDesktop.ts', import.meta.url), 'utf8')
+  const mobileTs = readFileSync(new URL('../src/uiEnhancersMobile.ts', import.meta.url), 'utf8')
+  const viewportTs = readFileSync(new URL('../src/uiViewport.ts', import.meta.url), 'utf8')
+
+  assert.match(viewportTs, /SMARTPHONE_MAX_WIDTH\s*=\s*799/)
+  assert.match(viewportTs, /DESKTOP_MIN_WIDTH\s*=\s*800/)
+  assert.match(orchestrator, /syncDocumentDeviceAttributes/)
+  assert.match(orchestrator, /attachDesktopSpotlights/)
+  assert.match(orchestrator, /attachMobileEnhancers/)
+  // Zero synchronous forced reflow in UiEnhancers.tsx
+  assert.doesNotMatch(orchestrator, /offsetWidth/, 'UiEnhancers must not force synchronous layout reflow via offsetWidth')
+  // pointermove spotlight must be strictly isolated to desktop enhancer, never in shared/mobile files
+  assert.doesNotMatch(orchestrator, /addEventListener\(['"]pointermove['"]/)
+  assert.doesNotMatch(mobileTs, /pointermove/)
+  assert.match(desktopTs, /hasFineHoverPointer\(\)/)
+  assert.match(desktopTs, /requestAnimationFrame\(/)
+  // Observer paused during scan to avoid self-trigger loops
+  assert.match(orchestrator, /observer\.disconnect\(\)/)
+})
+
+
