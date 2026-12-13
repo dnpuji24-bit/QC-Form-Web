@@ -14,7 +14,7 @@ import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_KARYAWAN } from './excelExchange'
 import { planEmployeeImport, type ExistingEmployeeRecord } from './resourceMasterImport'
-import {buildOrgChartTree,validateSupervisorAssignment,type OrgTreeNode} from './orgChart'
+import {buildOrgChartTree,resolveManualSupervisorAssignment,type OrgTreeNode} from './orgChart'
 
 type Employee={
   id:string
@@ -52,6 +52,7 @@ function OrgBranch({
   canEdit,
   onSelectEmployee,
   dockedPeers=[],
+  isRoot=false,
 }:{
   node:OrgTreeNode
   coordPairs:CoordPair[]
@@ -59,6 +60,7 @@ function OrgBranch({
   canEdit:boolean
   onSelectEmployee:(emp:Employee)=>void
   dockedPeers?:OrgTreeNode[]
+  isRoot?:boolean
 }){
   const e=node.employee as Employee
   const hasCoord=(role:string)=>Boolean(role.trim()&&coordPairs.some(p=>p.fromRole.trim().toLowerCase()===role.trim().toLowerCase()||p.toRole.trim().toLowerCase()===role.trim().toLowerCase()))
@@ -92,6 +94,7 @@ function OrgBranch({
         {emp.front&&<span>· {emp.front}</span>}
         {emp.shift&&<span>· Shift {emp.shift}</span>}
         {emp.unitCode&&<span>· {emp.unitCode}</span>}
+        {isRoot&&emp.supervisorName&&<span>· Atasan: {emp.supervisorName}{emp.supervisorEmployeeId?` (${emp.supervisorEmployeeId})`:''}</span>}
       </div>
     </div>
   </div>
@@ -131,7 +134,9 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   const [tab,setTab]=useState<Tab>('list')
   const [editing,setEditing]=useState<Employee|null>(null)
   const [editJobTitle,setEditJobTitle]=useState('')
+  const [editSupervisorName,setEditSupervisorName]=useState('')
   const [editSupervisorNik,setEditSupervisorNik]=useState('')
+  const [supSuggestOpen,setSupSuggestOpen]=useState(false)
   const [editError,setEditError]=useState('')
   const [savingOrg,setSavingOrg]=useState(false)
   const [searchOpen,setSearchOpen]=useState(false)
@@ -188,6 +193,28 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
     const needle=search.trim().toLowerCase()
     return [...vals].filter(v=>!needle||v.toLowerCase().includes(needle)).sort((a,b)=>a.localeCompare(b,'id',{numeric:true})).slice(0,18)
   },[rows,search])
+
+  const supervisorSuggestions=useMemo(()=>{
+    if(!editing)return []
+    const needle=editSupervisorName.trim().toLowerCase()
+    return rows
+      .filter(r=>r.id!==editing.id)
+      .filter(r=>!needle||[r.fullName,r.employeeId,r.jobTitle].some(v=>v.toLowerCase().includes(needle)))
+      .slice(0,15)
+  },[rows,editing,editSupervisorName])
+
+  const matchedSupervisorEmp=useMemo(()=>{
+    const cleanNik=editSupervisorNik.trim().toUpperCase()
+    if(cleanNik){
+      const byNik=rows.find(r=>r.employeeId.trim().toUpperCase()===cleanNik)
+      if(byNik)return byNik
+    }
+    const cleanName=editSupervisorName.trim().toLowerCase().replace(/\s+/g,' ')
+    if(cleanName&&!cleanNik){
+      return rows.find(r=>r.id!==editing?.id&&r.fullName.trim().toLowerCase().replace(/\s+/g,' ')===cleanName)||null
+    }
+    return null
+  },[rows,editing,editSupervisorNik,editSupervisorName])
 
   function addCoordPair(){
     const fromRole=coordFromRole.trim(),toRole=coordToRole.trim()
@@ -247,19 +274,39 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   function startEditHierarchy(emp:Employee){
     setEditing(emp)
     setEditJobTitle(emp.jobTitle)
+    setEditSupervisorName(emp.supervisorName)
     setEditSupervisorNik(emp.supervisorEmployeeId)
+    setSupSuggestOpen(false)
+    setEditError('')
+  }
+
+  function handleManualSupervisorNameChange(value:string){
+    setEditSupervisorName(value)
+    setSupSuggestOpen(true)
+    setEditError('')
+    // Unlink previous employee NIK if user edits the text to a different name.
+    if(editSupervisorNik){
+      const currentLinked=rows.find(r=>r.employeeId.trim().toUpperCase()===editSupervisorNik.trim().toUpperCase())
+      if(currentLinked&&currentLinked.fullName.trim().toLowerCase()!==value.trim().toLowerCase()){
+        setEditSupervisorNik('')
+      }
+    }
+  }
+
+  function pickSuggestedSupervisor(emp:Employee){
+    setEditSupervisorName(emp.fullName)
+    setEditSupervisorNik(emp.employeeId)
+    setSupSuggestOpen(false)
     setEditError('')
   }
 
   async function saveHierarchy(){
     if(!editing||!firestoreDb||!canEdit)return
-    const check=validateSupervisorAssignment(rows,editing.id,editSupervisorNik)
-    if(!check.ok){setEditError(check.reason);return}
+    const resolved=resolveManualSupervisorAssignment(rows,editing.id,editSupervisorName,editSupervisorNik)
+    if(!resolved.ok){setEditError(resolved.reason);return}
     const cleanJob=editJobTitle.trim()
-    const cleanNik=editSupervisorNik.trim()
-    const supEmp=cleanNik?rows.find(r=>r.employeeId.trim().toUpperCase()===cleanNik.toUpperCase()):undefined
-    const nextSupNik=supEmp?supEmp.employeeId:''
-    const nextSupName=supEmp?supEmp.fullName:''
+    const nextSupNik=resolved.supervisorEmployeeId
+    const nextSupName=resolved.supervisorName
     if(cleanJob===editing.jobTitle&&nextSupNik===editing.supervisorEmployeeId&&nextSupName===editing.supervisorName){
       setEditError('Belum ada perubahan jabatan atau atasan langsung.')
       return
@@ -425,13 +472,64 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
       <label>Jabatan
         <input value={editJobTitle} onChange={e=>setEditJobTitle(e.target.value)} placeholder="Contoh: Mandor Spraying / Asisten Lapangan"/>
       </label>
-      <label>Atasan Langsung (NIK)
-        <select value={editSupervisorNik} onChange={e=>{setEditSupervisorNik(e.target.value);setEditError('')}}>
-          <option value="">— Tidak ada (Pimpinan puncak / belum ditentukan) —</option>
-          {rows.filter(r=>r.id!==editing.id&&Boolean(r.employeeId)).map(r=>
-            <option key={r.id} value={r.employeeId}>{r.fullName} ({r.employeeId}) — {r.jobTitle||'Tanpa jabatan'}</option>
-          )}
-        </select>
+      <div style={{display:'grid',gap:5}}>
+        <label htmlFor="emp-edit-supervisor-name">Atasan Langsung (ketik manual atau pilih dari daftar)</label>
+        <div className="lg-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setSupSuggestOpen(false)}}>
+          <div className="ss-input-box">
+            <input
+              id="emp-edit-supervisor-name"
+              autoComplete="off"
+              value={editSupervisorName}
+              onFocus={()=>setSupSuggestOpen(true)}
+              onChange={e=>handleManualSupervisorNameChange(e.target.value)}
+              placeholder="Ketik nama atasan (boleh di luar daftar karyawan) atau pilih saran…"
+            />
+            {(editSupervisorName||editSupervisorNik)&&<button
+              type="button"
+              className="ss-clear"
+              aria-label="Kosongkan atasan langsung"
+              onMouseDown={e=>e.preventDefault()}
+              onClick={()=>{setEditSupervisorName('');setEditSupervisorNik('');setSupSuggestOpen(false);setEditError('')}}
+            >×</button>}
+          </div>
+          {supSuggestOpen&&<div className="lg-menu" role="listbox">
+            <div className="lg-menu-head">
+              <span>Saran Karyawan Terdaftar</span>
+              <span>{supervisorSuggestions.length} cocok</span>
+            </div>
+            {supervisorSuggestions.length
+              ?supervisorSuggestions.map(r=><button
+                key={r.id}
+                type="button"
+                className={'lg-opt'+(editSupervisorNik&&r.employeeId===editSupervisorNik?' selected':'')}
+                onMouseDown={e=>e.preventDefault()}
+                onClick={()=>pickSuggestedSupervisor(r)}
+              >
+                <span>{r.fullName}{r.employeeId?` (${r.employeeId})`:''}{r.jobTitle?` — ${r.jobTitle}`:''}</span>
+                <span className="lg-opt-pick">Pilih</span>
+              </button>)
+              :<div className="lg-empty">
+                {editSupervisorName.trim()
+                  ?<>Nama &ldquo;{editSupervisorName.trim()}&rdquo; tidak ada di daftar karyawan — tetap bisa disimpan sebagai atasan manual.</>
+                  :'Belum ada karyawan lain di daftar. Anda tetap bisa mengetik nama atasan secara manual.'}
+              </div>}
+          </div>}
+        </div>
+        <small className="muted">
+          {matchedSupervisorEmp
+            ?`Terhubung ke karyawan terdaftar: ${matchedSupervisorEmp.fullName}${matchedSupervisorEmp.employeeId?` (${matchedSupervisorEmp.employeeId})`:''}${matchedSupervisorEmp.jobTitle?` — ${matchedSupervisorEmp.jobTitle}`:''}.`
+            :editSupervisorName.trim()
+              ?'Mode input manual: nama atasan di luar daftar karyawan terdaftar akan disimpan apa adanya.'
+              :'Kosongkan jika pimpinan puncak atau belum ditentukan.'}
+        </small>
+      </div>
+      <label>NIK Atasan Langsung (Opsional · angka 0–9)
+        <input
+          inputMode="numeric"
+          value={editSupervisorNik}
+          onChange={e=>{setEditSupervisorNik(e.target.value);setEditError('')}}
+          placeholder="Opsional — otomatis terisi bila pilih dari daftar, atau kosongkan untuk atasan eksternal"
+        />
       </label>
       {editError&&<div className="alert danger" role="alert">{editError}</div>}
       <div className="row-actions">
@@ -526,7 +624,7 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
           <div className="org-canvas-inner" ref={orgInnerRef}>
             <svg className="org-coord-svg" ref={orgSvgRef}/>
             <ul className="org-tree-ul">
-              {visibleRoots.map(root=><OrgBranch key={root.employee.id} node={root} coordPairs={coordPairs} groupLeaves={orgGroupLeaves} canEdit={canEdit} onSelectEmployee={startEditHierarchy} dockedPeers={dockedMap.get(root.employee.id)||[]}/>)}
+              {visibleRoots.map(root=><OrgBranch key={root.employee.id} node={root} coordPairs={coordPairs} groupLeaves={orgGroupLeaves} canEdit={canEdit} onSelectEmployee={startEditHierarchy} dockedPeers={dockedMap.get(root.employee.id)||[]} isRoot/>)}
             </ul>
           </div>
         </div>}
@@ -565,7 +663,7 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
           <tbody>{busy&&!rows.length?<TableSkeletonRows columns={canEdit?9:8} label="Memuat Master Karyawan…"/>:rowPager.visibleRows.map(x=><tr key={x.id}>
             <td>{x.employeeId||<span style={{color:'#b45309'}}>Belum ada</span>}</td><td><strong>{x.fullName}</strong></td>
             <td>{x.jobTitle||'—'}</td>
-            <td>{x.supervisorName?(x.supervisorEmployeeId?`${x.supervisorName} (${x.supervisorEmployeeId})`:x.supervisorName):'—'}</td>
+            <td>{x.supervisorName?(x.supervisorEmployeeId?`${x.supervisorName} (${x.supervisorEmployeeId})`:x.supervisorName):(x.supervisorEmployeeId||'—')}</td>
             <td>{x.unitCode||'—'}</td>
             <td>{x.front||x.frontRaw||'—'}</td><td>{x.shift||x.shiftRaw||'—'}</td>
             <td>{x.reserveStatus|| (x.needsReview?'Perlu Review':'Belum ditentukan')}</td>
