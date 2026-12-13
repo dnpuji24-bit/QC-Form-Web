@@ -798,7 +798,9 @@ button.primary:hover,
   .unit-card.is-flipping-front,
   .fertilizer-filling-row.qc-filling-enter,
   .fertilizer-filling-row.is-flipped,
-  .fertilizer-filling-row.is-flipping-front {
+  .fertilizer-filling-row.is-flipping-front,
+  .ux-bouncing,
+  .qc-sidebar-content > * {
     animation: none !important;
   }
 }
@@ -3145,11 +3147,18 @@ input[type="date"].qc-liquid-date-input:hover {
 .ud-kpi-card,
 .page-tabs button,
 [role="tab"],
+.qc-side-item,
+.qc-side-group-title,
 .sidebar-nav button,
 .app-sidebar button,
 .nav-rail button,
 .ant-menu-item,
 .ant-menu-submenu-title,
+.plan-primary-nav button,
+.plan-secondary-nav button,
+.prd-qc-action-btn,
+.ua-page-tabs button,
+.ua-tabs button,
 .excel-export-menu button,
 .nozzle-pressure-head button,
 .ud-status-pills button,
@@ -3170,6 +3179,11 @@ input[type="date"].qc-liquid-date-input:hover {
 .ud-kpi-card::before,
 .page-tabs button::before,
 [role="tab"]::before,
+.plan-primary-nav button::before,
+.plan-secondary-nav button::before,
+.prd-qc-action-btn::before,
+.ua-page-tabs button::before,
+.ua-tabs button::before,
 .excel-export-menu button::before,
 .nozzle-pressure-head button::before,
 .ud-status-pills button::before,
@@ -3185,6 +3199,8 @@ input[type="date"].qc-liquid-date-input:hover {
   transition: opacity 0.2s ease;
 }
 
+.qc-side-item::before,
+.qc-side-group-title::before,
 .sidebar-nav button::before,
 .app-sidebar button::before,
 .nav-rail button::before,
@@ -3203,6 +3219,11 @@ input[type="date"].qc-liquid-date-input:hover {
 .ux-bounce-glass:not(:disabled):hover,
 .page-tabs button:not(:disabled):hover,
 [role="tab"]:not(:disabled):hover,
+.plan-primary-nav button:not(:disabled):hover,
+.plan-secondary-nav button:not(:disabled):hover,
+.prd-qc-action-btn:not(:disabled):hover,
+.ua-page-tabs button:not(:disabled):hover,
+.ua-tabs button:not(:disabled):hover,
 .excel-export-menu button:not(:disabled):hover,
 .nozzle-pressure-head button:not(:disabled):hover,
 .ud-status-pills button:not(:disabled):hover,
@@ -3214,6 +3235,8 @@ input[type="date"].qc-liquid-date-input:hover {
   box-shadow: 0 8px 20px rgba(4, 102, 69, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
+.qc-side-item:hover,
+.qc-side-group-title:hover,
 .sidebar-nav button:hover,
 .app-sidebar button:hover,
 .nav-rail button:hover,
@@ -3228,11 +3251,18 @@ input[type="date"].qc-liquid-date-input:hover {
 .ud-kpi-card:hover::before,
 .page-tabs button:hover::before,
 [role="tab"]:hover::before,
+.qc-side-item:hover::before,
+.qc-side-group-title:hover::before,
 .sidebar-nav button:hover::before,
 .app-sidebar button:hover::before,
 .nav-rail button:hover::before,
 .ant-menu-item:hover::before,
 .ant-menu-submenu-title:hover::before,
+.plan-primary-nav button:hover::before,
+.plan-secondary-nav button:hover::before,
+.prd-qc-action-btn:hover::before,
+.ua-page-tabs button:hover::before,
+.ua-tabs button:hover::before,
 .excel-export-menu button:hover::before,
 .nozzle-pressure-head button:hover::before,
 .ud-status-pills button:hover::before,
@@ -3244,6 +3274,11 @@ input[type="date"].qc-liquid-date-input:hover {
 .ux-bounce-glass:not(:disabled):active,
 .ud-kpi-card:active,
 .page-tabs button:active,
+.plan-primary-nav button:active,
+.plan-secondary-nav button:active,
+.prd-qc-action-btn:active,
+.ua-page-tabs button:active,
+.ua-tabs button:active,
 .excel-export-menu button:active,
 .nozzle-pressure-head button:active,
 .ud-status-pills button:active {
@@ -3937,7 +3972,8 @@ select.ux-native-select-hidden,
 .pid-total-row td { background: #f2f0ec !important; font-weight: 700; }
 
 /* Users & Access Interactive KPI Cards & Compact (i) Popover beside Riwayat */
-.ua-stat-card {
+.ua-stat-card,
+.ua-workspace button.ua-stat-card {
   width: 100%;
   text-align: left;
   cursor: pointer;
@@ -3951,7 +3987,9 @@ select.ux-native-select-hidden,
   box-shadow: var(--bayangan-kartu);
 }
 .ua-stat-card:hover,
-.ua-stat-card.is-active {
+.ua-stat-card.is-active,
+.ua-workspace button.ua-stat-card:hover,
+.ua-workspace button.ua-stat-card.is-active {
   border-color: var(--hijau-utama, #046645);
   background: linear-gradient(135deg, #f3fcf7 0%, #ffffff 100%);
   box-shadow: 0 0 0 2px rgba(51, 184, 140, 0.22), 0 10px 24px rgba(4, 102, 69, 0.1);
@@ -3971,9 +4009,12 @@ select.ux-native-select-hidden,
 }
 .ua-tabs-row .ua-page-tabs { margin-bottom: 0; }
 .ua-info-wrap { position: relative; display: inline-flex; align-items: center; }
-.ua-info-btn {
+.ua-info-btn,
+.ua-workspace button.ua-info-btn {
   width: 34px;
   height: 34px;
+  min-height: 34px;
+  padding: 0;
   border-radius: 999px;
   border: 1px solid rgba(4, 102, 69, 0.28);
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(196, 245, 219, 0.55));
@@ -3986,10 +4027,34 @@ select.ux-native-select-hidden,
   cursor: pointer;
 }
 .ua-info-btn:hover,
-.ua-info-wrap.is-open .ua-info-btn {
+.ua-info-wrap.is-open .ua-info-btn,
+.ua-workspace button.ua-info-btn:hover,
+.ua-workspace .ua-info-wrap.is-open button.ua-info-btn {
   background: var(--hijau-utama, #046645);
   color: var(--color-on-primary, #cdface);
   border-color: var(--hijau-utama, #046645);
+}
+.ua-workspace button.ux-glass-trigger {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 13px;
+  border-radius: 14px;
+  border: 1px solid rgba(4, 102, 69, 0.22);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(246, 245, 241, 0.74) 100%);
+  color: var(--teks, #001f1f);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ua-workspace button.ux-glass-trigger:hover {
+  border-color: rgba(4, 102, 69, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 8px 20px rgba(4, 102, 69, 0.12);
+}
+.ua-workspace button.ux-glass-trigger.is-open {
+  border-color: var(--hijau-utama, #046645);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(236, 253, 243, 0.86) 100%);
+  box-shadow: 0 0 0 3px rgba(51, 184, 140, 0.22), 0 10px 24px rgba(4, 102, 69, 0.14);
 }
 .ua-info-popover {
   position: absolute;
@@ -4018,3 +4083,470 @@ select.ux-native-select-hidden,
   pointer-events: auto;
   transform: translateY(0) scale(1);
 }
+
+/* ==========================================================================
+ * Phase 8 — Final Inner-Menu Cascade Harmonization & View Reveal Animation
+ * Defeats legacy field-ui.css / styles.css / theme.css blue & high-specificity
+ * !important rules across ALL menus and submenus without touching Shift 1/2
+ * scene colors or BKM compact table geometry.
+ * ========================================================================== */
+
+@keyframes prdViewReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.qc-sidebar-content > * {
+  animation: prdViewReveal 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* --- Global Legacy Blue/Indigo -> Emerald Design System --- */
+.tabs button.active,
+.segmented button.active,
+.choice-group button.selected,
+.role-access-tabs button.active {
+  background: var(--color-primary, #046645) !important;
+  border-color: var(--color-primary, #046645) !important;
+  color: var(--color-on-primary, #cdface) !important;
+}
+
+.alert {
+  background: #f3fbf7 !important;
+  border-color: rgba(4, 102, 69, 0.28) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  border-radius: 14px;
+}
+
+.badge {
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.progress-fill {
+  background: linear-gradient(90deg, var(--color-primary, #046645), #33b88c) !important;
+}
+
+.report-title,
+.report-sheet h3,
+.access-group h4 {
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.user-access-editor,
+.role-access-panel {
+  border-color: rgba(4, 102, 69, 0.24);
+}
+
+/* --- Dashboard QC & Data QC (Beats field-ui.css !important specificity) --- */
+.dashboard-hero,
+.dashboard-hero.compact-hero {
+  background: linear-gradient(135deg, #046645 0%, #0f4d38 58%, #073324 100%) !important;
+  border: 1px solid rgba(205, 250, 206, 0.2) !important;
+  border-radius: var(--radius-card, 20px) !important;
+  box-shadow: 0 12px 28px rgba(4, 102, 69, 0.16) !important;
+}
+
+.dashboard-hero .eyebrow,
+.dashboard-hero.compact-hero .eyebrow {
+  color: #cdface !important;
+}
+
+.dashboard-stats .stat {
+  background: #ffffff !important;
+  border: 1px solid var(--color-border-subtle, #ebe7e1) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-card) !important;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease,
+    border-color 200ms ease;
+}
+
+.dashboard-stats .stat:hover {
+  transform: translateY(-2px);
+  border-color: rgba(4, 102, 69, 0.35) !important;
+  box-shadow: 0 10px 24px rgba(4, 102, 69, 0.09) !important;
+}
+
+.dashboard-stats .stat::before {
+  background: var(--color-primary, #046645) !important;
+}
+
+.qc-records-page .qc-record-filters {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid var(--color-border-subtle, #ebe7e1) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+.qc-records-page .qc-records-table {
+  border: 1px solid var(--color-border-subtle, #ebe7e1) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+/* --- Form QC Spraying & Fertilizer (Beats .qc-form-shell compound !important) --- */
+.qc-form-shell .panel,
+.qc-form-shell .unit-card,
+.qc-form-shell .subpanel {
+  background: #ffffff !important;
+  border: 1px solid var(--color-border-subtle, #ebe7e1) !important;
+  border-radius: var(--radius-card, 20px) !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+.qc-form-shell .unit-tab {
+  border: 1px solid var(--color-border-subtle, #ebe7e1) !important;
+  border-radius: 14px !important;
+  background: #ffffff !important;
+  color: var(--color-text, #001f1f) !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+.qc-form-shell .unit-tab.active {
+  border-color: var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, #edfdf5 0%, #c4f5db 100%) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  box-shadow: 0 8px 20px rgba(4, 102, 69, 0.16) !important;
+}
+
+.qc-form-shell .unit-tab.active span,
+.qc-form-shell .unit-tab.active small {
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.qc-form-shell .qc-daily-source-status {
+  background: #f3fbf7 !important;
+  border: 1px solid rgba(4, 102, 69, 0.26) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  border-radius: 14px !important;
+}
+
+.working-section,
+.spray-working-section {
+  background: linear-gradient(180deg, #f3fbf7 0%, #faf9f7 100%) !important;
+  border-color: rgba(4, 102, 69, 0.28) !important;
+  border-radius: 16px !important;
+}
+
+.working-section > .section-head .eyebrow,
+.spray-working-section .hold-entry-box > span {
+  color: var(--color-primary, #046645) !important;
+}
+
+.hold-entry-box {
+  border-color: rgba(4, 102, 69, 0.25) !important;
+  background: #ffffff !important;
+}
+
+.filling-row > strong,
+.add-unit-button,
+.camera-choice {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  border-color: rgba(4, 102, 69, 0.3) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.add-unit-button:hover,
+.camera-choice:hover {
+  background: #b1efd0 !important;
+  border-color: var(--color-primary, #046645) !important;
+}
+
+/* --- Plan Calendar Rekap (Replaces legacy blue --cal-blue with emerald) --- */
+.plan-calendar-recap {
+  --cal-blue: var(--color-primary, #046645);
+  --cal-blue-soft: #edfdf5;
+}
+
+.calendar-recap-topbar.premium::before {
+  background: linear-gradient(90deg, var(--color-primary, #046645), #33b88c) !important;
+}
+
+.calendar-recap-icon {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  border-color: rgba(4, 102, 69, 0.28) !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.calendar-today-btn:hover,
+.calendar-period-nav button:hover,
+.calendar-view-switch button:hover,
+.calendar-refresh-btn:hover {
+  color: var(--color-primary, #046645) !important;
+  border-color: rgba(4, 102, 69, 0.42) !important;
+  background: #f3fbf7 !important;
+}
+
+.calendar-month-picker:hover,
+.calendar-month-cell:hover {
+  border-color: rgba(4, 102, 69, 0.42) !important;
+}
+
+.calendar-month-select-wrap > select:focus-visible,
+.calendar-year-input:focus-visible {
+  border-color: var(--color-primary, #046645) !important;
+  box-shadow: 0 0 0 3px rgba(51, 184, 140, 0.2) !important;
+}
+
+.calendar-view-switch button.active {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  border-color: rgba(4, 102, 69, 0.35) !important;
+}
+
+.calendar-mini-grid button:hover {
+  background: #edfdf5 !important;
+}
+
+.calendar-mini-grid button.today,
+.calendar-mini-grid button.selected {
+  background: var(--color-primary, #046645) !important;
+  border-color: var(--color-primary, #046645) !important;
+  color: var(--color-on-primary, #cdface) !important;
+}
+
+.calendar-week-head button.today strong,
+.calendar-month-cell.today .calendar-month-date strong {
+  color: var(--color-primary, #046645) !important;
+}
+
+.calendar-event-card {
+  background: #f3fbf7 !important;
+  border-color: rgba(4, 102, 69, 0.28) !important;
+  border-left-color: var(--color-primary, #046645) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.calendar-month-events span {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.calendar-month-summary > div.plan::before {
+  background: var(--color-primary, #046645) !important;
+}
+
+/* --- Plan Monthly / Daily / Actual / Summary / Nozzle Harmonization --- */
+.plan-primary-nav button:hover,
+.plan-secondary-nav button:hover {
+  background: #edfdf5 !important;
+  border-color: rgba(4, 102, 69, 0.32) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.plan-primary-nav button.active {
+  background: var(--color-primary, #046645) !important;
+  border-color: var(--color-primary, #046645) !important;
+  color: var(--color-on-primary, #cdface) !important;
+}
+
+.plan-secondary-nav button.active {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  border-color: rgba(4, 102, 69, 0.42) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.plan-material-mini,
+.monthly-linked-daily,
+.daily-linked-pid-match,
+.monthly-save-feedback,
+.monthly-export-note,
+.monthly-all-week-note,
+.actual-jump-banner,
+.plan-period-export-info,
+.nozzle-import-panel,
+.nozzle-import-activation {
+  background: #f3fbf7 !important;
+  border-color: rgba(4, 102, 69, 0.26) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.plan-material-summary span,
+.monthly-period-badge,
+.monthly-period-chip,
+.premium-period-selector .monthly-period-badge,
+.daily-card-copy-date,
+.daily-drag-handle,
+.premium-filter-chips span,
+.premium-filter-chips .job-type-chip,
+.monthly-activity-summary-title span,
+.daily-pid-activity-chip {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  border-color: rgba(4, 102, 69, 0.28) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.monthly-period-badge strong,
+.monthly-period-chip strong,
+.daily-pid-number,
+.daily-form-group-title > span,
+.monthly-status-planned,
+.premium-filter-kicker,
+.daily-linked-pid-match small,
+.monthly-source-search-info,
+.monthly-source-search-info b,
+.monthly-all-week-note strong,
+.monthly-actual-source-chip b,
+.nozzle-result-label,
+.nozzle-import-help strong,
+.summary-activity-pie-legend-row > b {
+  color: var(--color-primary, #046645) !important;
+}
+
+.daily-activity-card {
+  border-left-color: var(--color-primary, #046645) !important;
+}
+
+.monthly-daily-link-button,
+.monthly-add-work-button,
+.daily-bulk-move-button,
+.monthly-activity-overview-head button,
+.summary-achievement-back,
+.monthly-icon-action.reopen {
+  background: #f3fbf7 !important;
+  border-color: rgba(4, 102, 69, 0.34) !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.monthly-daily-link-button:hover,
+.monthly-add-work-button:hover,
+.daily-bulk-move-button:hover:not(:disabled),
+.monthly-activity-overview-head button:hover,
+.summary-achievement-back:hover,
+.summary-achievement-back:focus-visible,
+.monthly-icon-action.reopen:hover:not(:disabled) {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  border-color: var(--color-primary, #046645) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.monthly-add-work-button > span,
+.monthly-variety-chip.selected > span {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.monthly-linked-daily-list button,
+.monthly-actual-source-strip,
+.monthly-actual-source-chip,
+.nozzle-pressure-control,
+.nozzle-result,
+.nozzle-result-stats > div,
+.nozzle-import-grid > label,
+.nozzle-import-help,
+.summary-achievement-detail {
+  border-color: rgba(4, 102, 69, 0.24) !important;
+}
+
+.monthly-linked-daily-list button strong,
+.monthly-linked-daily-list button b {
+  color: var(--color-primary, #046645) !important;
+}
+
+.monthly-activity-summary-card:hover,
+.monthly-variety-chip:hover,
+.monthly-icon-action:hover:not(:disabled),
+.monthly-actual-source-chip:hover:not(:disabled),
+.summary-activity-pie-legend-row:hover,
+.premium-filter-field:hover,
+.premium-record-filters input:hover,
+.premium-record-filters select:hover {
+  border-color: rgba(4, 102, 69, 0.42) !important;
+}
+
+.monthly-activity-summary-card.active,
+.monthly-variety-chip.selected {
+  background: #f3fbf7 !important;
+  border-color: var(--color-primary, #046645) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.daily-icon-action:hover,
+.daily-activity-toggle:hover,
+.daily-activity-options > button:hover,
+.daily-activity-options > button[aria-selected="true"],
+.premium-filter-reset:hover,
+.premium-record-filters button:hover,
+.yin-refresh-button:hover:not(:disabled) {
+  background: #f3fbf7 !important;
+  border-color: rgba(4, 102, 69, 0.42) !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.premium-filter-field:focus-within,
+.premium-record-filters input:focus,
+.premium-record-filters select:focus,
+.premium-inline-filters select:focus,
+.premium-inline-filter:focus,
+.premium-search-filter input:focus,
+.summary-paddock-filter input:focus,
+.activity-recipe-inline-input:focus,
+.monthly-quick-search.source-search-active,
+.material-io-grid > label input[type="file"],
+.nozzle-import-grid > label > input[type="file"] {
+  border-color: var(--color-primary, #046645) !important;
+}
+
+.summary-daily-line,
+.summary-chart-legend .daily::before,
+.summary-bar-track .daily,
+.summary-productivity-plan,
+.summary-achievement-fill.plan {
+  background-color: var(--color-primary, #046645);
+  stroke: var(--color-primary, #046645);
+}
+
+.summary-wide-table tbody tr:hover td,
+.summary-wide-table tbody tr:hover .summary-sticky-col,
+.nozzle-row-chosen td {
+  background: #f3fbf7 !important;
+}
+
+.summary-pie-basis-toggle button.active,
+.nozzle-pressure-head .row-actions button.active {
+  background: var(--color-positive-soft, #c4f5db) !important;
+  border-color: rgba(4, 102, 69, 0.42) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+}
+
+.nozzle-import-activation input {
+  accent-color: var(--color-primary, #046645);
+}
+
+.plan-export-spin {
+  border-color: rgba(4, 102, 69, 0.25) !important;
+  border-top-color: var(--color-primary, #046645) !important;
+}
+
+.summary-activity-pie-click-map path:focus-visible,
+.summary-activity-pie-legend-row:focus-visible {
+  outline-color: var(--color-primary, #046645) !important;
+}
+
+/* --- High-Contrast Mode Coverage for Harmonized Inner Views --- */
+html[data-contrast="high"] .dashboard-hero,
+html[data-contrast="high"] .dashboard-hero.compact-hero {
+  background: #000000 !important;
+  border: 2px solid #ffffff !important;
+  color: #ffffff !important;
+}
+
+html[data-contrast="high"] .dashboard-stats .stat,
+html[data-contrast="high"] .qc-form-shell .unit-card,
+html[data-contrast="high"] .qc-form-shell .panel,
+html[data-contrast="high"] .qc-records-page .qc-record-filters,
+html[data-contrast="high"] .ua-workspace button.ua-stat-card,
+html[data-contrast="high"] .ua-workspace button.ua-info-btn,
+html[data-contrast="high"] .ua-workspace button.ux-glass-trigger {
+  border: 2px solid #000000 !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+  box-shadow: none !important;
+}
+
