@@ -412,7 +412,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    focusMaterial.current=true
    setView('input')
   }:undefined}/>:<>
-   <div className="bkm-sheet-title-wrap"><Input variant="borderless" className="bkm-sheet-title bkm-sheet-title-input" aria-label="Judul Rekap BKM" disabled={busy||!editable} maxLength={120} value={sheetTitle} onChange={e=>setSheetTitle(e.target.value)} onBlur={()=>{if(!sheetTitle.trim())setSheetTitle('REKAP BUKU KERJA MANDOR')}} placeholder="REKAP BUKU KERJA MANDOR"/></div>
+   <div className="bkm-sheet-title-wrap"><h2 className="prd-sr-only">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2><Input variant="borderless" className="bkm-sheet-title bkm-sheet-title-input" aria-label="Judul Rekap BKM" disabled={busy||!editable} maxLength={120} value={sheetTitle} onChange={e=>setSheetTitle(e.target.value)} onBlur={()=>{if(!sheetTitle.trim())setSheetTitle('REKAP BUKU KERJA MANDOR')}} placeholder="REKAP BUKU KERJA MANDOR"/></div>
    <div className="bkm-header-fields">
     <label>No <Input disabled={busy} value={report.number} maxLength={120} onChange={e=>patchHeader('number',e.target.value)} placeholder="Opsional"/></label>
     <label>PT <Select disabled={busy} showSearch value={report.company||undefined} placeholder="Pilih PT" options={[...new Set([...companies,report.company].filter(Boolean))].map(value=>({value,label:value}))} onChange={v=>patchHeader('company',v)}/></label>
@@ -512,7 +512,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    <div className="bkm-grid-scroll"><table ref={materialTable} className="bkm-grid bkm-sheet-grid bkm-material-sheet bkm-entry-grid" style={{width:gridWidth(materialWidths)}}><EntryCols widths={materialWidths}/><MaterialHeader extra={materialColumns} actions addColSlot={
     <Popover trigger="click" open={addColOpen} onOpenChange={setAddColOpen} placement="bottomRight" title="Tambah Kolom Material" content={
      <div style={{display:'flex',gap:8,alignItems:'center'}}>
-      <Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan" onPressEnter={()=>{if(!busy&&editable&&newColumn.trim()&&materialColumns.length<8&&![...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())){addMaterialColumn();setAddColOpen(false)}}}/>
+      <Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Judul kolom tambahan" onPressEnter={()=>{if(!busy&&editable&&newColumn.trim()&&materialColumns.length<8&&![...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())){addMaterialColumn();setAddColOpen(false)}}}/>
       <Button type="primary" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={()=>{addMaterialColumn();setAddColOpen(false)}}>Tambah</Button>
      </div>
     }>
@@ -544,7 +544,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     </div></td>
     <td className="bkm-auto bkm-add-col-td"/>
    </tr>)}</tbody></table></div>
-   <div className="bkm-toolbar bkm-material-footer"><Button disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}>+ Tambah baris Material</Button><Button disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan alokasi QC yang terverifikasi?'))setReport(old=>({...old,materialEntries:qcMaterialGrid(old)}))}}>Ambil Material dari QC</Button></div>
+   <div className="bkm-toolbar bkm-material-footer"><Button disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}>+ Tambah baris Material</Button><Button disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan alokasi QC yang terverifikasi?'))setReport(old=>({...old,materialEntries:qcMaterialGrid(old)}))}}>Ambil Material dari QC</Button><Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
    {!validMaterials&&<Alert type="warning" title="Lengkapi Paddock, Nama Material dan UoM pada setiap baris Material yang diisi."/>}
    <small>Pilihan Paddock, No WO, dan No BKM Material mengikuti isian Operation pada rekap ini. Material bisa diisi manual, termasuk Qty HI dan Qty SHI (akumulasi material). Kolom tambahan disimpan dan ikut dalam Excel serta PDF. Tidak mengubah transaksi stok atau Actual Plan.</small>
   </>}

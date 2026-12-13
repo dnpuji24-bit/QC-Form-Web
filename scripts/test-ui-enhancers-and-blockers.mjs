@@ -8,10 +8,11 @@ import {
   validateBbmRequest,
 } from '../src/bbmModel.mjs'
 
-test('index.html is valid unescaped HTML mounting /src/main.tsx', () => {
+test('index.html is valid unescaped HTML mounting /src/main.tsx with zero external CDN egress', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
   assert.match(html, /^<!doctype html>/i)
   assert.doesNotMatch(html, /&lt;!doctype|&lt;script/i)
+  assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/i)
   assert.match(html, /<div id="root"><\/div>/)
   assert.match(html, /<script type="module" src="\/src\/main\.tsx"><\/script>/)
 })
