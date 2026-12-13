@@ -13,11 +13,11 @@ export type NavDestination = {
 }
 
 export const NAV_QC_ITEMS: NavDestination[] = [
-  { id: 'qc/dashboard', label: 'Dashboard QC', group: 'Form QC', keys: ['qc_dashboard'] },
   { id: 'qc/spray', label: 'Input Spraying', group: 'Form QC', keys: ['qc_spraying'] },
   { id: 'qc/fertilizer', label: 'Input Fertilizer', group: 'Form QC', keys: ['qc_fertilizer'] },
   { id: 'qc/cultivator', label: 'QC Cultivator', group: 'Form QC', keys: ['qc_cultivator'] },
   { id: 'qc/records', label: 'Data QC', group: 'Form QC', keys: ['qc_records'] },
+  { id: 'qc/dashboard', label: 'Dashboard QC', group: 'Form QC', keys: ['qc_dashboard'] },
   { id: 'qc/logs', label: 'Activity Logs', group: 'Form QC', keys: ['qc_logs'] },
   { id: 'qc/settings', label: 'Pengaturan', group: 'Form QC', keys: ['qc_settings'] },
 ]

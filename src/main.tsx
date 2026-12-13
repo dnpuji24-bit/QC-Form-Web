@@ -13,6 +13,8 @@ import './save-status.css'
 import './ui-enhancers.css'
 import './antd-portal.css'
 import './prd-tokens.css'
+import './ui-desktop.css'
+import './ui-mobile.css'
 
 const NativeSidebarPortal = React.lazy(() => import('./NativeSidebarPortal'))
 const NetworkStatus = React.lazy(() => import('./NetworkStatus'))

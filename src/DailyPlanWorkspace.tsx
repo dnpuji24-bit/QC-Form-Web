@@ -41,10 +41,16 @@ export default function DailyPlanWorkspace({user,jumpRequest}:Props){
   const canPlan=canViewAccess(user,'data_plan_daily'),editPlan=canEditAccess(user,'data_plan_daily'),canImport=canViewAccess(user,'data_plan_daily_import'),editImport=canEditAccess(user,'data_plan_daily_import')
   if (!canPlan && !canImport) return null
   const view = !canPlan ? 'import' : !canImport ? 'plan' : requestedView
-  const actualEditor=editActual&&actualInput?.date===selectedDate&&<section id="daily-actual-entry" className="plan-scene-editor">
-    <button type="button" className="plan-glyph" aria-label="Tutup Input Aktual" title="Tutup Input Aktual" onClick={()=>setActualInput(null)}><DailyActionIcon name="close"/></button>
-    <ActualPlanWebEntryPanel key={selectedDate} user={user} prefillDailyPlanIds={actualInput.ids} prefillAsEditor
-      selectedDate={selectedDate} draftScope={'daily_'+selectedDate} onSaved={changed}/>
+  const actualEditor=editActual&&actualInput?.date===selectedDate&&<section id="daily-actual-entry" className="plan-scene-editor daily-inline-actual-sheet">
+    <div className="daily-inline-actual-head">
+      <div>
+        <span className="eyebrow">INPUT ACTUAL LANGSUNG DARI DAILY PLAN</span>
+        <strong>Hasil yang disimpan langsung masuk ke menu Actual Plan</strong>
+      </div>
+      <button type="button" className="plan-glyph" aria-label="Tutup Input Aktual" title="Tutup Input Aktual" onClick={()=>setActualInput(null)}><DailyActionIcon name="close"/></button>
+    </div>
+    <ActualPlanWebEntryPanel key={selectedDate+'_'+(actualInput.groupKey||'all')+'_'+actualInput.ids.join('_')} user={user} prefillDailyPlanIds={actualInput.ids} prefillAsEditor
+      selectedDate={selectedDate} draftScope={'daily_'+selectedDate} onSaved={()=>{changed();setActualInput(null)}}/>
   </section>
   return <section className="plan-subworkspace">
     <PageTabs<View>

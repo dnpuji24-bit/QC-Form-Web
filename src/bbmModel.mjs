@@ -1,21 +1,23 @@
 /**
  * Pure domain model for "Permintaan Pengisian BBM" (PRD Fase 3).
- * Handles item & total cost calculation, active-price snapshot on finalize,
- * location validation (Master Paddock vs manual outside-paddock), and WhatsApp formatting.
+ * Handles per-unit location (Master Paddock or manual outside-paddock),
+ * item & total cost calculation, active-price snapshot on finalize,
+ * and column-aware WhatsApp formatting.
  */
 
 export const BBM_DEFAULT_COLUMNS = [
   { key: 'kode_unit', label: 'Unit' },
-  { key: 'jam', label: 'Jam' },
+  { key: 'lokasi', label: 'Lokasi' },
+  { key: 'jam', label: 'Jam (WIT)' },
   { key: 'liter_diminta', label: 'Liter Diminta' },
   { key: 'liter_aktual', label: 'Liter Aktual' },
   { key: 'harga_saat_itu', label: 'Harga/L' },
-  { key: 'biaya', label: 'Biaya (Rp)' },
+  { key: 'biaya', label: 'Biaya (Otomatis)' },
   { key: 'keterangan', label: 'Keterangan' },
 ]
 
 function num(value) {
-  const n = Number(value ?? 0)
+  const n = Number(value)
   return Number.isFinite(n) && n >= 0 ? n : 0
 }
 
@@ -60,25 +62,34 @@ export function calculateBbmTotals(items, pricePerLiter) {
   }
 }
 
+export function resolveBbmItemLocation(item, request) {
+  const itemLoc = clean(item?.lokasi)
+  if (itemLoc) return itemLoc
+  if (request?.pengisian_luar) {
+    const manual = clean(request.lokasi_lain)
+    return manual || 'Pengisian Luar'
+  }
+  return clean(request?.kode_paddock) || '—'
+}
+
 export function resolveBbmLocationLabel(request) {
-  if (request.pengisian_luar) {
+  const itemLocs = [
+    ...new Set((request?.items || []).map(i => clean(i?.lokasi)).filter(Boolean)),
+  ]
+  if (itemLocs.length) {
+    return itemLocs.join(', ')
+  }
+  if (request?.pengisian_luar) {
     const manual = clean(request.lokasi_lain)
     return manual ? `${manual} (Pengisian Luar)` : 'Pengisian Luar'
   }
-  return clean(request.kode_paddock) || '—'
+  return clean(request?.kode_paddock) || '—'
 }
 
 export function validateBbmRequest(draft, activePricePerLiter) {
   const errors = []
   if (!/^\d{4}-\d{2}-\d{2}$/.test(clean(draft.tanggal))) {
     errors.push('Tanggal pengisian (WIT) wajib diisi dengan format YYYY-MM-DD.')
-  }
-  if (draft.pengisian_luar) {
-    if (clean(draft.lokasi_lain).length < 2) {
-      errors.push('Lokasi pengisian luar paddock wajib diisi manual (minimal 2 karakter).')
-    }
-  } else if (!clean(draft.kode_paddock)) {
-    errors.push('Pilih lokasi pengisian dari Master Paddock, atau aktifkan opsi Pengisian Luar.')
   }
   if (num(activePricePerLiter) <= 0) {
     errors.push('Harga BBM aktif belum ditetapkan oleh Admin/Owner.')
@@ -87,7 +98,16 @@ export function validateBbmRequest(draft, activePricePerLiter) {
   if (!rows.length) {
     errors.push('Tambahkan minimal 1 unit pada daftar permintaan pengisian BBM.')
   }
+  const fallbackLoc = draft.pengisian_luar ? clean(draft.lokasi_lain) : clean(draft.kode_paddock)
   rows.forEach((row, idx) => {
+    const ownLoc = clean(row.lokasi)
+    const rowLoc = ownLoc || fallbackLoc
+    const isOutside = Boolean(row.pengisian_luar || (!ownLoc && draft.pengisian_luar))
+    if (!rowLoc) {
+      errors.push(`Baris unit #${idx + 1} (${row.kode_unit}): isi lokasi (Master Paddock atau manual).`)
+    } else if (isOutside && rowLoc.length < 2) {
+      errors.push(`Baris unit #${idx + 1} (${row.kode_unit}): lokasi pengisian luar paddock wajib diisi manual (minimal 2 karakter).`)
+    }
     if (num(row.liter_diminta) <= 0 && num(row.liter_aktual) <= 0) {
       errors.push(`Baris unit #${idx + 1} (${row.kode_unit}): liter diminta atau liter aktual harus lebih dari 0.`)
     }
@@ -107,9 +127,12 @@ export function snapshotPriceOnFinalize(draft, activePricePerLiter) {
       const literDiminta = num(item.liter_diminta)
       const literAktual = num(item.liter_aktual)
       const biaya = calculateBbmItemCost({ liter_diminta: literDiminta, liter_aktual: literAktual }, lockedPrice)
+      const ownLoc = clean(item.lokasi)
       return {
         id_item: clean(item.id_item) || `${clean(draft.id_permintaan) || 'bbm'}_i${idx + 1}`,
         kode_unit: clean(item.kode_unit),
+        lokasi: ownLoc || resolveBbmItemLocation(item, draft),
+        pengisian_luar: Boolean(item.pengisian_luar || (!ownLoc && draft.pengisian_luar)),
         jam: clean(item.jam),
         liter_diminta: literDiminta,
         liter_aktual: literAktual,
@@ -131,7 +154,8 @@ export function snapshotPriceOnFinalize(draft, activePricePerLiter) {
 }
 
 /**
- * Formats a clean, ready-to-paste WhatsApp summary message respecting visible columns.
+ * Formats a clean, ready-to-paste WhatsApp summary message strictly respecting visible columns.
+ * Harga BBM and Total Biaya are completely omitted when their columns are unchecked.
  */
 export function formatBbmWhatsappText(request, visibleKeys = BBM_DEFAULT_COLUMNS.map(c => c.key)) {
   const show = new Set(visibleKeys)
@@ -140,30 +164,45 @@ export function formatBbmWhatsappText(request, visibleKeys = BBM_DEFAULT_COLUMNS
   const lines = [
     `*PERMINTAAN & AKTUAL PENGISIAN BBM*`,
     `Tanggal (WIT): ${clean(request.tanggal) || '—'}`,
-    `Lokasi: ${resolveBbmLocationLabel(request)}`,
     `Status: ${request.status === 'final' ? 'FINAL' : 'DRAFT'}`,
     `Pelapor: ${clean(request.username) || '—'}`,
-    ...(price > 0 ? [`Harga BBM: ${formatRupiah(price)} / L`] : []),
+    ...(show.has('harga_saat_itu') && price > 0 ? [`Harga BBM: ${formatRupiah(price)} / L`] : []),
     '',
     '*Daftar Unit:*',
   ]
   ;(request.items || []).forEach((item, idx) => {
     const parts = []
     if (show.has('kode_unit')) parts.push(`*${clean(item.kode_unit) || '—'}*`)
+    if (show.has('lokasi')) {
+      const loc = resolveBbmItemLocation(item, request)
+      const isOutside = Boolean(item?.pengisian_luar || (!clean(item?.lokasi) && request?.pengisian_luar))
+      parts.push(isOutside && !loc.includes('Pengisian Luar') ? `${loc} (Pengisian Luar)` : loc)
+    }
     if (show.has('jam') && clean(item.jam)) parts.push(`(${clean(item.jam)} WIT)`)
     if (show.has('liter_diminta')) parts.push(`Diminta: ${formatLiter(item.liter_diminta)}`)
     if (show.has('liter_aktual')) parts.push(`Aktual: ${formatLiter(item.liter_aktual)}`)
+    if (show.has('harga_saat_itu')) {
+      const unitPrice = num(item.harga_saat_itu) > 0 ? num(item.harga_saat_itu) : price
+      parts.push(`Harga: ${formatRupiah(unitPrice)}/L`)
+    }
     if (show.has('biaya')) {
       const unitPrice = num(item.harga_saat_itu) > 0 ? num(item.harga_saat_itu) : price
       parts.push(`Biaya: ${formatRupiah(calculateBbmItemCost(item, unitPrice))}`)
     }
-    if (show.has('keterangan') && clean(item.keterangan)) parts.push(`Ket: ${clean(item.keterangan)}`)
+    if (show.has('keterangan') && clean(item.keterangan)) {
+      parts.push(`Ket: ${clean(item.keterangan)}`)
+    }
     lines.push(`${idx + 1}. ${parts.join(' · ')}`)
   })
-  lines.push('')
-  lines.push(`*Total Diminta:* ${formatLiter(totals.totalLiterDiminta)}`)
-  lines.push(`*Total Aktual:* ${formatLiter(totals.totalLiterAktual)}`)
-  lines.push(`*Estimasi / Total Biaya:* ${formatRupiah(totals.totalBiaya)}`)
-  if (clean(request.catatan)) lines.push(`Catatan: ${clean(request.catatan)}`)
+
+  const foot = []
+  if (show.has('liter_diminta')) foot.push(`*Total Diminta:* ${formatLiter(totals.totalLiterDiminta)}`)
+  if (show.has('liter_aktual')) foot.push(`*Total Aktual:* ${formatLiter(totals.totalLiterAktual)}`)
+  if (show.has('biaya')) foot.push(`*Total Biaya:* ${formatRupiah(totals.totalBiaya)}`)
+  if (clean(request.catatan)) foot.push(`Catatan: ${clean(request.catatan)}`)
+  if (foot.length) {
+    lines.push('')
+    lines.push(...foot)
+  }
   return lines.join('\n')
 }

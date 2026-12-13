@@ -1,6 +1,7 @@
 /**
  * Excel & PDF exporters for Permintaan Pengisian BBM (PRD Fase 3).
- * Both formats always carry the exact columns currently visible on screen.
+ * Both formats strictly respect visibleKeys — Harga/L and Total Biaya are completely
+ * omitted from headers, rows, and totals whenever unchecked.
  */
 import * as XLSX from 'xlsx'
 import { logExcelExchangeAudit } from './excelExchange'
@@ -11,6 +12,7 @@ import {
   calculateBbmTotals,
   formatLiter,
   formatRupiah,
+  resolveBbmItemLocation,
   resolveBbmLocationLabel,
   type BbmColumnKey,
   type BbmRequestDoc,
@@ -26,27 +28,25 @@ export async function exportBbmExcel(
   user?: Pick<User, 'username' | 'fullName' | 'firebaseUid'>,
 ): Promise<string> {
   const activeCols = BBM_DEFAULT_COLUMNS.filter(c => visibleKeys.includes(c.key))
-  const headers = ['tanggal', 'lokasi', 'pengisian_luar', 'status', 'pelapor', ...activeCols.map(c => c.key)]
+  const headers = ['tanggal', 'status', 'pelapor', ...activeCols.map(c => c.key)]
   const rows: Array<Array<string | number>> = []
 
   for (const req of requests) {
-    const loc = resolveBbmLocationLabel(req)
     for (const item of req.items || []) {
       const unitPrice = item.harga_saat_itu > 0 ? item.harga_saat_itu : req.harga_saat_itu
       const cost = calculateBbmItemCost(item, unitPrice)
       const valMap: Record<BbmColumnKey, string | number> = {
         kode_unit: item.kode_unit,
+        lokasi: resolveBbmItemLocation(item, req),
         jam: item.jam,
         liter_diminta: item.liter_diminta,
         liter_aktual: item.liter_aktual,
         harga_saat_itu: unitPrice,
         biaya: cost,
-        keterangan: item.keterangan,
+        keterangan: item.keterangan || '',
       }
       rows.push([
         req.tanggal,
-        loc,
-        req.pengisian_luar ? 'YA' : 'TIDAK',
         req.status.toUpperCase(),
         req.username,
         ...activeCols.map(c => valMap[c.key]),
@@ -98,13 +98,14 @@ export async function exportBbmPdf(
   visibleKeys: BbmColumnKey[],
 ): Promise<string> {
   const { jsPDF } = await import('jspdf')
+  const show = new Set(visibleKeys)
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const margin = 14
   const pageW = doc.internal.pageSize.getWidth()
   const usableW = pageW - margin * 2
   let y = 16
 
-  doc.setFillColor(22, 121, 74)
+  doc.setFillColor(4, 102, 69)
   doc.rect(margin, y - 6, usableW, 11, 'F')
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
@@ -112,17 +113,21 @@ export async function exportBbmPdf(
   doc.text('PERMINTAAN & AKTUAL PENGISIAN BBM', margin + 3, y + 1)
 
   y += 11
-  doc.setTextColor(27, 42, 34)
+  doc.setTextColor(0, 31, 31)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9.5)
-  doc.text(`Tanggal (WIT): ${request.tanggal}   |   Status: ${request.status.toUpperCase()}`, margin, y)
-  y += 5.5
-  doc.text(`Lokasi: ${resolveBbmLocationLabel(request)}   |   Pelapor: ${request.username || '—'}`, margin, y)
-  y += 5.5
-  doc.text(`Harga BBM Berlaku: ${formatRupiah(request.harga_saat_itu)} / Liter`, margin, y)
+  doc.text(`Tanggal (WIT): ${request.tanggal}   |   Status: ${request.status.toUpperCase()}   |   Pelapor: ${request.username || '—'}`, margin, y)
+  if (show.has('lokasi')) {
+    y += 5.5
+    doc.text(`Lokasi: ${resolveBbmLocationLabel(request)}`, margin, y)
+  }
+  if (show.has('harga_saat_itu')) {
+    y += 5.5
+    doc.text(`Harga BBM Berlaku: ${formatRupiah(request.harga_saat_itu)} / Liter`, margin, y)
+  }
   y += 7
 
-  const activeCols = BBM_DEFAULT_COLUMNS.filter(c => visibleKeys.includes(c.key))
+  const activeCols = BBM_DEFAULT_COLUMNS.filter(c => show.has(c.key))
   const colW = usableW / Math.max(1, activeCols.length)
 
   // Table header
@@ -146,6 +151,7 @@ export async function exportBbmPdf(
     const cost = calculateBbmItemCost(item, unitPrice)
     const cells: Record<BbmColumnKey, string> = {
       kode_unit: item.kode_unit || '—',
+      lokasi: resolveBbmItemLocation(item, request),
       jam: item.jam || '—',
       liter_diminta: formatLiter(item.liter_diminta),
       liter_aktual: formatLiter(item.liter_aktual),
@@ -162,23 +168,19 @@ export async function exportBbmPdf(
     y += 6.5
   }
 
-  y += 4
   const totals = calculateBbmTotals(request.items || [], request.harga_saat_itu)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9.5)
-  doc.text(
-    `Total Diminta: ${formatLiter(totals.totalLiterDiminta)}   |   Total Aktual: ${formatLiter(totals.totalLiterAktual)}   |   Total Biaya: ${formatRupiah(totals.totalBiaya)}`,
-    margin,
-    y,
-  )
-  if (request.catatan) {
-    y += 6
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8.5)
-    doc.text(`Catatan: ${request.catatan}`, margin, y)
+  const summaryParts: string[] = []
+  if (show.has('liter_diminta')) summaryParts.push(`Total Diminta: ${formatLiter(totals.totalLiterDiminta)}`)
+  if (show.has('liter_aktual')) summaryParts.push(`Total Aktual: ${formatLiter(totals.totalLiterAktual)}`)
+  if (show.has('biaya')) summaryParts.push(`Total Biaya: ${formatRupiah(totals.totalBiaya)}`)
+  if (summaryParts.length) {
+    y += 4
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9.5)
+    doc.text(summaryParts.join('   |   '), margin, y)
   }
 
-  const fileName = `Permintaan_BBM_${request.tanggal}_${request.id_permintaan}.pdf`
+  const fileName = `Permintaan_BBM_${request.tanggal}_${request.id_permintaan || 'draft'}.pdf`
   doc.save(fileName)
   return fileName
 }

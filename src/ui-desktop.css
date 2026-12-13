@@ -1,0 +1,36 @@
+/* ==========================================================================
+ * QC Form Web — Desktop Web Stylesheet (ONLY Desktop >= 800px & Fine Pointer)
+ *
+ * All rules in this file are strictly scoped to desktop viewports or mouse/
+ * trackpad hover devices so desktop adjustments NEVER collide with or break
+ * Smartphone (`src/ui-mobile.css`) layouts.
+ * ========================================================================== */
+
+@media (min-width: 800px) {
+  .mp-metric-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .rose-pie-layout {
+    grid-template-columns: minmax(270px, 360px) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .qc-sidebar-shell {
+    grid-template-columns: 256px minmax(0, 1fr);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ux-bounce-glass:hover,
+  .ud-kpi-card:hover,
+  .ua-stat-card:hover {
+    will-change: transform;
+  }
+
+  .ua-info-wrap:hover .ua-info-popover {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+  }
+}

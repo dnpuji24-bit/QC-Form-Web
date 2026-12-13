@@ -94,7 +94,7 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
   const[companies,setCompanies]=useState<CompanyRecord[]>(FALLBACK_COMPANIES)
   const[logs,setLogs]=useState<ImportLog[]>([])
   const[busy,setBusy]=useState(false),[message,setMessage]=useState('')
-  const[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[stage,setStage]=useState('ALL'),[query,setQuery]=useState('')
+  const[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[stage,setStage]=useState('ALL'),[query,setQuery]=useState(''),[searchOpen,setSearchOpen]=useState(false)
   const debouncedQuery=useDebouncedValue(query)
   const[dateFrom,setDateFrom]=useState(''),[dateTo,setDateTo]=useState('')
 
@@ -120,6 +120,11 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
     source.forEach(row=>{values.add(row.pid);if(row.variety)values.add(row.variety);row.varietyBreakdown.forEach(item=>values.add(item.variety));if(row.block)values.add(row.block);if(row.paddock)values.add(row.paddock)})
     return[...values].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).slice(0,800)
   },[rows,company,farm,stage])
+  const visibleSmartSuggestions=useMemo(()=>{
+    const needle=query.trim().toLowerCase()
+    const matched=needle?searchSuggestions.filter(item=>item.toLowerCase().includes(needle)):searchSuggestions
+    return matched.slice(0,18)
+  },[searchSuggestions,query])
   const filtered=useMemo(()=>{
     const needle=debouncedQuery.trim().toLowerCase(),hasDate=Boolean(dateFrom||dateTo)
     return rows.filter(row=>{
@@ -135,7 +140,6 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
   const plantRangeTotal=useMemo(()=>filtered.reduce((sum,row)=>sum+progressInRange(row.plantProgress,dateFrom,dateTo),0),[filtered,dateFrom,dateTo])
   const harvestRangeTotal=useMemo(()=>filtered.reduce((sum,row)=>sum+progressInRange(row.harvestProgress,dateFrom,dateTo),0),[filtered,dateFrom,dateTo])
   const activeCount=useMemo(()=>filtered.filter(row=>row.active).length,[filtered])
-  const stageCounts=useMemo(()=>{const map=new Map<string,number>();filtered.forEach(row=>map.set(row.currentStage,(map.get(row.currentStage)||0)+1));return map},[filtered])
   const hasProgressHistory=useMemo(()=>rows.some(row=>row.plantProgress.length||row.harvestProgress.length),[rows])
   const farmSummary=useMemo(()=>{
     const map=new Map<string,{company:string;farm:string;pids:number;area:number;plantRange:number;harvestRange:number;pc:number;r1:number;r2:number}>()
@@ -184,7 +188,16 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
     {message&&<div className="alert">{message}</div>}
     <div className="panel premium-filter-panel master-filter-panel">
       <div className="record-filters premium-record-filters">
-        <div><input list="paddock-smart-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Smart search PID / variety / block…"/><datalist id="paddock-smart-search">{searchSuggestions.map(item=><option key={item} value={item}/>)}</datalist></div>
+        <div className="lg-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setSearchOpen(false)}}>
+          <div className="ss-input-box">
+            <input value={query} autoComplete="off" onFocus={()=>setSearchOpen(true)} onChange={e=>{setQuery(e.target.value);setSearchOpen(true)}} placeholder="Smart search PID / variety / block…"/>
+            {query&&<button type="button" className="ss-clear" aria-label="Bersihkan pencarian" onMouseDown={e=>e.preventDefault()} onClick={()=>{setQuery('');setSearchOpen(false)}}>×</button>}
+          </div>
+          {searchOpen&&<div className="lg-menu" role="listbox">
+            <div className="lg-menu-head"><span>Pilihan SmartSearch</span><span>{visibleSmartSuggestions.length} cocok</span></div>
+            {visibleSmartSuggestions.length?visibleSmartSuggestions.map(item=><button key={item} type="button" className={'lg-opt'+(item.toLowerCase()===query.trim().toLowerCase()?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>{setQuery(item);setSearchOpen(false)}}><span>{item}</span><span className="lg-opt-pick">Pilih</span></button>):<div className="lg-empty">Tidak ada pilihan yang cocok dengan &ldquo;{query}&rdquo;.</div>}
+          </div>}
+        </div>
         <select value={company} onChange={e=>chooseCompany(e.target.value)}><option value="ALL">Semua Company</option>{companies.map(item=><option key={item.id} value={item.code}>{item.code} - {item.name}</option>)}</select>
         <select value={farm} onChange={e=>setFarm(e.target.value)}><option value="ALL">Semua Farm</option>{farmOptions.map(item=><option key={item} value={item}>Farm {item}</option>)}</select>
         <select value={stage} onChange={e=>setStage(e.target.value)}><option value="ALL">Semua Stage</option>{stageOptions.map(item=><option key={item} value={item}>{item}</option>)}</select>
@@ -204,9 +217,6 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
       <div className="stat"><span>Harvest Progress {dateFrom||dateTo?'Rentang':'Tersimpan'}</span><strong>{formatHa(harvestRangeTotal,2)}</strong></div>
       <div className="stat"><span>Harvest Stage Aktif</span><strong>{formatHa(totalHarvest,2)}</strong></div>
       <div className="stat"><span>Active</span><strong>{activeCount}</strong></div>
-      <div className="stat"><span>PC</span><strong>{stageCounts.get('PC')||0}</strong></div>
-      <div className="stat"><span>R1</span><strong>{stageCounts.get('R1')||0}</strong></div>
-      <div className="stat"><span>R2</span><strong>{stageCounts.get('R2')||0}</strong></div>
     </div>
     <div className="panel">
       <div className="section-head"><div><h3>Rekap per Farm</h3><p className="muted">Mengikuti filter Company, Farm, Stage, smart search, dan Progress Date.</p></div></div>

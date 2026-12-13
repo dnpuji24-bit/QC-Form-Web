@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getUserProfileDoc } from './userRepository'
 import { collection, doc, getDoc, getDocs, getDocsFromServer, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
@@ -15,13 +15,15 @@ import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_UNIT_DISPATCH } from './excelExchange'
 import { witNowParts } from './witTime'
-import {supportUnitRows} from './dailyUnitSupport'
+import { supportUnitRows } from './dailyUnitSupport'
 import { assignmentConflict, clean, conditionAt, count, dateMinute, normalizeAssignment, normalizeEvent, normalizeUnitNumber, overlaps, shiftWindow, slotCoverage, timeWindow, unitMatches, type UnitAssignment, type UnitCondition, type UnitEvent, type UnitEventType, type UnitNumber, type UnitRequirement } from './unitDispatchModel'
 
 type Raw = Record<string,unknown>
 type Kind={id:string;name:string}
 type Props={user:User; initialDate?:string}
-type Tab='dispatch'|'units'|'events'|'import'
+type Tab='dispatch'|'schedule'|'units'|'events'|'import'
+type ScheduleKpiFilter='ALL'|'ASSIGNED'|'SHORTAGE'
+type UnitStatusFilter='ALL'|'READY'|'STANDBY'|'BREAKDOWN'|'MAINTENANCE'|'OUT_OF_SERVICE'
 const siteClock=()=>{
   const parts=witNowParts()
   return{date:parts.date,time:parts.time}
@@ -60,19 +62,23 @@ function buildRequirements(rows:Raw[],date:string):UnitRequirement[]{
   }).sort((a,b)=>a.shift.localeCompare(b.shift)||a.activity.localeCompare(b.activity)||(a.role===b.role?0:a.role==='MAIN'?-1:1))
 }
 function eventConditionLabel(value:UnitCondition){return value==='OUT_OF_SERVICE'?'Out of Service':value[0]+value.slice(1).toLowerCase()}
-function dispatchBadge(value:string){return value==='READY'||value==='WORKING'?'success':value==='BREAKDOWN'?'danger':value==='MAINTENANCE'||value==='PENDING_INSPECTION'?'warning':'secondary'}
 
 export default function UnitDispatchWorkspace({user,initialDate}:Props){
-  const[tab,setTab]=useState<Tab>('units')
+  const[tab,setTab]=useState<Tab>('dispatch')
   const[date,setDate]=useState(initialDate||dateToday()),[shift,setShift]=useState('1')
   const[kinds,setKinds]=useState<Kind[]>([]),[units,setUnits]=useState<UnitNumber[]>([]),[events,setEvents]=useState<UnitEvent[]>([]),[assignments,setAssignments]=useState<UnitAssignment[]>([]),[requirements,setRequirements]=useState<UnitRequirement[]>([])
   const[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[implementFilter,setImplementFilter]=useState('ALL')
+  const[unitStatusFilter,setUnitStatusFilter]=useState<UnitStatusFilter>('ALL')
+  const[scheduleKpiFilter,setScheduleKpiFilter]=useState<ScheduleKpiFilter>('ALL')
   const[focusWork,setFocusWork]=useState(''),[slotUnit,setSlotUnit]=useState(''),[start,setStart]=useState('08:00'),[end,setEnd]=useState('10:00')
   const[dispatchSearch,setDispatchSearch]=useState(''),[assignmentNotes,setAssignmentNotes]=useState(''),[noteDrafts,setNoteDrafts]=useState<Record<string,string>>({})
   const[replacementOf,setReplacementOf]=useState('')
   const[focusUnit,setFocusUnit]=useState('')
   const[eventType,setEventType]=useState<UnitEventType>('BREAKDOWN'),[eventTime,setEventTime]=useState('10:30'),[eventNote,setEventNote]=useState('')
   const[maintenanceType,setMaintenanceType]=useState('PREVENTIVE'),[estimatedFinish,setEstimatedFinish]=useState(''),[hourMeter,setHourMeter]=useState(''),[maintenancePic,setMaintenancePic]=useState('')
+  const[pulseTarget,setPulseTarget]=useState<'schedule'|'armada'|''>('')
+  const scheduleCardRef=useRef<HTMLDivElement|null>(null)
+  const armadaCardRef=useRef<HTMLDivElement|null>(null)
   const editor=isDispatchEditor(user),reporter=isReporter(user)
   const[reload,setReload]=useState(0)
   useEffect(()=>{let alive=true;setLoading(true);setMessage('')
@@ -103,6 +109,50 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
   const readyUnits=units.filter(u=>conditionAt(events,u.id,nowMinute)==='READY')
   const standbyUnits=readyUnits.filter(u=>!activeAtTime(u.id))
   const unavailable=units.filter(u=>conditionAt(events,u.id,nowMinute)!=='READY')
+  const breakdownCount=unavailable.filter(u=>conditionAt(events,u.id,nowMinute)==='BREAKDOWN').length
+  const maintenanceCount=unavailable.filter(u=>conditionAt(events,u.id,nowMinute)==='MAINTENANCE').length
+  const outOfServiceCount=unavailable.filter(u=>conditionAt(events,u.id,nowMinute)==='OUT_OF_SERVICE').length
+
+  const dispatchStats=useMemo(()=>{
+    let requiredTotal=0,assignedTotal=0,shortageTotal=0
+    dayRequirements.forEach(r=>{
+      const covered=slotCoverage(r,assignments,events)
+      requiredTotal+=r.quantity
+      assignedTotal+=covered
+      shortageTotal+=Math.max(0,r.quantity-covered)
+    })
+    return{requiredTotal,assignedTotal,shortageTotal}
+  },[dayRequirements,assignments,events])
+
+  const triggerPulse=(target:'schedule'|'armada')=>{
+    setPulseTarget('')
+    requestAnimationFrame(()=>{
+      setPulseTarget(target)
+      const ref=target==='schedule'?scheduleCardRef:armadaCardRef
+      ref.current?.scrollIntoView({behavior:'smooth',block:'start'})
+      window.setTimeout(()=>setPulseTarget(cur=>cur===target?'':cur),950)
+    })
+  }
+
+  const jumpToSchedule=(filter:ScheduleKpiFilter)=>{
+    setScheduleKpiFilter(filter)
+    if(filter==='SHORTAGE'){
+      const firstShort=dayRequirements.find(r=>r.quantity>slotCoverage(r,assignments,events))
+      if(firstShort)setFocusWork(firstShort.id)
+    }else if(filter==='ASSIGNED'){
+      const firstAssigned=dayRequirements.find(r=>slotCoverage(r,assignments,events)>0)
+      if(firstAssigned)setFocusWork(firstAssigned.id)
+    }
+    setTab('schedule')
+    window.setTimeout(()=>triggerPulse('schedule'),60)
+  }
+
+  const jumpToArmada=(statusFilter:UnitStatusFilter)=>{
+    setUnitStatusFilter(statusFilter)
+    if(tab!=='dispatch')setTab('dispatch')
+    window.setTimeout(()=>triggerPulse('armada'),60)
+  }
+
   const availableFor=(r:UnitRequirement)=>{
     const window=timeWindow(date,shift,start,end)
     if(!window)return[]
@@ -187,7 +237,7 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
       const id='ue_'+unit.id.replace(/[^A-Za-z0-9_-]/g,'-')+'_'+date.replaceAll('-','')+'_'+shift+'_'+eventTime.replace(':','')+'_'+eventType
       const existing=await getDoc(doc(db,'unit_events',id))
       if(existing.exists())throw Error('Kejadian dengan unit, waktu, dan jenis yang sama sudah tercatat. Refresh untuk melihatnya.')
-      const latest=await getDocsFromServer(collection(db,'unit_events'))
+      const latest=await getDocsFromServer(collection(firestoreDb!,'unit_events'))
       const latestEvents=latest.docs.map(d=>normalizeEvent(d.id,d.data() as Raw))
       const previous=conditionAt(latestEvents,unit.id,when)
       if(eventType==='READY'&&previous==='READY')throw Error('Unit sudah Ready.')
@@ -230,16 +280,42 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
   const debouncedSearch=useDebouncedValue(search)
   const debouncedDispatchSearch=useDebouncedValue(dispatchSearch)
   const filterText=debouncedSearch.toLowerCase()
-  const filteredUnits=useMemo(()=>units.filter(u=>(implementFilter==='ALL'||u.implement===implementFilter)&&(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText)),[units,implementFilter,filterText])
-  const filteredDayRequirements=useMemo(()=>dayRequirements.filter(r=>[r.activity,r.woNumber,r.pids.join(' '),r.unitName].some(v=>v.toLowerCase().includes(debouncedDispatchSearch.toLowerCase()))),[dayRequirements,debouncedDispatchSearch])
-  const dispatchPager=useProgressiveRows(filteredDayRequirements,{getId:r=>r.id,resetKey:`${date}|${shift}|${debouncedDispatchSearch}`})
-  const standbyUnitPager=useProgressiveRows(filteredUnits,{getId:u=>u.id,resetKey:`${implementFilter}|${debouncedSearch}`})
+  const filteredUnits=useMemo(()=>units.filter(u=>{
+    if(implementFilter!=='ALL'&&u.implement!==implementFilter)return false
+    if(!(u.code+' '+u.kind+' '+u.implement).toLowerCase().includes(filterText))return false
+    const st=conditionAt(events,u.id,nowMinute)
+    if(unitStatusFilter==='READY')return st==='READY'
+    if(unitStatusFilter==='STANDBY')return st==='READY'&&!activeAtTime(u.id)
+    if(unitStatusFilter==='BREAKDOWN')return st==='BREAKDOWN'
+    if(unitStatusFilter==='MAINTENANCE')return st==='MAINTENANCE'
+    if(unitStatusFilter==='OUT_OF_SERVICE')return st==='OUT_OF_SERVICE'
+    return true
+  }),[units,implementFilter,filterText,unitStatusFilter,events,nowMinute,shiftAssignments])
+  const filteredDayRequirements=useMemo(()=>dayRequirements.filter(r=>{
+    const matchesQuery=[r.activity,r.woNumber,r.pids.join(' '),r.unitName].some(v=>v.toLowerCase().includes(debouncedDispatchSearch.toLowerCase()))
+    if(!matchesQuery)return false
+    const covered=slotCoverage(r,assignments,events)
+    if(scheduleKpiFilter==='ASSIGNED')return covered>0
+    if(scheduleKpiFilter==='SHORTAGE')return r.quantity>covered
+    return true
+  }),[dayRequirements,debouncedDispatchSearch,scheduleKpiFilter,assignments,events])
+  const dispatchPager=useProgressiveRows(filteredDayRequirements,{getId:r=>r.id,resetKey:`${date}|${shift}|${debouncedDispatchSearch}|${scheduleKpiFilter}`})
+  const standbyUnitPager=useProgressiveRows(filteredUnits,{getId:u=>u.id,resetKey:`${implementFilter}|${debouncedSearch}|${unitStatusFilter}`})
   const filteredEvents=useMemo(()=>[...events].filter(e=>!focusUnit||e.unitId===focusUnit).reverse(),[events,focusUnit])
   const eventPager=useProgressiveRows(filteredEvents,{getId:e=>e.id,resetKey:`${date}|${focusUnit}`})
   const unitFocus=units.find(u=>u.id===focusUnit)
   return <section className="unit-dispatch-workspace">
     <PlanOfflineBanner />
-    <div className="section-head"><div><div className="eyebrow">RESOURCE MANAGEMENT</div><h2>Unit Management</h2><p className="muted">Dispatch dan tabel Master Unit seperti Excel. Semua unit dapat dipakai di Shift 1 & 2 selama jadwal tidak bentrok. Tanpa approval Ready.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_UNIT_DISPATCH} allRows={assignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} filteredRows={shiftAssignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))} user={user} onStatus={setMessage} onImportRows={editor?importDispatchFromExcel:undefined}/><button type="button" disabled={loading} onClick={refresh}>↻ Refresh</button></div></div>
+    <div className="section-head">
+      <div>
+        <div className="eyebrow">RESOURCE MANAGEMENT</div>
+        <h2>Unit Management</h2>
+        <p className="muted">Dispatch dan tabel Master Unit seperti Excel. Semua unit dapat dipakai di Shift 1 &amp; 2 selama jadwal tidak bentrok. Tanpa approval Ready.</p>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="ux-bounce-glass" disabled={loading} onClick={refresh}>↻ Refresh</button>
+      </div>
+    </div>
     {message&&<div role="status" className="alert">{message}</div>}
     <PageTabs<Tab>
       ariaLabel="Menu Unit Management"
@@ -247,48 +323,152 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
       onChange={setTab}
       options={[
         {value:'dispatch',label:'Unit Dispatch'},
+        {value:'schedule',label:'Penjadwalan Harian',badge:dayRequirements.length},
         {value:'units',label:'Master Unit',badge:units.length},
-        {value:'events',label:'Breakdown & Maintenance'},
+        {value:'events',label:'Breakdown & Maintenance',badge:events.length},
         {value:'import',label:'Import Unit'},
       ]}
     />
-    <div className="panel" style={{marginTop:12}}>
+    {(tab==='dispatch'||tab==='schedule'||tab==='events')&&<div className="panel ud-period-panel" style={{marginTop:12}}>
       <div className="form-grid">
         <label>Tanggal<input type="date" value={date} onChange={e=>{setDate(e.target.value);setFocusWork('')}}/></label>
         <label>Shift<select value={shift} onChange={e=>{setShift(e.target.value);setFocusWork('');setStart(e.target.value==='2'?'15:00':'08:00');setEnd(e.target.value==='2'?'17:00':'10:00')}}><option value="1">Shift 1</option><option value="2">Shift 2</option></select></label>
       </div>
       {loading&&<p role="status">Memuat unit, penugasan, dan kondisi terkini…</p>}
-      {!loading&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(115px,1fr))',gap:8,marginTop:12}}>
-        {[{l:'Total Unit',v:units.length},{l:'Ready',v:readyUnits.length},{l:'Standby',v:standbyUnits.length},{l:'Breakdown',v:unavailable.filter(u=>conditionAt(events,u.id,nowMinute)==='BREAKDOWN').length},{l:'Maintenance',v:unavailable.filter(u=>conditionAt(events,u.id,nowMinute)==='MAINTENANCE').length},{l:'Out of Service',v:unavailable.filter(u=>conditionAt(events,u.id,nowMinute)==='OUT_OF_SERVICE').length}].map(x=><div key={x.l} style={{background:'#f2f6fa',borderRadius:10,padding:12}}><small style={{color:'#607086'}}>{x.l}</small><strong style={{display:'block',fontSize:20}}>{fmt(x.v)}</strong></div>)}
+      {!loading&&<div className="ud-kpi-grid">
+        <button type="button" className={`ud-kpi-card ux-bounce-glass${tab==='schedule'&&scheduleKpiFilter==='ALL'?' is-active':''}`} onClick={()=>jumpToSchedule('ALL')}>
+          <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+          <small>Total Plan Shift {shift}</small>
+          <strong>{fmt(dayRequirements.length)}</strong>
+          <span className="ud-kpi-meta">Klik buka Penjadwalan Harian</span>
+        </button>
+        <button type="button" className={`ud-kpi-card is-highlight ux-bounce-glass${tab==='schedule'&&scheduleKpiFilter==='ASSIGNED'?' is-active':''}`} onClick={()=>jumpToSchedule('ASSIGNED')}>
+          <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+          <small>Unit Ter-Assign</small>
+          <strong>{fmt(dispatchStats.assignedTotal)} / {fmt(dispatchStats.requiredTotal)}</strong>
+          <span className="ud-kpi-meta">Klik lihat plan ter-assign</span>
+        </button>
+        <button type="button" className={`ud-kpi-card ux-bounce-glass${tab==='schedule'&&scheduleKpiFilter==='SHORTAGE'?' is-active':''}`} onClick={()=>jumpToSchedule('SHORTAGE')}>
+          <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+          <small>Shortage Unit</small>
+          <strong style={{color:dispatchStats.shortageTotal>0?'#b42318':'#046645'}}>{fmt(dispatchStats.shortageTotal)}</strong>
+          <span className="ud-kpi-meta">{dispatchStats.shortageTotal>0?'Klik fokus plan shortage':'Semua kebutuhan terpenuhi'}</span>
+        </button>
+        <button type="button" className={`ud-kpi-card ux-bounce-glass${tab==='dispatch'&&unitStatusFilter==='READY'?' is-active':''}`} onClick={()=>jumpToArmada('READY')}>
+          <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+          <small>Armada Ready / Standby</small>
+          <strong>{fmt(readyUnits.length)}</strong>
+          <span className="ud-kpi-meta">Standby {fmt(standbyUnits.length)} · Total {fmt(units.length)} unit</span>
+        </button>
+        <button type="button" className={`ud-kpi-card ux-bounce-glass${tab==='dispatch'&&unitStatusFilter==='BREAKDOWN'?' is-active':''}`} onClick={()=>jumpToArmada('BREAKDOWN')}>
+          <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+          <small>Breakdown</small>
+          <strong style={{color:breakdownCount>0?'#b42318':'#001f1f'}}>{fmt(breakdownCount)}</strong>
+          <span className="ud-kpi-meta">Klik lihat unit breakdown</span>
+        </button>
+        <button type="button" className={`ud-kpi-card ux-bounce-glass${tab==='dispatch'&&(unitStatusFilter==='MAINTENANCE'||unitStatusFilter==='OUT_OF_SERVICE')?' is-active':''}`} onClick={()=>jumpToArmada('MAINTENANCE')}>
+          <span className="ud-kpi-arrow" aria-hidden="true">↗</span>
+          <small>Maintenance / OOS</small>
+          <strong style={{color:(maintenanceCount+outOfServiceCount)>0?'#b54708':'#001f1f'}}>{fmt(maintenanceCount+outOfServiceCount)}</strong>
+          <span className="ud-kpi-meta">Maint {fmt(maintenanceCount)} · OOS {fmt(outOfServiceCount)}</span>
+        </button>
       </div>}
-    </div>
+    </div>}
+
     {tab==='dispatch'&&<div style={{display:'grid',gap:12,marginTop:12}}>
-      <div className="panel">
-        <h3>Daily Plan — Unit Dispatch (Tabel)</h3>
-        <p className="muted">Cari pekerjaan lalu pilih Atur Unit. Unit yang sama dapat digunakan pada kedua shift dan beberapa Activity secara berurutan, selama jadwal tidak bertabrakan.</p>
+      <div ref={armadaCardRef} className={`panel${pulseTarget==='armada'?' ud-target-pulse':''}`}>
+        <div className="section-head" style={{marginBottom:10}}>
+          <div>
+            <div className="eyebrow">MONITORING ARMADA</div>
+            <h3>Unit Fisik &amp; Standby Otomatis</h3>
+            <p className="muted">Unit yang belum ter-assign pada shift terpilih otomatis ditandai <strong>Standby</strong>.</p>
+          </div>
+          <div className="ud-status-pills">
+            {([
+              {v:'ALL',l:'Semua'},
+              {v:'READY',l:'Ready'},
+              {v:'STANDBY',l:'Standby'},
+              {v:'BREAKDOWN',l:'Breakdown'},
+              {v:'MAINTENANCE',l:'Maintenance'},
+              {v:'OUT_OF_SERVICE',l:'Out of Service'},
+            ] as Array<{v:UnitStatusFilter;l:string}>).map(opt=>(
+              <button key={opt.v} type="button" className={`ux-bounce-glass${unitStatusFilter===opt.v?' active':''}`} onClick={()=>setUnitStatusFilter(opt.v)}>{opt.l}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+          <input style={{flex:'1 1 220px'}} aria-label="Cari unit" placeholder="Cari kode unit, equipment, implement…" value={search} onChange={e=>setSearch(e.target.value)}/>
+          {implementOptions.length>0&&<select aria-label="Filter implement unit" value={implementFilter} onChange={e=>setImplementFilter(e.target.value)}>
+            <option value="ALL">Semua Implement ({units.length})</option>
+            {implementOptions.map(imp=><option key={imp} value={imp}>{imp}</option>)}
+          </select>}
+        </div>
+        <div className="ud-unit-grid" style={{maxHeight:460,overflowY:'auto',marginTop:12}}>
+          {standbyUnitPager.visibleRows.map(u=>{
+            const state=conditionAt(events,u.id,nowMinute)
+            const unitBusy=activeAtTime(u.id)
+            const display=state==='READY'?(unitBusy?'Assigned / Working':'Standby'):eventConditionLabel(state)
+            const tone=state==='READY'?(unitBusy?'busy':'ready'):state==='BREAKDOWN'?'breakdown':'maintenance'
+            return <div key={u.id} className="ud-unit-tile">
+              <div className="ud-unit-tile-top">
+                <strong>{u.code}</strong>
+                <span className={`ud-status-badge is-${tone}`}>{display}</span>
+              </div>
+              <small className="muted">{u.kind}{u.implement?' · '+u.implement:''}</small>
+              <div className="ud-unit-tile-foot">
+                <button type="button" className="ux-bounce-glass" onClick={()=>{setFocusUnit(u.id);setTab('events')}}>Ubah Kondisi</button>
+              </div>
+            </div>
+          })}
+          {!standbyUnitPager.visibleRows.length&&<p className="muted">Tidak ada unit yang cocok dengan filter status/pencarian.</p>}
+        </div>
+        <TablePaginationFooter
+          visibleCount={standbyUnitPager.visibleCount}
+          totalCount={standbyUnitPager.totalCount}
+          hasMore={standbyUnitPager.hasMore}
+          loading={loading&&!units.length}
+          onLoadMore={standbyUnitPager.loadMore}
+          itemLabel="unit fisik"
+        />
+      </div>
+    </div>}
+
+    {tab==='schedule'&&<div style={{display:'grid',gap:12,marginTop:12}}>
+      <div ref={scheduleCardRef} className={`panel${pulseTarget==='schedule'?' ud-target-pulse':''}`}>
+        <div className="section-head" style={{marginBottom:8}}>
+          <div>
+            <div className="eyebrow">PENJADWALAN HARIAN</div>
+            <h3>Daily Plan — Unit Dispatch (Tabel)</h3>
+            <p className="muted">Cari pekerjaan lalu pilih Atur Unit. Unit yang sama dapat digunakan pada kedua shift dan beberapa Activity secara berurutan, selama jadwal tidak bertabrakan.</p>
+          </div>
+          {scheduleKpiFilter!=='ALL'&&<div className="row-actions">
+            <span className="badge">{scheduleKpiFilter==='SHORTAGE'?'Filter: Shortage Unit':'Filter: Sudah Ter-Assign'}</span>
+            <button type="button" className="ux-bounce-glass" onClick={()=>setScheduleKpiFilter('ALL')}>Reset Filter</button>
+          </div>}
+        </div>
         <label>Cari WO, PID, Activity, atau jenis unit
           <input type="search" value={dispatchSearch} onChange={e=>setDispatchSearch(e.target.value)} placeholder="Cari pekerjaan atau unit…"/>
         </label>
         {!loading&&!dayRequirements.length&&<p className="muted">Belum ada Daily Plan pada tanggal ini.</p>}
-        <div className="table-wrap" style={{maxHeight:600,overflow:'auto',marginTop:10,border:'1px solid #dce5ef',borderRadius:8}}>
+        <div className="table-wrap" style={{maxHeight:600,overflow:'auto',marginTop:10}}>
           <table style={{width:'100%',minWidth:850,borderCollapse:'separate',borderSpacing:0,fontSize:13}}>
-            <thead><tr>{['Shift','WO','PID','Activity','Jenis Unit','Required','Assigned','Shortage','Aksi'].map(title=><th key={title} style={{position:'sticky',top:0,zIndex:1,background:'#eaf0f7',borderBottom:'1px solid #dce5ef',padding:9,textAlign:'left'}}>{title}</th>)}</tr></thead>
+            <thead><tr>{['Shift','WO','PID','Activity','Jenis Unit','Required','Assigned','Shortage','Aksi'].map(title=><th key={title} style={{position:'sticky',top:0,zIndex:1}}>{title}</th>)}</tr></thead>
             <tbody>{loading&&!dayRequirements.length?<TableSkeletonRows columns={9} rows={5}/>:dispatchPager.visibleRows.map(r=>{
               const covered=slotCoverage(r,assignments,events)
               return <tr key={r.id}><td colSpan={9} style={{padding:0}}>
                 <table style={{width:'100%',minWidth:850,borderCollapse:'collapse'}}><tbody>
-                  <tr style={{background:focusWork===r.id?'#f0f6ff':'#fff'}}>
-                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #e2e8f0'}}>{r.shift}</td>
-                    <td style={{padding:9,width:'13%',borderBottom:'1px solid #e2e8f0'}}>{r.woNumber||'—'}</td>
-                    <td style={{padding:9,width:'15%',borderBottom:'1px solid #e2e8f0'}}>{r.pids.join(', ')||'—'}</td>
-                    <td style={{padding:9,width:'19%',borderBottom:'1px solid #e2e8f0'}}>{r.activity||'—'}</td>
-                    <td style={{padding:9,width:'17%',borderBottom:'1px solid #e2e8f0'}}>{r.role==='SUPPORT'?'Support · ':'Utama · '}{r.unitName||'—'}</td>
-                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #e2e8f0'}}>{r.quantity}</td>
-                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #e2e8f0'}}>{covered}</td>
-                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #e2e8f0',fontWeight:700,color:r.quantity>covered?'#b45309':'#166534'}}>{Math.max(0,r.quantity-covered)}</td>
-                    <td style={{padding:9,borderBottom:'1px solid #e2e8f0'}}><button type="button" onClick={()=>{setFocusWork(focusWork===r.id?'':r.id);setReplacementOf('');setSlotUnit('')}}>{focusWork===r.id?'Tutup':'Atur Unit'}</button></td>
+                  <tr style={{background:focusWork===r.id?'#eef9f3':'#fff'}}>
+                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #ebe7e1'}}>{r.shift}</td>
+                    <td style={{padding:9,width:'13%',borderBottom:'1px solid #ebe7e1'}}>{r.woNumber||'—'}</td>
+                    <td style={{padding:9,width:'15%',borderBottom:'1px solid #ebe7e1'}}>{r.pids.join(', ')||'—'}</td>
+                    <td style={{padding:9,width:'19%',borderBottom:'1px solid #ebe7e1'}}>{r.activity||'—'}</td>
+                    <td style={{padding:9,width:'17%',borderBottom:'1px solid #ebe7e1'}}>{r.role==='SUPPORT'?'Support · ':'Utama · '}{r.unitName||'—'}</td>
+                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #ebe7e1'}}>{r.quantity}</td>
+                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #ebe7e1'}}>{covered}</td>
+                    <td style={{padding:9,width:'7%',borderBottom:'1px solid #ebe7e1',fontWeight:700,color:r.quantity>covered?'#b42318':'#046645'}}>{Math.max(0,r.quantity-covered)}</td>
+                    <td style={{padding:9,borderBottom:'1px solid #ebe7e1'}}><button type="button" className="ux-bounce-glass" onClick={()=>{setFocusWork(focusWork===r.id?'':r.id);setReplacementOf('');setSlotUnit('')}}>{focusWork===r.id?'Tutup':'Atur Unit'}</button></td>
                   </tr>
-                  {focusWork===r.id&&<tr><td colSpan={9} style={{padding:12,background:'#f7faff'}}>
+                  {focusWork===r.id&&<tr><td colSpan={9} style={{padding:12,background:'#f6faf8'}}>
                     {r.notes&&<p className="muted">Support: {r.notes}</p>}
                     {r.quantity===0&&<p className="muted">Isi Jumlah Unit Diperlukan pada Daily Plan. Data lama tidak otomatis diubah.</p>}
                     {r.preferred.length>0&&<p className="muted">Usulan kode unit: {r.preferred.join(', ')}</p>}
@@ -299,17 +479,17 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
                         <td>{a.startTime}</td><td>{a.endTime}</td><td>{a.status}</td>
                         <td><div style={{display:'flex',gap:5}}>
                           <input style={{minWidth:170,maxWidth:300}} aria-label={'Keterangan '+a.unitCode} value={noteDrafts[a.id]??a.notes} disabled={!editor||busy} onChange={e=>setNoteDrafts(d=>({...d,[a.id]:e.target.value}))} placeholder="Tambahkan keterangan…"/>
-                          {editor&&<button type="button" disabled={busy||(noteDrafts[a.id]??a.notes)===a.notes} onClick={()=>void saveAssignmentNote(a)}>Simpan</button>}
+                          {editor&&<button type="button" className="ux-bounce-glass" disabled={busy||(noteDrafts[a.id]??a.notes)===a.notes} onClick={()=>void saveAssignmentNote(a)}>Simpan</button>}
                         </div></td>
                         <td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}>
-                          {editor&&a.status==='ASSIGNED'&&<button type="button" disabled={busy} onClick={()=>void markAssignment(a,'WORKING')}>Working</button>}
-                          {editor&&a.status!=='COMPLETED'&&a.status!=='CANCELLED'&&a.status!=='REPLACED'&&<button type="button" disabled={busy} onClick={()=>void markAssignment(a,'COMPLETED')}>Selesai</button>}
-                          {editor&&a.status!=='CANCELLED'&&a.status!=='REPLACED'&&<button type="button" disabled={busy} onClick={()=>{setReplacementOf(a.id);setSlotUnit('');setStart(a.endTime)}}>Replace</button>}
-                          {editor&&a.status==='ASSIGNED'&&<button type="button" disabled={busy} onClick={()=>void markAssignment(a,'CANCELLED')}>Batalkan</button>}
+                          {editor&&a.status==='ASSIGNED'&&<button type="button" className="ux-bounce-glass" disabled={busy} onClick={()=>void markAssignment(a,'WORKING')}>Working</button>}
+                          {editor&&a.status!=='COMPLETED'&&a.status!=='CANCELLED'&&a.status!=='REPLACED'&&<button type="button" className="ux-bounce-glass" disabled={busy} onClick={()=>void markAssignment(a,'COMPLETED')}>Selesai</button>}
+                          {editor&&a.status!=='CANCELLED'&&a.status!=='REPLACED'&&<button type="button" className="ux-bounce-glass" disabled={busy} onClick={()=>{setReplacementOf(a.id);setSlotUnit('');setStart(a.endTime)}}>Replace</button>}
+                          {editor&&a.status==='ASSIGNED'&&<button type="button" className="ux-bounce-glass" disabled={busy} onClick={()=>void markAssignment(a,'CANCELLED')}>Batalkan</button>}
                         </div></td>
                       </tr>)}</tbody>
                     </table></div>
-                    {editor&&<div style={{display:'grid',gap:9,marginTop:12,padding:10,border:'1px solid #dce5ef',borderRadius:8,background:'#fff'}}>
+                    {editor&&<div style={{display:'grid',gap:9,marginTop:12,padding:12,border:'1px solid #ebe7e1',borderRadius:12,background:'#fff'}}>
                       <strong>{replacementOf?'Unit pengganti':'Tambah penugasan unit'}</strong>
                       <div className="form-grid">
                         <label>Jam mulai<input type="time" value={start} onChange={e=>setStart(e.target.value)}/></label>
@@ -319,8 +499,8 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
                       <label>Keterangan penugasan<input value={assignmentNotes} onChange={e=>setAssignmentNotes(e.target.value)} placeholder="Misalnya: alokasi water tank ke A-007"/></label>
                       {replacementOf&&<small className="muted">Menggantikan {sourceAssignment?.unitCode||replacementOf}. Histori penugasan lama tetap tersimpan.</small>}
                       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-                        <button type="button" disabled={busy||!slotUnit} onClick={()=>void saveAssignment()}>{busy?'Menyimpan…':replacementOf?'Simpan Unit Pengganti':'Simpan Penugasan'}</button>
-                        {replacementOf&&<button type="button" onClick={()=>setReplacementOf('')}>Batal Replacement</button>}
+                        <button type="button" className="primary ux-bounce-glass" disabled={busy||!slotUnit} onClick={()=>void saveAssignment()}>{busy?'Menyimpan…':replacementOf?'Simpan Unit Pengganti':'Simpan Penugasan'}</button>
+                        {replacementOf&&<button type="button" className="ux-bounce-glass" onClick={()=>setReplacementOf('')}>Batal Replacement</button>}
                       </div>
                     </div>}
                   </td></tr>}
@@ -338,34 +518,29 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
           itemLabel="kebutuhan unit"
         />
       </div>
-      <div className="panel"><h3>Unit Fisik & Standby Otomatis</h3>
-        <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
-          <input style={{flex:'1 1 220px'}} aria-label="Cari unit" placeholder="Cari kode unit, equipment, implement…" value={search} onChange={e=>setSearch(e.target.value)}/>
-          {implementOptions.length>0&&<select aria-label="Filter implement unit" value={implementFilter} onChange={e=>setImplementFilter(e.target.value)}>
-            <option value="ALL">Semua Implement ({units.length})</option>
-            {implementOptions.map(imp=><option key={imp} value={imp}>{imp}</option>)}
-          </select>}
-        </div>
-        <div style={{maxHeight:360,overflowY:'auto',marginTop:10,display:'grid',gap:6}}>{standbyUnitPager.visibleRows.map(u=>{
-          const state=conditionAt(events,u.id,nowMinute)
-          const busy=activeAtTime(u.id)
-          const display=state==='READY'?(busy?'Assigned / Working':'Standby'):eventConditionLabel(state)
-          return <div key={u.id} style={{padding:10,border:'1px solid #e2e8f0',borderRadius:9,display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}>
-            <div><strong>{u.code}</strong><small style={{display:'block',color:'#64748b'}}>{u.kind}{u.implement?' · '+u.implement:''}</small></div>
-            <div style={{display:'flex',gap:7,alignItems:'center'}}><span style={{fontSize:12,fontWeight:600,color:state==='READY'?'#27704f':'#9d493d'}}>{display}</span><button type="button" onClick={()=>{setFocusUnit(u.id);setTab('events')}}>Detail</button></div>
-          </div>
-        })}</div>
-        <TablePaginationFooter
-          visibleCount={standbyUnitPager.visibleCount}
-          totalCount={standbyUnitPager.totalCount}
-          hasMore={standbyUnitPager.hasMore}
-          loading={loading&&!units.length}
-          onLoadMore={standbyUnitPager.loadMore}
-          itemLabel="unit fisik"
-        />
-      </div>
     </div>}
-    {tab==='import'&&<MasterResourceImportPanel user={user} kind="unit" onImported={refresh}/>}
+
+    {tab==='import'&&<div style={{display:'grid',gap:12,marginTop:12}}>
+      <div className="panel ud-import-header">
+        <div className="section-head" style={{marginBottom:0}}>
+          <div>
+            <div className="eyebrow">EXPORT &amp; IMPORT EXCEL UNIT DISPATCH</div>
+            <h3>Ekspor, Templat &amp; Impor Balik Penugasan Unit</h3>
+            <p className="muted">Unduh data Unit Dispatch saat ini, ambil templat Excel, atau impor balik jadwal penugasan unit secara massal.</p>
+          </div>
+          <ExcelExportMenu
+            schema={SCHEMA_UNIT_DISPATCH}
+            allRows={assignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))}
+            filteredRows={shiftAssignments.map(a=>({date:a.date,shift:a.shift,unitCode:a.unitCode,pidsText:a.pids.join(', '),activity:a.activity,woNumber:a.woNumber,startTime:a.startTime,endTime:a.endTime,status:a.status}))}
+            user={user}
+            onStatus={setMessage}
+            onImportRows={editor?importDispatchFromExcel:undefined}
+          />
+        </div>
+      </div>
+      <MasterResourceImportPanel user={user} kind="unit" onImported={refresh}/>
+    </div>}
+
     {tab==='units'&&<UnitMasterGrid user={user} units={units} kinds={kinds} events={events} onSaved={refresh}/>}
     {tab==='events'&&<div style={{display:'grid',gap:12,marginTop:12}}>
       <div className="panel"><h3>Perubahan Kondisi Unit (Tanpa Approval)</h3>
@@ -381,15 +556,15 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
             </div>}
             <label>Waktu kejadian<input type="time" value={eventTime} onChange={e=>setEventTime(e.target.value)}/></label>
             <label>Keterangan / dasar pemeriksaan<textarea rows={3} value={eventNote} onChange={e=>setEventNote(e.target.value)} placeholder="Tuliskan penyebab, tindakan, atau hasil pemeriksaan…"/></label>
-            <button type="button" disabled={busy||!eventNote.trim()} onClick={()=>void saveEvent()}>{busy?'Menyimpan…':eventType==='READY'?'Set Ready Sekarang':'Simpan Kondisi'}</button>
+            <button type="button" className="primary ux-bounce-glass" disabled={busy||!eventNote.trim()} onClick={()=>void saveEvent()}>{busy?'Menyimpan…':eventType==='READY'?'Set Ready Sekarang':'Simpan Kondisi'}</button>
           </>}
           {!reporter&&<p className="muted">Hak akses pelaporan Breakdown belum diberikan.</p>}
         </div>}
       </div>
       <div className="panel"><h3>Riwayat Kejadian</h3>
-        {eventPager.visibleRows.map(e=><div key={e.id} style={{borderBottom:'1px solid #e2e8f0',padding:'9px 0'}}>
+        {eventPager.visibleRows.map(e=><div key={e.id} style={{borderBottom:'1px solid #ebe7e1',padding:'9px 0'}}>
           <strong>{units.find(u=>u.id===e.unitId)?.code||e.unitId} · {e.type.replaceAll('_',' ')}</strong>
-          <small style={{display:'block',color:'#64748b'}}>{e.date} · Shift {e.shift} · {e.note}</small>
+          <small style={{display:'block',color:'#455252'}}>{e.date} · Shift {e.shift} · {e.note}</small>
         </div>)}
         {!filteredEvents.length&&<p className="muted">Belum ada kejadian tercatat.</p>}
         <TablePaginationFooter

@@ -111,6 +111,10 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
   const[resourceAssistants,setResourceAssistants]=useState<string[]>([])
   const[activityOpen,setActivityOpen]=useState(false),[pidSearchBusy,setPidSearchBusy]=useState(false)
   const[pidMonthly,setPidMonthly]=useState<Monthly[]>([]),[woMonthly,setWoMonthly]=useState<Monthly[]>([]),[woSearchBusy,setWoSearchBusy]=useState(false)
+  const[entrySubTab,setEntrySubTab]=useState<'entry'|'review'>('entry')
+  const[waPreviewText,setWaPreviewText]=useState('')
+  const[detailWorkId,setDetailWorkId]=useState('')
+  const[expandedDraftIds,setExpandedDraftIds]=useState<Record<string,boolean>>({})
   const saveFeedbackRef=useRef<HTMLDivElement|null>(null)
   const activityLookupRef=useRef(0),pidLookupRef=useRef(0),woLookupRef=useRef(0),woTimerRef=useRef<ReturnType<typeof setTimeout>|null>(null),loadedActivityKeysRef=useRef(new Set<string>()),loadedPidKeysRef=useRef(new Set<string>()),loadedWoKeysRef=useRef(new Set<string>())
   const availableMonthly=useMemo(()=>{const map=new Map<string,Monthly>();[...monthly,...activityMonthly,...pidMonthly,...woMonthly].forEach(row=>map.set(row.id,row));return[...map.values()].sort((a,b)=>a.monthKey.localeCompare(b.monthKey)||a.week.localeCompare(b.week,undefined,{numeric:true})||a.planLineId.localeCompare(b.planLineId,undefined,{numeric:true}))},[monthly,activityMonthly,pidMonthly,woMonthly])
@@ -306,6 +310,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
       return{id:planRowId('pid'),search:monthlyRow?monthlyOptionLabel(monthlyRow):row.pid,woSearch:monthlyRow?.woNumber||'',monthlyId:monthlyRow?.id||'',pid:row.pid,area:String(row.areaHa),pidNotes:row.pidNotes||'',descriptionSearch:row.description||'',masterActivityId:'',persistedDocId:duplicate?undefined:row.id,persistedDailyPlanId:duplicate?undefined:row.dailyPlanId}
     })
     const work=blankWork({id:duplicate?planRowId('daily'):group.workGroupId,sourceType:(['MONTHLY','ADHOC','SUPPORT'].includes(group.sourceType)?group.sourceType:'MONTHLY') as WorkDraft['sourceType'],shift:group.shift,foreman:group.foreman,assistant:group.assistant,activitySearch:group.activity||group.description,manpower:String(group.manpower),unitName:group.unitName,unitRequired:String(group.unitRequired||0),unitPreferredCodes:duplicate?[]:group.unitPreferredCodes||[],supportUnits:(group.supportUnits||[]).map(x=>({...x,unitPreferredCodes:duplicate?[]:[...x.unitPreferredCodes]})),unitReady:String(group.unitReady),unitStandby:String(group.unitStandby),unitBreakdown:String(group.unitBreakdown),notes:group.notes,pids})
+    setEntrySubTab('entry')
     setState(current=>({...current,date:group.date,active:work,editingId:''}))
     setPersistedEdit(duplicate?null:{groupKey:group.groupKey,workGroupId:group.workGroupId,planningOrder:group.planningOrder,originalRows:group.rows.map(row=>({id:row.id,dailyPlanId:row.dailyPlanId,monthlyPlanLineId:row.monthlyPlanLineId}))})
     onDateChange?.(group.date)
@@ -317,7 +322,10 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
   function buildInfo(work:WorkDraft):WorkInfo{
     const groupActivity=work.activitySearch.trim(),groupKey=searchKey(groupActivity)
     const pids=work.pids.map(pid=>{
-      const choices=work.sourceType==='MONTHLY'?smartMonthlyChoices(selectableMonthly,pid.search,groupActivity):[]
+      const activeWoToken=normalizeWo(pid.woSearch||work.pids.find(item=>item.woSearch)?.woSearch||'')
+      const baseChoices=work.sourceType==='MONTHLY'?smartMonthlyChoices(selectableMonthly,pid.search,groupActivity):[]
+      const woMatchedChoices=activeWoToken?baseChoices.filter(item=>normalizeWo(item.woNumber).includes(activeWoToken)):baseChoices
+      const choices=woMatchedChoices.length?woMatchedChoices:baseChoices
       const selected=availableMonthly.find(x=>x.id===pid.monthlyId)||null
       const paddock=paddocks.find(p=>p.pid===pid.pid.toUpperCase())||null
       const area=planNum(pid.area)
@@ -507,7 +515,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
     }catch(err){setMessage(err instanceof Error?err.message:'Daily Plan tersimpan gagal diperbarui.')}finally{setBusy(false)}
   }
 
-  function editDraft(work:WorkDraft){setState(current=>({...current,active:cloneWork(work,false),editingId:work.id}));setMessage('Draft dimuat ke form untuk diedit.');setTimeout(()=>document.getElementById('daily-active-form')?.scrollIntoView({behavior:'smooth',block:'start'}),0)}
+  function editDraft(work:WorkDraft){setEntrySubTab('entry');setState(current=>({...current,active:cloneWork(work,false),editingId:work.id}));setMessage('Draft dimuat ke form untuk diedit.');setTimeout(()=>document.getElementById('daily-active-form')?.scrollIntoView({behavior:'smooth',block:'start'}),0)}
   function deleteDraft(id:string){if(!window.confirm('Hapus kegiatan ini dari draft?'))return;setState(current=>({...current,works:current.works.filter(work=>work.id!==id),editingId:current.editingId===id?'':current.editingId,active:current.editingId===id?blankWork({shift:current.active.shift,foreman:current.active.foreman}):current.active}))}
   function duplicateDraft(work:WorkDraft){const copy=cloneWork(work,true);setState(current=>({...current,works:[...current.works,copy]}));setMessage('Draft kegiatan diduplikat.')}
   function moveDraft(id:string,direction:-1|1){
@@ -531,7 +539,24 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
     setDraggingId('')
   }
   function draftTransfers(infos:WorkInfo[]):DailyPlanTransfer[]{return infos.flatMap(group=>group.pids.map((row,index)=>{const selected=row.selected,isMonthly=group.work.sourceType==='MONTHLY',pid=isMonthly?(selected?.pid||''):row.pid.pid.toUpperCase(),activity=isMonthly?(selected?.activity||group.work.activitySearch):group.work.activitySearch;return{dailyPlanId:'draft-'+group.work.id+'-'+index,workGroupId:group.work.id,planningOrder:state.works.findIndex(work=>work.id===group.work.id)+1,date:state.date,shift:group.work.shift,sourceType:group.work.sourceType,...dailyWoSnapshot(isMonthly?(selected||undefined):undefined),department:isMonthly?(selected?.department||''):'',companyCode:isMonthly?(selected?.companyCode||''):(row.paddock?.companyCode||''),farm:isMonthly?(selected?.farm||''):(row.paddock?.farm||''),pid,activity,description:isMonthly?(selected?.description||row.description||group.work.activitySearch):group.work.activitySearch,areaHa:row.area,manpower:planNum(group.work.manpower),unitName:group.work.unitName,unitRequired:planNum(group.work.unitRequired),unitPreferredCodes:group.work.unitPreferredCodes,supportUnits:supportUnitRows(group.work.supportUnits),unitReady:planNum(group.work.unitReady),unitStandby:planNum(group.work.unitStandby),unitBreakdown:planNum(group.work.unitBreakdown),foreman:group.work.foreman,assistant:group.work.assistant||'',notes:group.work.notes,pidNotes:row.pid.pidNotes,materials:isMonthly?row.materials:[]}}))}
-  async function copyWa(infos=draftInfos){if(!infos.length){setMessage('Belum ada draft untuk disalin ke WhatsApp.');return}const wa=dailyPlansToWhatsApp(draftTransfers(infos));try{await navigator.clipboard.writeText(wa);setMessage('Draft Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')}catch{window.prompt('Salin Daily Plan berikut:',wa)}}
+  function openWaPreview(infos=draftInfos){
+    if(!infos.length){setMessage('Belum ada draft untuk disalin ke WhatsApp.');return}
+    setWaPreviewText(dailyPlansToWhatsApp(draftTransfers(infos)))
+  }
+  async function copyWaFromModal(){
+    if(!waPreviewText)return
+    try{
+      await navigator.clipboard.writeText(waPreviewText)
+      setMessage('Draft Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')
+    }catch{
+      const el=document.getElementById('daily-wa-preview-box') as HTMLTextAreaElement|null
+      if(el){el.focus();el.select();document.execCommand('copy');setMessage('Draft Daily Plan disalin ke clipboard.')}
+      else window.prompt('Salin Daily Plan berikut:',waPreviewText)
+    }
+  }
+  function toggleDraftExpanded(id:string){
+    setExpandedDraftIds(current=>({...current,[id]:current[id]===false}))
+  }
 
   async function saveAll(){
     if(!draftInfos.length){showSaveFeedback('Belum ada Draft Daily Planning yang akan disimpan. Tambahkan kegiatan dengan tombol Simpan ke Draft terlebih dahulu.');return}
@@ -572,7 +597,12 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
     <div className="section-head daily-entry-head"><div><h2>Input Daily</h2></div><div className="row-actions"><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void Promise.all([loadMasters(),loadPeriod(),loadMonthlyActivity(state.active.activitySearch,true)])}/><button type="button" className="plan-glyph danger" title="Hapus semua draft Daily" aria-label="Hapus semua draft Daily" onClick={clearAll} disabled={busy}><DailyActionIcon name="trash"/></button></div></div>
     {message&&<div className="alert">{message}</div>}
 
-    <form id="daily-active-form" onSubmit={persistedEdit?savePersistedEdit:saveToDraft} className="panel plan-section daily-single-form">
+    <div className="plan-entry-subtabs" role="tablist" aria-label="Submenu Input Daily Plan">
+      <button type="button" role="tab" aria-selected={entrySubTab==='entry'} className={entrySubTab==='entry'?'is-active':''} onClick={()=>setEntrySubTab('entry')}>Input Daily</button>
+      <button type="button" role="tab" aria-selected={entrySubTab==='review'} className={entrySubTab==='review'?'is-active':''} onClick={()=>setEntrySubTab('review')}>Periksa Hasil Plan ({draftInfos.length})</button>
+    </div>
+
+    <form id="daily-active-form" hidden={entrySubTab!=='entry'} onSubmit={persistedEdit?savePersistedEdit:saveToDraft} className="panel plan-section daily-single-form">
       <div className="daily-form-toolbar"><div><span className="eyebrow">{persistedEdit?'EDIT DAILY TERSIMPAN':state.editingId?'EDIT DRAFT':'INPUT PLANNING'}</span><h3>{persistedEdit?'Edit Daily Tersimpan':state.editingId?'Edit Kegiatan':'Tambah Kegiatan'}</h3></div><div className="daily-form-toolbar-actions"><span className="status-pill">{persistedEdit?'Daily ID tetap':'Draft otomatis'}</span>{(persistedEdit||state.editingId)&&<button type="button" onClick={()=>resetInput()}>Batal Edit</button>}</div></div>
 
       <section className="daily-form-group">
@@ -600,7 +630,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
 
 
       <div className="daily-pid-section">
-        <div className="daily-pid-head"><div><strong>Multiple PID</strong><span>{state.active.sourceType==='MONTHLY'?'Pilih WO untuk setiap PID. PID, Activity dan Operation mengikuti Monthly; beberapa WO bisa digabung bila Activity sama.':'Pilih paddock dan luas rencana. Kegiatan & bahan tidak diperlukan untuk ADHOC / SUPPORT.'}</span></div><button type="button" onClick={addActivePid}>+ Tambah PID</button></div>
+        <div className="daily-pid-head"><div><strong>Multiple PID</strong><span>{state.active.sourceType==='MONTHLY'?'Pilih WO untuk setiap PID. PID, Activity dan Operation mengikuti Monthly; beberapa WO bisa digabung bila Activity sama.':'Pilih paddock dan luas rencana. Kegiatan & bahan tidak diperlukan untuk ADHOC / SUPPORT.'}</span></div></div>
         <div className="daily-pid-list">{activeInfo.pids.map((row,index)=><div className={'daily-pid-row'+(state.active.sourceType==='MONTHLY'&&index>0?' has-daily-wo':'')} key={row.pid.id}>
           <span className="daily-pid-number">{index+1}</span>
   {state.active.sourceType==='MONTHLY'&&index>0&&<DailyWoSmartSearch
@@ -624,6 +654,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
             <div className="daily-pid-material-empty">Tidak perlu memilih Kegiatan atau memasukkan bahan untuk sumber {state.active.sourceType}.</div>
           </div>}
         </div>)}</div>
+        <div className="daily-pid-add-footer"><button type="button" className="daily-pid-add-bottom" onClick={addActivePid}>+ Tambah PID</button></div>
       </div>
 
       <details className="daily-form-group plan-scene-extra">
@@ -654,13 +685,42 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
       </div>
     </form>
 
-    <section className="panel plan-section daily-draft-board">
-      <div className="plan-section-title"><div><span className="eyebrow">DRAFT DAILY PLANNING</span><h3>Periksa Hasil Plan</h3><p className="muted">Belum disimpan ke database. Susun urutan dengan drag card atau tombol Naik/Turun; urutan ini dipakai pada Copy WA.</p></div><div className="row-actions"><button type="button" onClick={()=>void copyWa()} disabled={!draftInfos.length}>Copy WA Semua</button><button type="button" className="primary" onClick={()=>void saveAll()} disabled={!draftInfos.length||busy}>{busy?'Menyimpan…':'Simpan Semua Daily Plan'}</button></div></div>
+    <section className="panel plan-section daily-draft-board" hidden={entrySubTab!=='review'}>
+      <div className="plan-section-title"><div><span className="eyebrow">DRAFT DAILY PLANNING</span><h3>Periksa Hasil Plan</h3><p className="muted">Belum disimpan ke database. Susun urutan dengan drag card atau tombol Naik/Turun; urutan ini dipakai pada Copy WA.</p></div><div className="row-actions"><button type="button" onClick={()=>openWaPreview()} disabled={!draftInfos.length}>Preview &amp; Copy WA</button><button type="button" className="primary" onClick={()=>void saveAll()} disabled={!draftInfos.length||busy}>{busy?'Menyimpan…':'Simpan Semua Daily Plan'}</button></div></div>
       {message&&<div ref={saveFeedbackRef} className="alert daily-save-feedback" role="status" aria-live="polite">{message}</div>}
-      {!draftInfos.length?<div className="daily-draft-empty">Belum ada draft. Isi form di atas lalu klik <strong>Simpan ke Draft</strong>.</div>:<>
+      {!draftInfos.length?<div className="daily-draft-empty">Belum ada draft. Buka tab <strong>Input Daily</strong> lalu klik <strong>Simpan ke Draft</strong>.</div>:<>
         <div className="plan-summary-grid daily-draft-summary"><div><span>Kegiatan</span><strong>{totals.groups}</strong></div><div><span>Total PID</span><strong>{totals.pids}</strong></div><div><span>Total Luas</span><strong>{planHa(totals.area)}</strong></div><div><span>Total HK</span><strong>{totals.manpower}</strong></div><div><span>Ready / BD / SB</span><strong>{totals.ready} / {totals.breakdown} / {totals.standby}</strong></div></div>
-        <div className="daily-draft-shifts">{shifts.map(shift=><section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{draftInfos.filter(g=>g.work.shift===shift).length} kegiatan</span></div><div className="daily-draft-card-list">{draftInfos.filter(g=>g.work.shift===shift).map((group,index)=><article className={'daily-draft-card '+(draggingId===group.work.id?'is-dragging':'')} key={group.work.id} draggable onDragStart={()=>setDraggingId(group.work.id)} onDragEnd={()=>setDraggingId('')} onDragOver={e=>e.preventDefault()} onDrop={()=>dropDraft(group.work.id)}><div className="daily-draft-card-head"><div className="daily-draft-title-row"><span className="daily-drag-handle" title="Geser untuk mengubah urutan">☰</span><div><span className="eyebrow"># {index+1} · {group.work.sourceType}</span><h4>{group.work.activitySearch||'-'} <small>({planHa(group.area)})</small></h4></div></div><div className="daily-order-actions" aria-label="Aksi draft kegiatan"><button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" onClick={()=>moveDraft(group.work.id,-1)} disabled={index===0}><DailyActionIcon name="up"/></button><button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" onClick={()=>moveDraft(group.work.id,1)} disabled={index===draftInfos.filter(g=>g.work.shift===shift).length-1}><DailyActionIcon name="down"/></button><button type="button" className="daily-icon-action wa" title="Copy ke WhatsApp" aria-label="Copy ke WhatsApp" onClick={()=>void copyWa([group])}><DailyActionIcon name="wa"/></button><button type="button" className="daily-icon-action" title="Duplikat" aria-label="Duplikat" onClick={()=>duplicateDraft(group.work)}><DailyActionIcon name="copy"/></button><button type="button" className="daily-icon-action" title="Edit" aria-label="Edit" onClick={()=>editDraft(group.work)}><DailyActionIcon name="edit"/></button><button type="button" className="daily-icon-action danger" title="Hapus" aria-label="Hapus" onClick={()=>deleteDraft(group.work.id)}><DailyActionIcon name="trash"/></button></div></div><div className="daily-draft-pids daily-draft-pid-details">{group.pids.map(row=><div className="daily-draft-pid-card" key={row.pid.id}><div className="daily-draft-pid-title">📍 <b>{row.selected?.pid||row.pid.pid||'-'}</b><strong>{planHa(row.area)}</strong></div>{row.selected?.woNumber&&<small>WO <b>{row.selected.woNumber}</b> · Operation {row.selected.operationCode||'-'} · CoA {row.selected.coaCode||'-'} · Rencana Shift {row.selected.plannedShift||'-'} · Aktual Shift {group.work.shift}</small>}{group.work.sourceType==='MONTHLY'?<><div className="daily-draft-pid-task"><span>Kegiatan</span><b>{row.description||'-'}</b></div>{row.materials.length>0?<div className="daily-draft-pid-materials">{row.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b><small>Dosis {m.dosePerHa} {m.doseUnit||m.unit}/Ha · Total {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit||m.doseUnit}</small></span>)}</div>:<small className="daily-draft-pid-no-material">Bahan/dosis belum tersedia</small>}</>:<div className="daily-draft-pid-task"><span>Activity</span><b>{group.work.activitySearch||'-'}</b></div>}{row.pid.pidNotes&&<small className="daily-draft-pid-note">ℹ️ {row.pid.pidNotes}</small>}</div>)}</div><div className="daily-draft-details"><span>👷 Mandor <b>{group.work.foreman||'-'}</b></span><span>HK <b>{planNum(group.work.manpower)}</b></span><span>🚜 Unit <b>{[group.work.unitName,...group.work.supportUnits.map(u=>u.unitName)].filter(Boolean).join(' + ')||'-'}</b></span><span>⚙️ 🟢{planNum(group.work.unitReady)} · 🔴{planNum(group.work.unitBreakdown)} · 🟡{planNum(group.work.unitStandby)}</span></div>{group.work.notes&&<div className="daily-draft-note">ℹ️ {group.work.notes}</div>}</article>)}</div></section>)}</div>
+        <div className="daily-draft-shifts">{shifts.map(shift=><section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{draftInfos.filter(g=>g.work.shift===shift).length} kegiatan</span></div><div className="daily-draft-card-list">{draftInfos.filter(g=>g.work.shift===shift).map((group,index)=>{const isOpen=expandedDraftIds[group.work.id]!==false;return <article className={'daily-draft-card '+(draggingId===group.work.id?'is-dragging':'')} key={group.work.id} draggable onDragStart={()=>setDraggingId(group.work.id)} onDragEnd={()=>setDraggingId('')} onDragOver={e=>e.preventDefault()} onDrop={()=>dropDraft(group.work.id)}><div className="daily-draft-card-head"><div className="daily-draft-title-row"><span className="daily-drag-handle" title="Geser untuk mengubah urutan">☰</span><div><span className="eyebrow"># {index+1} · {group.work.sourceType}</span><h4>{group.work.activitySearch||'-'} <small>({planHa(group.area)})</small></h4></div></div><div className="daily-order-actions" aria-label="Aksi draft kegiatan"><button type="button" className="daily-draft-pill-btn" onClick={()=>setDetailWorkId(group.work.id)}>Buka Rincian</button><button type="button" className="daily-draft-pill-btn" onClick={()=>toggleDraftExpanded(group.work.id)}>{isOpen?'Tutup ▲':'Detail ▼'}</button><button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" onClick={()=>moveDraft(group.work.id,-1)} disabled={index===0}><DailyActionIcon name="up"/></button><button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" onClick={()=>moveDraft(group.work.id,1)} disabled={index===draftInfos.filter(g=>g.work.shift===shift).length-1}><DailyActionIcon name="down"/></button><button type="button" className="daily-icon-action wa" title="Preview & Copy ke WhatsApp" aria-label="Preview & Copy ke WhatsApp" onClick={()=>openWaPreview([group])}><DailyActionIcon name="wa"/></button><button type="button" className="daily-icon-action" title="Duplikat" aria-label="Duplikat" onClick={()=>duplicateDraft(group.work)}><DailyActionIcon name="copy"/></button><button type="button" className="daily-icon-action" title="Edit" aria-label="Edit" onClick={()=>editDraft(group.work)}><DailyActionIcon name="edit"/></button><button type="button" className="daily-icon-action danger" title="Hapus" aria-label="Hapus" onClick={()=>deleteDraft(group.work.id)}><DailyActionIcon name="trash"/></button></div></div>{isOpen&&<><div className="daily-draft-pids daily-draft-pid-details">{group.pids.map(row=><div className="daily-draft-pid-card" key={row.pid.id}><div className="daily-draft-pid-title">📍 <b>{row.selected?.pid||row.pid.pid||'-'}</b><strong>{planHa(row.area)}</strong></div>{row.selected?.woNumber&&<small>WO <b>{row.selected.woNumber}</b> · Operation {row.selected.operationCode||'-'} · CoA {row.selected.coaCode||'-'} · Rencana Shift {row.selected.plannedShift||'-'} · Aktual Shift {group.work.shift}</small>}{group.work.sourceType==='MONTHLY'?<><div className="daily-draft-pid-task"><span>Kegiatan</span><b>{row.description||'-'}</b></div>{row.materials.length>0?<div className="daily-draft-pid-materials">{row.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b><small>Dosis {m.dosePerHa} {m.doseUnit||m.unit}/Ha · Total {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit||m.doseUnit}</small></span>)}</div>:<small className="daily-draft-pid-no-material">Bahan/dosis belum tersedia</small>}</>:<div className="daily-draft-pid-task"><span>Activity</span><b>{group.work.activitySearch||'-'}</b></div>}{row.pid.pidNotes&&<small className="daily-draft-pid-note">ℹ️ {row.pid.pidNotes}</small>}</div>)}</div><div className="daily-draft-details"><span>👷 Mandor <b>{group.work.foreman||'-'}</b></span><span>👤 Asisten <b>{group.work.assistant||'-'}</b></span><span>HK <b>{planNum(group.work.manpower)}</b></span><span>🚜 Unit <b>{[group.work.unitName,...group.work.supportUnits.map(u=>u.unitName)].filter(Boolean).join(' + ')||'-'}</b></span><span>⚙️ 🟢{planNum(group.work.unitReady)} · 🔴{planNum(group.work.unitBreakdown)} · 🟡{planNum(group.work.unitStandby)}</span></div>{group.work.notes&&<div className="daily-draft-note">ℹ️ {group.work.notes}</div>}</>}</article>})}</div></section>)}</div>
       </>}
     </section>
+
+    {waPreviewText&&<div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label="Preview Pesan WhatsApp Daily Plan" onClick={()=>setWaPreviewText('')}>
+      <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>
+        <div className="plan-glass-modal-head"><div><span className="eyebrow">FORMAT SIAP KIRIM WHATSAPP</span><h4>Preview Pesan Daily Plan</h4></div><button type="button" className="daily-icon-action" aria-label="Tutup" onClick={()=>setWaPreviewText('')}>×</button></div>
+        <textarea id="daily-wa-preview-box" className="plan-glass-wa-textarea" rows={12} value={waPreviewText} onChange={e=>setWaPreviewText(e.target.value)}/>
+        <div className="plan-glass-modal-foot">
+          <a href={'https://wa.me/?text='+encodeURIComponent(waPreviewText)} target="_blank" rel="noopener noreferrer" className="daily-draft-pill-btn">Buka WhatsApp ↗</a>
+          <div className="row-actions"><button type="button" onClick={()=>setWaPreviewText('')}>Tutup</button><button type="button" className="primary" onClick={()=>void copyWaFromModal()}>Salin Teks WA</button></div>
+        </div>
+      </div>
+    </div>}
+
+    {(()=>{const detailGroup=draftInfos.find(g=>g.work.id===detailWorkId);if(!detailGroup)return null;return <div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label="Rincian Hasil Input Daily Plan" onClick={()=>setDetailWorkId('')}>
+      <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>
+        <div className="plan-glass-modal-head"><div><span className="eyebrow">RINCIAN HASIL INPUT · SHIFT {detailGroup.work.shift} · {detailGroup.work.sourceType}</span><h4>{detailGroup.work.activitySearch||'-'} ({planHa(detailGroup.area)})</h4></div><button type="button" className="daily-icon-action" aria-label="Tutup" onClick={()=>setDetailWorkId('')}>×</button></div>
+        <div className="plan-glass-detail-grid">
+          <div><span>Tanggal</span><strong>{state.date}</strong></div>
+          <div><span>Mandor</span><strong>{detailGroup.work.foreman||'-'}</strong></div>
+          <div><span>Asisten</span><strong>{detailGroup.work.assistant||'-'}</strong></div>
+          <div><span>HK / Unit</span><strong>{planNum(detailGroup.work.manpower)} HK · {[detailGroup.work.unitName,...detailGroup.work.supportUnits.map(u=>u.unitName)].filter(Boolean).join(' + ')||'-'}</strong></div>
+        </div>
+        <div className="daily-draft-pids daily-draft-pid-details">{detailGroup.pids.map(row=><div className="daily-draft-pid-card" key={row.pid.id}><div className="daily-draft-pid-title">📍 <b>{row.selected?.pid||row.pid.pid||'-'}</b><strong>{planHa(row.area)}</strong></div>{row.selected?.woNumber&&<small>WO <b>{row.selected.woNumber}</b> · Operation {row.selected.operationCode||'-'} · CoA {row.selected.coaCode||'-'}</small>}<div className="daily-draft-pid-task"><span>Kegiatan</span><b>{row.description||detailGroup.work.activitySearch||'-'}</b></div>{row.materials.length>0&&<div className="daily-draft-pid-materials">{row.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b><small>Dosis {m.dosePerHa} {m.doseUnit||m.unit}/Ha · Total {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit||m.doseUnit}</small></span>)}</div>}{row.pid.pidNotes&&<small className="daily-draft-pid-note">ℹ️ {row.pid.pidNotes}</small>}</div>)}</div>
+        {detailGroup.work.notes&&<div className="daily-draft-note">ℹ️ {detailGroup.work.notes}</div>}
+        <div className="plan-glass-modal-foot">
+          <button type="button" className="daily-draft-pill-btn" onClick={()=>{setDetailWorkId('');openWaPreview([detailGroup])}}>Preview &amp; Copy WA</button>
+          <div className="row-actions"><button type="button" onClick={()=>{setDetailWorkId('');editDraft(detailGroup.work)}}>Edit</button><button type="button" className="primary" onClick={()=>setDetailWorkId('')}>Tutup</button></div>
+        </div>
+      </div>
+    </div>})()}
   </section>
 }

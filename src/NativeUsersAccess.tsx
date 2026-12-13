@@ -131,6 +131,7 @@ export default function NativeUsersAccess(){
  const [permissionSearch,setPermissionSearch]=useState(''),[permissionGroup,setPermissionGroup]=useState('all'),[onlyDirtyPermissions,setOnlyDirtyPermissions]=useState(false)
  const [permView,setPermView]=useState<'matrix'|'edit'>('matrix')
  const [showAddUser,setShowAddUser]=useState(false)
+ const [infoOpen,setInfoOpen]=useState(false)
  const [newUserDraft,setNewUserDraft]=useState({fullName:'',username:'',email:'',password:'',confirmPassword:'',role:'pengunjung' as NativeRegistrationRole})
  const debouncedQueryText=useDebouncedValue(queryText)
  const debouncedPermissionSearch=useDebouncedValue(permissionSearch)
@@ -303,22 +304,40 @@ export default function NativeUsersAccess(){
      <button type="button" onClick={refresh} disabled={busy}>↻ Refresh</button>
    </div>
    <div className="ua-stats">
-     {[{label:'Total Pengguna',value:users.length},{label:'Aktif',value:active},{label:'Nonaktif',value:users.length-active},{label:'Registrasi Pending',value:pending}].map(x=><div key={x.label}><small>{x.label}</small><strong>{x.value}</strong></div>)}
+     {[
+       {key:'all',label:'Total Pengguna',value:users.length,hint:'Lihat semua pengguna →',active:view==='users'&&statusFilter==='all',onClick:()=>{setView('users');setStatusFilter('all')}},
+       {key:'active',label:'Aktif',value:active,hint:'Filter akun aktif →',active:view==='users'&&statusFilter==='active',onClick:()=>{setView('users');setStatusFilter('active')}},
+       {key:'inactive',label:'Nonaktif',value:users.length-active,hint:'Filter akun nonaktif →',active:view==='users'&&statusFilter==='inactive',onClick:()=>{setView('users');setStatusFilter('inactive')}},
+       {key:'pending',label:'Registrasi Pending',value:pending,hint:'Buka persetujuan →',active:view==='registrations',onClick:()=>setView('registrations')},
+     ].map(x=><button key={x.key} type="button" className={'ua-stat-card ux-bounce-glass'+(x.active?' is-active':'')} onClick={x.onClick}><small>{x.label}</small><strong>{x.value}</strong><span className="ua-stat-hint">{x.hint}</span></button>)}
    </div>
-   <div className="ua-info"><strong>Role, tautan karyawan, persetujuan akun & permission dapat disimpan sekarang.</strong> Begitu Owner menekan Setujui pada tab Registrasi atau membuat akun baru, akun langsung aktif di Firestore dan bisa langsung masuk ke web. Izin <code>ubah_rekaman_final</code> hanya dapat diberikan oleh Owner dan tidak otomatis aktif untuk Admin.</div>
    {message&&<p role="status" className={'ua-message '+(error?'ua-error':'ua-ok')}>{message}</p>}
-   <PageTabs<'users'|'permissions'|'registrations'|'logs'>
-     ariaLabel="Pengelolaan pengguna"
-     className="ua-page-tabs"
-     value={view}
-     onChange={setView}
-     options={[
-       {value:'users',label:'Kelola Pengguna',badge:users.length,disabled:busy},
-       {value:'permissions',label:'Hak Akses Role',disabled:busy},
-       {value:'registrations',label:'Registrasi',badge:pending||undefined,disabled:busy},
-       {value:'logs',label:'Riwayat',disabled:busy},
-     ]}
-   />
+   <div className="ua-tabs-row">
+     <PageTabs<'users'|'permissions'|'registrations'|'logs'>
+       ariaLabel="Pengelolaan pengguna"
+       className="ua-page-tabs"
+       value={view}
+       onChange={setView}
+       options={[
+         {value:'users',label:'Kelola Pengguna',badge:users.length,disabled:busy},
+         {value:'permissions',label:'Hak Akses Role',disabled:busy},
+         {value:'registrations',label:'Registrasi',badge:pending||undefined,disabled:busy},
+         {value:'logs',label:'Riwayat',disabled:busy},
+       ]}
+     />
+     <div className={'ua-info-wrap'+(infoOpen?' is-open':'')} onMouseLeave={()=>setInfoOpen(false)}>
+       <button
+         type="button"
+         className="ua-info-btn ux-bounce-glass"
+         aria-label="Informasi penyimpanan role dan registrasi"
+         aria-expanded={infoOpen}
+         onClick={()=>setInfoOpen(open=>!open)}
+       >i</button>
+       <div className="ua-info-popover" role="tooltip">
+         <strong>Role, tautan karyawan, persetujuan akun &amp; permission dapat disimpan sekarang.</strong> Begitu Owner menekan Setujui pada tab Registrasi atau membuat akun baru, akun langsung aktif di Firestore dan bisa langsung masuk ke web. Izin <code>ubah_rekaman_final</code> hanya dapat diberikan oleh Owner dan tidak otomatis aktif untuk Admin.
+       </div>
+     </div>
+   </div>
    {view==='users'&&<section className="ua-pane">
      <div className="ua-section-bar">
        <div><h3>Daftar Pengguna</h3><p>Pilih role baru atau tautan karyawan lalu klik Simpan pada baris yang bersangkutan. Akun Owner terlindungi untuk role/status.</p></div>

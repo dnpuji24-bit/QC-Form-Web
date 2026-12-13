@@ -81,6 +81,10 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
   const[state,setState]=useState<DraftState>(initial),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[draggingId,setDraggingId]=useState(''),[persistedEdit,setPersistedEdit]=useState<PersistedEditContext|null>(()=>readPlanDraft<PersistedEditContext|null>(draftKey+'_saved_edit',null))
   const saveFeedbackRef=useRef<HTMLDivElement|null>(null),prefillHandledRef=useRef('')
   const [cancelTarget, setCancelTarget] = useState<DailyCancellationTarget | null>(null)
+  const [entrySubTab, setEntrySubTab] = useState<'entry'|'review'>('entry')
+  const [waPreviewText, setWaPreviewText] = useState('')
+  const [detailWorkId, setDetailWorkId] = useState('')
+  const [expandedDraftIds, setExpandedDraftIds] = useState<Record<string,boolean>>({})
 
   async function load(date=state.date){
     if(!firestoreDb||!date)return
@@ -154,6 +158,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
       dailyId:found?.id||source.dailyPlanId,dailySearch:found?dailyLabel(found):source.dailyPlanId,woSearch:found?.woNumber||source.woNumber||'',shift:source.shift,area:String(source.actualAreaHa),manpower:String(source.manpower||0),unitName:source.unitName||'',unitReady:String(source.unitReady||0),unitStandby:String(source.unitStandby||0),unitBreakdown:String(source.unitBreakdown||0),assistant:source.assistant||'',notes:source.notes||'',
       ...(composerRequest.mode==='edit-saved'?{persistedDocId:source.id,persistedActualReportId:source.actualReportId}:{})
     })
+    setEntrySubTab('entry')
     setState(current=>({...current,date:source.date,foreman:source.foreman||current.foreman,active:work,editingId:''}))
     if(composerRequest.mode==='edit-saved')setPersistedEdit({id:source.id,actualReportId:source.actualReportId,planningOrder:source.planningOrder,workGroupId:source.workGroupId,originalArea:source.actualAreaHa})
     else setPersistedEdit(null)
@@ -198,14 +203,31 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
     setState(current=>{const saved=cloneWork(current.active,false),next=current.editingId?current.works.map(work=>work.id===current.editingId?saved:work):[...current.works,saved];return{...current,works:next,active:blankWork(),editingId:''}})
     setMessage(state.editingId?'Draft Actual diperbarui.':'Actual ditambahkan ke Draft. Anda dapat menambah PID/Daily Plan berikutnya.')
   }
-  function editDraft(work:WorkDraft){setPersistedEdit(null);setState(current=>({...current,active:cloneWork(work,false),editingId:work.id}));setMessage('Draft Actual dimuat ke form untuk diedit.');requestAnimationFrame(()=>document.getElementById('actual-active-form')?.scrollIntoView({behavior:'smooth',block:'start'}))}
+  function editDraft(work:WorkDraft){setEntrySubTab('entry');setPersistedEdit(null);setState(current=>({...current,active:cloneWork(work,false),editingId:work.id}));setMessage('Draft Actual dimuat ke form untuk diedit.');requestAnimationFrame(()=>document.getElementById('actual-active-form')?.scrollIntoView({behavior:'smooth',block:'start'}))}
   function deleteDraft(id:string){if(!window.confirm('Hapus Actual ini dari draft?'))return;setState(current=>({...current,works:current.works.filter(work=>work.id!==id),editingId:current.editingId===id?'':current.editingId,active:current.editingId===id?blankWork():current.active}))}
   function duplicateDraft(work:WorkDraft){setState(current=>({...current,works:[...current.works,cloneWork(work,true)]}));setMessage('Draft Actual diduplikat.')}
   function moveDraft(id:string,direction:-1|1){setState(current=>{const index=current.works.findIndex(work=>work.id===id),target=index+direction;if(index<0||target<0||target>=current.works.length)return current;const next=[...current.works];[next[index],next[target]]=[next[target],next[index]];return{...current,works:next}})}
   function dropDraft(targetId:string){if(!draggingId||draggingId===targetId){setDraggingId('');return}setState(current=>{const source=current.works.find(work=>work.id===draggingId);if(!source)return current;const next=current.works.filter(work=>work.id!==draggingId),index=next.findIndex(work=>work.id===targetId);next.splice(index,0,source);return{...current,works:next}});setDraggingId('')}
 
   function draftTransfers(infos:WorkInfo[]):SavedActualRow[]{return infos.flatMap((info,index)=>{const selected=info.selected;if(!selected)return[];return[{id:'draft-'+info.work.id,actualReportId:'draft-'+info.work.id,workGroupId:info.work.id,planningOrder:state.works.findIndex(work=>work.id===info.work.id)+1,date:state.date,monthKey:state.date.slice(0,7),...actualShiftSnapshot(selected,info.work.shift||selected.shift),sourceType:selected.sourceType,dailyLinkStatus:'LINKED',monthlyLinkStatus:selected.monthlyPlanLineId?'LINKED':'NOT_APPLICABLE',dailyPlanId:selected.dailyPlanId,monthlyPlanLineId:selected.monthlyPlanLineId,companyCode:selected.companyCode,farm:selected.farm,pid:selected.pid,activity:selected.activity,actualAreaHa:info.area,plannedDailyAreaHa:selected.areaHa,dailyVarianceHa:selected.areaHa-info.area,manpower:planNum(info.work.manpower),unitName:info.work.unitName,unitReady:planNum(info.work.unitReady),unitStandby:planNum(info.work.unitStandby),unitBreakdown:planNum(info.work.unitBreakdown),foreman:state.foreman,assistant:info.work.assistant||'',notes:info.work.notes,materials:info.materials}]})}
-  async function copyWa(infos=draftInfos){if(!infos.length){setMessage('Belum ada Draft Actual untuk disalin ke WhatsApp.');return}const wa=actualPlansToWhatsApp(draftTransfers(infos));try{await navigator.clipboard.writeText(wa);setMessage('Draft Actual disalin ke clipboard. Tinggal paste ke WhatsApp.')}catch{window.prompt('Salin Actual berikut:',wa)}}
+  function openWaPreview(infos=draftInfos){
+    if(!infos.length){setMessage('Belum ada Draft Actual untuk disalin ke WhatsApp.');return}
+    setWaPreviewText(actualPlansToWhatsApp(draftTransfers(infos)))
+  }
+  async function copyWaFromModal(){
+    if(!waPreviewText)return
+    try{
+      await navigator.clipboard.writeText(waPreviewText)
+      setMessage('Draft Actual disalin ke clipboard. Tinggal paste ke WhatsApp.')
+    }catch{
+      const el=document.getElementById('actual-wa-preview-box') as HTMLTextAreaElement|null
+      if(el){el.focus();el.select();document.execCommand('copy');setMessage('Draft Actual disalin ke clipboard.')}
+      else window.prompt('Salin Actual berikut:',waPreviewText)
+    }
+  }
+  function toggleDraftExpanded(id:string){
+    setExpandedDraftIds(current=>({...current,[id]:current[id]===false}))
+  }
 
   async function checkDailyStillActive(db: NonNullable<typeof firestoreDb>, infos: WorkInfo[]) {
     const ids = new Set(infos.map(info => info.selected!.id))
@@ -330,7 +352,12 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
     <div className="section-head daily-entry-head"><div><h2>Input Actual Plan</h2></div><div className="row-actions"><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/><button type="button" className="plan-glyph danger" title="Reset draft Actual" aria-label="Reset draft Actual" onClick={clearAll} disabled={busy}><DailyActionIcon name="trash"/></button></div></div>
     {message&&<div ref={saveFeedbackRef} className="alert daily-save-feedback" role="status" aria-live="polite">{message}</div>}
 
-    <form id="actual-active-form" onSubmit={persistedEdit?savePersistedEdit:prefillAsEditor&&!state.editingId?saveInline:saveToDraft}
+    {!prefillAsEditor&&<div className="plan-entry-subtabs" role="tablist" aria-label="Submenu Input Actual Plan">
+      <button type="button" role="tab" aria-selected={entrySubTab==='entry'} className={entrySubTab==='entry'?'is-active':''} onClick={()=>setEntrySubTab('entry')}>Input Actual Plan</button>
+      <button type="button" role="tab" aria-selected={entrySubTab==='review'} className={entrySubTab==='review'?'is-active':''} onClick={()=>setEntrySubTab('review')}>Periksa Hasil Actual ({draftInfos.length})</button>
+    </div>}
+
+    <form id="actual-active-form" hidden={!prefillAsEditor&&entrySubTab!=='entry'} onSubmit={persistedEdit?savePersistedEdit:prefillAsEditor&&!state.editingId?saveInline:saveToDraft}
       className="panel plan-section daily-single-form actual-single-form">
       <div className="daily-form-toolbar"><h3>{persistedEdit?'Edit Actual Tersimpan':state.editingId?'Edit Draft Actual':'Isi hasil pekerjaan'}</h3>
         <span className="status-pill">{persistedEdit?'Actual ID tetap':'Draft otomatis'}</span></div>
@@ -389,13 +416,44 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
       </div>
     </form>
 
-    {(!prefillAsEditor||draftInfos.length>0)&&<section className="panel plan-section daily-draft-board">
-      <div className="plan-section-title"><div><span className="eyebrow">DRAFT ACTUAL</span><h3>Periksa Hasil Actual</h3><p className="muted">Belum disimpan ke database. Susun urutan, edit, duplikat, hapus, atau Copy WA sebelum simpan final.</p></div><div className="row-actions"><button type="button" onClick={()=>void copyWa()} disabled={!draftInfos.length}>Copy WA Semua</button><button type="button" className="primary" onClick={()=>void saveAll()} disabled={!draftInfos.length||busy}>{busy?'Menyimpan…':'Simpan Semua Actual'}</button></div></div>
-      {!draftInfos.length?<div className="daily-draft-empty">Belum ada Draft Actual. Isi form di atas lalu klik <strong>Simpan ke Draft</strong>.</div>:<>
+    {(!prefillAsEditor||draftInfos.length>0)&&<section className="panel plan-section daily-draft-board" hidden={!prefillAsEditor&&entrySubTab!=='review'}>
+      <div className="plan-section-title"><div><span className="eyebrow">DRAFT ACTUAL</span><h3>Periksa Hasil Actual</h3><p className="muted">Belum disimpan ke database. Susun urutan, periksa rincian, edit, duplikat, hapus, atau Copy WA sebelum simpan final.</p></div><div className="row-actions"><button type="button" onClick={()=>openWaPreview()} disabled={!draftInfos.length}>Preview &amp; Copy WA</button><button type="button" className="primary" onClick={()=>void saveAll()} disabled={!draftInfos.length||busy}>{busy?'Menyimpan…':'Simpan Semua Actual'}</button></div></div>
+      {!draftInfos.length?<div className="daily-draft-empty">Belum ada Draft Actual. Buka tab <strong>Input Actual Plan</strong> lalu klik <strong>Simpan ke Draft</strong>.</div>:<>
         <div className="plan-summary-grid daily-draft-summary"><div><span>Record</span><strong>{totals.records}</strong></div><div><span>Plan Harian</span><strong>{planHa(totals.planned)}</strong></div><div><span>Actual</span><strong>{planHa(totals.area)}</strong></div><div><span>Total HK</span><strong>{totals.manpower}</strong></div><div><span>Ready / BD / SB</span><strong>{totals.ready} / {totals.breakdown} / {totals.standby}</strong></div></div>
         {totalMaterials.length>0&&<div className="plan-material-summary">{totalMaterials.map(m=><span key={m.material+'|'+m.unit}>{m.material}<strong>{m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</strong></span>)}</div>}
-        <div className="daily-draft-shifts">{shifts.map(shift=><section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{draftInfos.filter(info=>(info.work.shift||info.selected?.shift||'-')===shift).length} actual</span></div><div className="daily-draft-card-list">{draftInfos.filter(info=>(info.selected?.shift||'-')===shift).map((info,index)=>{const globalIndex=draftInfos.findIndex(x=>x.work.id===info.work.id);return <article className={'daily-draft-card '+(draggingId===info.work.id?'is-dragging':'')} key={info.work.id} draggable onDragStart={()=>setDraggingId(info.work.id)} onDragEnd={()=>setDraggingId('')} onDragOver={e=>e.preventDefault()} onDrop={()=>dropDraft(info.work.id)}><div className="daily-draft-card-head"><div className="daily-draft-title-row"><span className="daily-drag-handle" title="Geser untuk mengubah urutan">☰</span><div><span className="eyebrow"># {index+1} · ACTUAL</span><h4>{info.selected?.activity||'-'} <small>({planHa(info.area)})</small></h4></div></div><div className="daily-order-actions" aria-label="Aksi draft Actual"><button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" onClick={()=>moveDraft(info.work.id,-1)} disabled={globalIndex===0}><DailyActionIcon name="up"/></button><button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" onClick={()=>moveDraft(info.work.id,1)} disabled={globalIndex===draftInfos.length-1}><DailyActionIcon name="down"/></button><button type="button" className="daily-icon-action wa" title="Copy ke WhatsApp" aria-label="Copy ke WhatsApp" onClick={()=>void copyWa([info])}><DailyActionIcon name="wa"/></button><button type="button" className="daily-icon-action" title="Duplikat" aria-label="Duplikat" onClick={()=>duplicateDraft(info.work)}><DailyActionIcon name="copy"/></button><button type="button" className="daily-icon-action" title="Edit" aria-label="Edit" onClick={()=>editDraft(info.work)}><DailyActionIcon name="edit"/></button><button type="button" className="daily-icon-action danger" title="Hapus" aria-label="Hapus" onClick={()=>deleteDraft(info.work.id)}><DailyActionIcon name="trash"/></button></div></div><div className="daily-draft-pids"><span>📍 {info.selected?.pid||'-'} <b>{planHa(info.area)}</b></span>{info.selected?.woNumber&&<small>WO <b>{info.selected.woNumber}</b> · Operation {info.selected.operationCode||'-'} · CoA {info.selected.coaCode||'-'} · Shift WO {info.selected.plannedShift||'-'} → Aktual {info.work.shift||info.selected.shift}</small>}</div><div className="daily-draft-details"><span>👷 Mandor <b>{state.foreman||'-'}</b></span><span>HK <b>{planNum(info.work.manpower)}</b></span><span>🚜 Alat <b>{info.work.unitName||'-'}</b></span><span>⚙️ 🟢{planNum(info.work.unitReady)} · 🔴{planNum(info.work.unitBreakdown)} · 🟡{planNum(info.work.unitStandby)}</span></div><PlannedUnits daily={info.selected}/>{info.materials.length>0&&<div className="daily-draft-materials">{info.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b> · {m.dosePerHa} {m.unit}/Ha · Tot {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</span>)}</div>}{info.work.notes&&<div className="daily-draft-note">ℹ️ {info.work.notes}</div>}</article>})}</div></section>)}</div>
+        <div className="daily-draft-shifts">{shifts.map(shift=><section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{draftInfos.filter(info=>(info.work.shift||info.selected?.shift||'-')===shift).length} actual</span></div><div className="daily-draft-card-list">{draftInfos.filter(info=>(info.work.shift||info.selected?.shift||'-')===shift).map((info,index)=>{const globalIndex=draftInfos.findIndex(x=>x.work.id===info.work.id);const isOpen=expandedDraftIds[info.work.id]!==false;return <article className={'daily-draft-card '+(draggingId===info.work.id?'is-dragging':'')} key={info.work.id} draggable onDragStart={()=>setDraggingId(info.work.id)} onDragEnd={()=>setDraggingId('')} onDragOver={e=>e.preventDefault()} onDrop={()=>dropDraft(info.work.id)}><div className="daily-draft-card-head"><div className="daily-draft-title-row"><span className="daily-drag-handle" title="Geser untuk mengubah urutan">☰</span><div><span className="eyebrow"># {index+1} · ACTUAL</span><h4>{info.selected?.activity||'-'} <small>({planHa(info.area)})</small></h4></div></div><div className="daily-order-actions" aria-label="Aksi draft Actual"><button type="button" className="daily-draft-pill-btn" onClick={()=>setDetailWorkId(info.work.id)}>Buka Rincian</button><button type="button" className="daily-draft-pill-btn" onClick={()=>toggleDraftExpanded(info.work.id)}>{isOpen?'Tutup ▲':'Detail ▼'}</button><button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" onClick={()=>moveDraft(info.work.id,-1)} disabled={globalIndex===0}><DailyActionIcon name="up"/></button><button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" onClick={()=>moveDraft(info.work.id,1)} disabled={globalIndex===draftInfos.length-1}><DailyActionIcon name="down"/></button><button type="button" className="daily-icon-action wa" title="Preview & Copy ke WhatsApp" aria-label="Preview & Copy ke WhatsApp" onClick={()=>openWaPreview([info])}><DailyActionIcon name="wa"/></button><button type="button" className="daily-icon-action" title="Duplikat" aria-label="Duplikat" onClick={()=>duplicateDraft(info.work)}><DailyActionIcon name="copy"/></button><button type="button" className="daily-icon-action" title="Edit" aria-label="Edit" onClick={()=>editDraft(info.work)}><DailyActionIcon name="edit"/></button><button type="button" className="daily-icon-action danger" title="Hapus" aria-label="Hapus" onClick={()=>deleteDraft(info.work.id)}><DailyActionIcon name="trash"/></button></div></div>{isOpen&&<><div className="daily-draft-pids"><span>📍 {info.selected?.pid||'-'} <b>{planHa(info.area)}</b></span>{info.selected?.woNumber&&<small>WO <b>{info.selected.woNumber}</b> · Operation {info.selected.operationCode||'-'} · CoA {info.selected.coaCode||'-'} · Shift WO {info.selected.plannedShift||'-'} → Aktual {info.work.shift||info.selected.shift}</small>}</div><div className="daily-draft-details"><span>👷 Mandor <b>{state.foreman||'-'}</b></span><span>👤 Asisten <b>{info.work.assistant||'-'}</b></span><span>HK <b>{planNum(info.work.manpower)}</b></span><span>🚜 Alat <b>{info.work.unitName||'-'}</b></span><span>⚙️ 🟢{planNum(info.work.unitReady)} · 🔴{planNum(info.work.unitBreakdown)} · 🟡{planNum(info.work.unitStandby)}</span></div><PlannedUnits daily={info.selected}/>{info.materials.length>0&&<div className="daily-draft-materials">{info.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b> · {m.dosePerHa} {m.unit}/Ha · Tot {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</span>)}</div>}{info.work.notes&&<div className="daily-draft-note">ℹ️ {info.work.notes}</div>}</>}</article>})}</div></section>)}</div>
       </>}
     </section>}
+
+    {waPreviewText&&<div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label="Preview Pesan WhatsApp Actual Plan" onClick={()=>setWaPreviewText('')}>
+      <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>
+        <div className="plan-glass-modal-head"><div><span className="eyebrow">FORMAT SIAP KIRIM WHATSAPP</span><h4>Preview Pesan Actual Plan</h4></div><button type="button" className="daily-icon-action" aria-label="Tutup" onClick={()=>setWaPreviewText('')}>×</button></div>
+        <textarea id="actual-wa-preview-box" className="plan-glass-wa-textarea" rows={12} value={waPreviewText} onChange={e=>setWaPreviewText(e.target.value)}/>
+        <div className="plan-glass-modal-foot">
+          <a href={'https://wa.me/?text='+encodeURIComponent(waPreviewText)} target="_blank" rel="noopener noreferrer" className="daily-draft-pill-btn">Buka WhatsApp ↗</a>
+          <div className="row-actions"><button type="button" onClick={()=>setWaPreviewText('')}>Tutup</button><button type="button" className="primary" onClick={()=>void copyWaFromModal()}>Salin Teks WA</button></div>
+        </div>
+      </div>
+    </div>}
+
+    {(()=>{const detailInfo=draftInfos.find(x=>x.work.id===detailWorkId);if(!detailInfo)return null;return <div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label="Rincian Hasil Input Actual Plan" onClick={()=>setDetailWorkId('')}>
+      <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>
+        <div className="plan-glass-modal-head"><div><span className="eyebrow">RINCIAN ACTUAL · SHIFT {detailInfo.work.shift||detailInfo.selected?.shift||'-'}</span><h4>{detailInfo.selected?.activity||'-'} ({planHa(detailInfo.area)})</h4></div><button type="button" className="daily-icon-action" aria-label="Tutup" onClick={()=>setDetailWorkId('')}>×</button></div>
+        <div className="plan-glass-detail-grid">
+          <div><span>Tanggal</span><strong>{state.date}</strong></div>
+          <div><span>PID / WO</span><strong>{detailInfo.selected?.pid||'-'} {detailInfo.selected?.woNumber?'· WO '+detailInfo.selected.woNumber:''}</strong></div>
+          <div><span>Plan vs Actual</span><strong>{planHa(detailInfo.selected?.areaHa||0)} → {planHa(detailInfo.area)}</strong></div>
+          <div><span>Mandor / Asisten</span><strong>{state.foreman||'-'} / {detailInfo.work.assistant||'-'}</strong></div>
+          <div><span>HK / Unit</span><strong>{planNum(detailInfo.work.manpower)} HK · {detailInfo.work.unitName||'-'}</strong></div>
+          <div><span>Ready / BD / SB</span><strong>🟢{planNum(detailInfo.work.unitReady)} · 🔴{planNum(detailInfo.work.unitBreakdown)} · 🟡{planNum(detailInfo.work.unitStandby)}</strong></div>
+        </div>
+        {detailInfo.materials.length>0&&<div className="daily-draft-materials">{detailInfo.materials.map(m=><span key={m.material+'|'+m.unit}><b>{m.material}</b> · {m.dosePerHa} {m.unit}/Ha · Tot {m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</span>)}</div>}
+        {detailInfo.work.notes&&<div className="daily-draft-note">ℹ️ {detailInfo.work.notes}</div>}
+        <div className="plan-glass-modal-foot">
+          <button type="button" className="daily-draft-pill-btn" onClick={()=>{setDetailWorkId('');openWaPreview([detailInfo])}}>Preview &amp; Copy WA</button>
+          <div className="row-actions"><button type="button" onClick={()=>{setDetailWorkId('');editDraft(detailInfo.work)}}>Edit</button><button type="button" className="primary" onClick={()=>setDetailWorkId('')}>Tutup</button></div>
+        </div>
+      </div>
+    </div>})()}
   </section>
 }

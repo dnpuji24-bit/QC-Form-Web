@@ -89,18 +89,18 @@
 }
 
 .qc-form-shell .unit-tab.active {
-  border-color: #1d4ed8;
+  border-color: var(--color-primary, #046645);
   background: #eff6ff;
-  color: #1d4ed8;
+  color: var(--color-primary, #046645);
 }
 
 .qc-form-shell .unit-tab.active span,
 .qc-form-shell .unit-tab.active small {
-  color: #1d4ed8;
+  color: var(--color-primary, #046645);
 }
 
 .qc-form-shell .unit-tab:focus-visible {
-  outline: 2px solid #1d4ed8;
+  outline: 2px solid var(--color-focus-ring, #33b88c);
   outline-offset: 1px;
 }
 
@@ -264,7 +264,7 @@
 }
 
 .qc-wo-details summary {
-  color: #1d4ed8;
+  color: var(--color-primary, #046645);
   font-size: .85rem;
 }
 
@@ -312,7 +312,7 @@
 }
 
 .plan-section-menu .ant-segmented-item:has(input:focus-visible) {
-  outline: 2px solid #1d4ed8;
+  outline: 2px solid var(--color-focus-ring, #33b88c);
   outline-offset: -2px;
 }
 
@@ -327,7 +327,7 @@
 }
 
 .plan-section-menu .ant-segmented-item-selected-text svg {
-  color: #1d4ed8;
+  color: var(--color-primary, #046645);
 }
 
 .plan-period-controls,
