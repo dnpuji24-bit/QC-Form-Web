@@ -45,6 +45,40 @@
     align-items: center;
     gap: 10px;
   }
+
+  /* Compact, Sleek Desktop Web Controls in Form QC */
+  .qc-form-shell .session-bar input:not([type="checkbox"]):not([type="radio"]),
+  .qc-form-shell .session-bar .ant-input,
+  .qc-form-shell .session-bar .ux-glass-trigger,
+  .qc-form-shell .form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .form-grid .ux-glass-trigger,
+  .qc-form-shell .qc-daily-link-grid .ux-glass-trigger,
+  .qc-form-shell .filling-row input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .filling-row .ux-glass-trigger,
+  .qc-form-shell .material-card input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .hold-row-react input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .downtime-row input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-records-page .qc-record-filters input:not([type="checkbox"]):not([type="radio"]),
+  .qc-records-page .qc-record-filters .ux-glass-trigger,
+  .cultivator-form .cultivator-identity input:not([type="checkbox"]):not([type="radio"]),
+  .cultivator-form .ux-glass-trigger,
+  .qc-settings-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-settings-page .ux-glass-trigger {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+  }
+
+  .cultivator-choices button {
+    width: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    height: 34px !important;
+    border-radius: 9px !important;
+    font-size: 0.98rem !important;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -52,7 +86,8 @@
   .ud-kpi-card:hover,
   .ua-stat-card:hover,
   .qc-records-kpi-card:hover,
-  .qc-section-jump-pill:hover {
+  .qc-section-jump-pill:hover,
+  .choice-group button:hover {
     will-change: transform;
   }
 

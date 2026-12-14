@@ -937,25 +937,25 @@ button.primary:hover,
   background: linear-gradient(180deg, var(--color-primary), var(--color-primary-active)) !important;
 }
 
-.filters input,
+.filters input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .filters select,
-.form-stack input,
+.form-stack input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .form-stack select,
-.form-grid input,
+.form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .form-grid select,
 .form-grid textarea,
 .panel textarea,
-.material-card input,
-.hold-row-react input,
-.session-bar input,
+.material-card input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.hold-row-react input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.session-bar input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .session-bar select,
-.filling-row input,
+.filling-row input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .filling-row select,
-.downtime-row input,
+.downtime-row input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .table-wrap select,
-.record-filters input,
+.record-filters input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .record-filters select {
-  min-height: 46px;
+  min-height: 40px;
   border: 1px solid var(--color-border) !important;
   border-radius: var(--radius-control) !important;
   background: var(--color-canvas) !important;

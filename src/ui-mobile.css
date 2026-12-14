@@ -74,8 +74,46 @@
   }
 
   .qc-section-jump-pill {
-    min-height: 40px;
-    padding: 6px 12px;
+    min-height: 38px;
+    padding: 5px 12px;
+  }
+
+  /* Compact-yet-touch-friendly Smartphone Form QC Controls */
+  .qc-form-shell .session-bar input:not([type="checkbox"]):not([type="radio"]),
+  .qc-form-shell .session-bar .ant-input,
+  .qc-form-shell .session-bar .ux-glass-trigger,
+  .qc-form-shell .form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .form-grid .ux-glass-trigger,
+  .qc-records-page .qc-record-filters .ux-glass-trigger,
+  .cultivator-form .ux-glass-trigger,
+  .qc-settings-page .ux-glass-trigger {
+    min-height: 40px !important;
+    height: auto !important;
+    padding: 7px 11px !important;
+    border-radius: 10px !important;
+    font-size: 13.5px !important;
+  }
+
+  .qc-form-shell .choice-group button {
+    min-height: 36px !important;
+    padding: 6px 11px !important;
+    font-size: 12.5px !important;
+  }
+
+  .qc-form-shell input[type="checkbox"],
+  .qc-form-shell .qc-multi-mode-controls input[type="checkbox"],
+  .qc-settings-page input[type="checkbox"],
+  .cultivator-form input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  .cultivator-choices button {
+    width: 38px !important;
+    min-height: 38px !important;
+    height: 38px !important;
   }
 }
 
