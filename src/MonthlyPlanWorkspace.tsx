@@ -41,11 +41,6 @@ export default function MonthlyPlanWorkspace({user,onOpenDailyPlan,onOpenActualS
     setRequestedView(next)
   },[])
 
-  const openEntry=useCallback(()=>{
-    setEntryMounted(true)
-    setRequestedView('entry')
-  },[])
-
   const handleEntryPeriodChange=useCallback((nextMonth:string,nextWeek:string)=>{
     if(/^\d{4}-\d{2}$/.test(nextMonth))setMonthKey(nextMonth)
     if((WEEKS as readonly string[]).includes(nextWeek)){
@@ -57,7 +52,7 @@ export default function MonthlyPlanWorkspace({user,onOpenDailyPlan,onOpenActualS
   const tabs=useMemo(()=>[
     ...(canPlan ? [{value: 'plan' as const, label: 'Plan per Periode'}] : []),
     ...(canPlan && editPlan ? [{value: 'entry' as const, label: '＋ Tambah Pekerjaan'}] : []),
-    ...(canImport ? [{value: 'import' as const, label: 'Update / Import Excel'}] : []),
+    ...(canPlan || canImport ? [{value: 'import' as const, label: 'Update / Import Excel'}] : []),
     ...(canImport ? [{value: 'sync' as const, label: 'Sinkron Master'}] : []),
     ...(canPlan ? [{value: 'pdf' as const, label: 'Laporan PDF'}] : []),
   ],[canPlan,editPlan,canImport])
@@ -113,8 +108,6 @@ export default function MonthlyPlanWorkspace({user,onOpenDailyPlan,onOpenActualS
         refreshKey={refreshKey}
         onOpenDailyPlan={onOpenDailyPlan}
         onOpenActualSource={onOpenActualSource}
-        onAddWork={editPlan?openEntry:undefined}
-        onOpenPdfReport={()=>setView('pdf')}
       />
     </div>}
 
@@ -131,7 +124,13 @@ export default function MonthlyPlanWorkspace({user,onOpenDailyPlan,onOpenActualS
     </div>}
 
     {view==='import'&&<div key="import" className="ui-view-transition">
-      {editImport?<MonthlyPlanImportPanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Excel dinonaktifkan.</div></div>}
+      <MonthlyPlanImportPanel
+        user={user}
+        selectedMonth={monthKey}
+        selectedWeek={week}
+        canUploadImport={editImport}
+        onImported={()=>setRefreshKey(x=>x+1)}
+      />
     </div>}
 
     {view==='sync'&&<div key="sync" className="ui-view-transition">

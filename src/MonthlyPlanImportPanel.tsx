@@ -1,13 +1,18 @@
-import { ChangeEvent, useMemo, useState } from 'react'
+import { ChangeEvent, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { getUserProfileDoc } from './userRepository'
 import * as XLSX from 'xlsx'
-import { collection, doc, getDocs, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
-import { firebaseAuth, firestoreDb } from './firebase'
+import { collection, doc, getDocs, query as fsQuery, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore'
+import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
 import { FALLBACK_COMPANIES, type CompanyRecord } from './companyMaster'
 import type { User } from './types'
-import { logExcelExchangeAudit } from './excelExchange'
+import { canEditAccess } from './accessControl'
+import { SCHEMA_MONTHLY_PLAN, logExcelExchangeAudit } from './excelExchange'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import { archiveExcelToPrivateStorage } from './qcExcelStorageClient'
+import YinYangRefreshButton from './YinYangRefreshButton'
 
-type Props={user:User}
+type Props={user:User;selectedMonth?:string;selectedWeek?:string;canUploadImport?:boolean;onImported?:()=>void}
 type SheetRow=Record<string,unknown>
 type ImportStatus='CREATE'|'UPDATE'|'NO_CHANGE'|'PROTECTED'
 type IssueLevel='ERROR'|'WARNING'|'INFO'
@@ -25,9 +30,17 @@ type ParsedPlan={
 type PreviewPlan=ParsedPlan&{importStatus:ImportStatus;changes:string[];previous?:Record<string,unknown>}
 type ParsedFile={fileName:string;plans:ParsedPlan[];issues:Issue[]}
 type FirestoreProfile={active?:boolean;role?:string;username?:string}
+type ExportPlanRow={
+  id:string;planLineId:string;woNumber:string;coaCode:string;operationCode:string;department:string;activityCode:string
+  plannedShift:string;plannedDate:string;year:number;monthKey:string;monthLabel:string;week:string;inputDate:string
+  startDate:string;endDate:string;companyCode:string;farm:string;pid:string;description:string;activity:string
+  targetAreaHa:number;manualActualAreaHa:number;variety:string;masterVariety:string;sourceStatus:string;stage:string
+  notes:string;type:string;activityCategory:string;cancelled:boolean;cancelReason:string;finished:boolean;finishReason:string
+}
 
 const MONTHS:Record<string,number>={jan:1,januari:1,feb:2,februari:2,mar:3,maret:3,apr:4,april:4,mei:5,may:5,jun:6,juni:6,jul:7,juli:7,agt:8,ags:8,agu:8,agustus:8,aug:8,sep:9,sept:9,september:9,okt:10,oktober:10,oct:10,nov:11,november:11,des:12,desember:12,dec:12}
 const REQUIRED_HEADERS=['Tahun','Bulan','Input Date','Start Date','End Date','Weekly','Plan ID Baru','Deskripsi','Paddock','Luas Target(Ha)','Variety','Activity','Keterangan']
+const EXPORT_WEEKS=['W1','W2','W3','W4'] as const
 
 function text(value:unknown){return value===null||value===undefined?'':String(value).trim()}
 function normalized(value:unknown){return text(value).toLowerCase().replace(/\s+/g,' ')}
@@ -35,6 +48,7 @@ function num(value:unknown){if(typeof value==='number'&&Number.isFinite(value))r
 function rowValue(row:SheetRow,...names:string[]){const lookup=new Map(Object.keys(row).map(key=>[normalized(key),row[key]]));for(const name of names){const value=lookup.get(normalized(name));if(value!==undefined)return value}return undefined}
 function pad(value:number){return String(value).padStart(2,'0')}
 function isoDate(year:number,month:number,day:number){if(!year||!month||day<1||day>31)return'';return`${year}-${pad(month)}-${pad(day)}`}
+function weekDates(monthKey:string,week:string){if(!/^\d{4}-\d{2}$/.test(monthKey))return{start:'',end:''};const[y,m]=monthKey.split('-').map(Number),last=new Date(y,m,0).getDate(),ranges:Record<string,[number,number]>={W1:[1,7],W2:[8,15],W3:[16,22],W4:[23,last]},range=ranges[week]||[1,last];return{start:monthKey+'-'+pad(range[0]),end:monthKey+'-'+pad(range[1])}}
 function dateFromValue(value:unknown,year:number,month:number){
   if(value instanceof Date&&!Number.isNaN(value.getTime()))return`${value.getFullYear()}-${pad(value.getMonth()+1)}-${pad(value.getDate())}`
   if(typeof value==='number'&&Number.isFinite(value)){
@@ -46,7 +60,6 @@ function dateFromValue(value:unknown,year:number,month:number){
   const parsed=new Date(raw);if(!Number.isNaN(parsed.getTime()))return`${parsed.getFullYear()}-${pad(parsed.getMonth()+1)}-${pad(parsed.getDate())}`
   return''
 }
-function statusFromSource(value:string){const key=normalized(value);if(key==='belum dikerjakan'||key==='belum dikerjakan.')return'PLANNED';if(key==='on progress'||key==='on_progress')return'ON_PROGRESS';if(key==='done'||key==='selesai')return'DONE';if(key==='cancelled'||key==='canceled'||key==='batal')return'CANCELLED';return value.trim().toUpperCase().replace(/\s+/g,'_')||'PLANNED'}
 function componentFromData(value:unknown):ActivityComponent[]{if(!Array.isArray(value))return[];return value.map((item,index)=>{const row=(item&&typeof item==='object'?item:{}) as Record<string,unknown>;return{sequence:num(row.sequence)||index+1,label:text(row.label)||`Bahan ${index+1}`,activeIngredient:text(row.activeIngredient),dosePerHa:num(row.dosePerHa),unit:text(row.unit)}}).filter(x=>x.activeIngredient&&x.dosePerHa>0)}
 function companyFromData(id:string,data:Record<string,unknown>):CompanyRecord{return{id,code:text(data.code||id).toUpperCase(),name:text(data.name),prefixes:Array.isArray(data.prefixes)?data.prefixes.map(x=>text(x).toUpperCase()).filter(Boolean):[],active:data.active!==false}}
 function planDocId(planLineId:string){return encodeURIComponent(planLineId.replaceAll('/','-')).slice(0,1400)}
@@ -54,6 +67,25 @@ function pidPrefix(pid:string){return text(pid).split('-')[0].toUpperCase()}
 function canonical(value:unknown):unknown{if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value as Record<string,unknown>).filter(([,v])=>v!==undefined).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,canonical(v)]));return value}
 function same(a:unknown,b:unknown){return JSON.stringify(canonical(a))===JSON.stringify(canonical(b))}
 function formatHa(value:number,digits=2){return`${new Intl.NumberFormat('id-ID',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value)} Ha`}
+function exportRowFromData(id:string,data:Record<string,unknown>):ExportPlanRow{
+  return{
+    id,planLineId:text(data.planLineId||data.planCode||id),woNumber:text(data.woNumber),coaCode:text(data.coaCode),
+    operationCode:text(data.operationCode),department:text(data.department),activityCode:text(data.activityCode),
+    plannedShift:text(data.plannedShift),plannedDate:text(data.plannedDate),year:num(data.year),
+    monthKey:text(data.monthKey||data.month),monthLabel:text(data.monthLabel),week:text(data.week).toUpperCase(),
+    inputDate:text(data.inputDate),startDate:text(data.startDate),endDate:text(data.endDate),
+    companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid).toUpperCase(),
+    description:text(data.description),activity:text(data.activity),targetAreaHa:num(data.targetAreaHa),
+    manualActualAreaHa:num(data.manualActualAreaHa),variety:text(data.variety),masterVariety:text(data.masterVariety),
+    sourceStatus:text(data.sourceStatus),stage:text(data.stage),notes:text(data.notes),type:text(data.type),
+    activityCategory:text(data.activityCategory),cancelled:data.cancelled===true,cancelReason:text(data.cancelReason),
+    finished:data.finished===true||text(data.sourceStatus).toUpperCase()==='FINISHED',finishReason:text(data.finishReason),
+  }
+}
+function isCancelledRow(row:ExportPlanRow){return row.cancelled||row.sourceStatus.toUpperCase().includes('CANCEL')}
+function isFinishedRow(row:ExportPlanRow){return row.finished||row.sourceStatus.toUpperCase()==='FINISHED'}
+function autoStatusRow(row:ExportPlanRow,actual:number){if(isCancelledRow(row)||isFinishedRow(row))return'DONE';if(actual<=0)return'PLANNED';if(actual<row.targetAreaHa-0.0001)return'ON PROGRESS';if(Math.abs(actual-row.targetAreaHa)<=0.0001)return'DONE';return'OVER ACTUAL'}
+function ExcelIcon(){return <svg className="monthly-excel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="3" width="14.5" height="18" rx="2.2" fill="currentColor" opacity=".18"/><path d="M11 6h7v2h-7zm0 4h7v2h-7zm0 4h7v2h-7z" fill="currentColor"/><rect x="2" y="5.5" width="10" height="13" rx="1.8" fill="currentColor"/><path d="m4.6 9 1.45 2.35L7.55 9h1.7l-2.3 3.48L9.4 16H7.62l-1.6-2.46L4.43 16H2.7l2.4-3.52L2.88 9z" fill="#fff"/></svg>}
 
 async function writerContext(appUser:User){
   const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum terkonfigurasi.')
@@ -62,6 +94,16 @@ async function writerContext(appUser:User){
   const profile=snap.data() as FirestoreProfile;if(profile.active!==true)throw new Error('Profil Firebase tidak aktif.')
   if(!['owner','asisten'].includes(profile.role||'')||!['owner','asisten'].includes(appUser.role))throw new Error('Role tidak memiliki izin import Monthly Plan.')
   return{db,username:profile.username||appUser.username}
+}
+
+async function roundTripWriterContext(appUser:User){
+  const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.')
+  await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady()
+  const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum aktif. Login ulang lalu coba lagi.')
+  const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil user tidak ditemukan.')
+  const p=snap.data() as Record<string,unknown>
+  if(p.active!==true||!canEditAccess(appUser,'data_plan_monthly'))throw new Error('Hak akses Edit Monthly Plan belum diberikan.')
+  return{db,username:text(p.username)||appUser.username}
 }
 
 async function loadMasterRefs():Promise<MasterRefs>{
@@ -131,9 +173,131 @@ async function compareFirestore(parsed:ParsedFile):Promise<PreviewPlan[]>{
   return parsed.plans.map(row=>{const previous=existing.get(row.docId);if(!previous)return{...row,importStatus:'CREATE' as ImportStatus,changes:[]};const changes=diffKeys(previous,row);if(!changes.length)return{...row,importStatus:'NO_CHANGE' as ImportStatus,changes:[],previous};if(text(previous.lastModifiedSource).toUpperCase()==='WEB')return{...row,importStatus:'PROTECTED' as ImportStatus,changes,previous};return{...row,importStatus:'UPDATE' as ImportStatus,changes,previous}})
 }
 
-export default function MonthlyPlanImportPanel({user}:Props){
+export default function MonthlyPlanImportPanel({user,selectedMonth,selectedWeek,canUploadImport=true,onImported}:Props){
+  const defaultMonth=selectedMonth||new Date().toISOString().slice(0,7)
+  const initialWeeks=selectedWeek&&EXPORT_WEEKS.includes(selectedWeek as typeof EXPORT_WEEKS[number])?[selectedWeek]:[...EXPORT_WEEKS]
+  const[exchangeMonth,setExchangeMonth]=useState(defaultMonth)
+  const[exchangeWeek,setExchangeWeek]=useState(selectedWeek||'ALL')
+  const[exchangeRows,setExchangeRows]=useState<ExportPlanRow[]>([])
+  const[exchangeBusy,setExchangeBusy]=useState(false)
+  const[exchangeMessage,setExchangeMessage]=useState('')
+  const[exportOpen,setExportOpen]=useState(false),[exporting,setExporting]=useState(false)
+  const[exportFrom,setExportFrom]=useState(defaultMonth),[exportTo,setExportTo]=useState(defaultMonth),[exportWeeks,setExportWeeks]=useState<string[]>(initialWeeks)
+
   const[parsed,setParsed]=useState<ParsedFile|null>(null),[preview,setPreview]=useState<PreviewPlan[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+  const canWriteMonthly=canEditAccess(user,'data_plan_monthly')
   const counts=useMemo(()=>({total:preview.length,create:preview.filter(x=>x.importStatus==='CREATE').length,update:preview.filter(x=>x.importStatus==='UPDATE').length,unchanged:preview.filter(x=>x.importStatus==='NO_CHANGE').length,protected:preview.filter(x=>x.importStatus==='PROTECTED').length,warnings:parsed?.issues.filter(x=>x.level==='WARNING').length||0,errors:parsed?.issues.filter(x=>x.level==='ERROR').length||0}),[preview,parsed])
+
+  useEffect(()=>{if(selectedMonth&&/^\d{4}-\d{2}$/.test(selectedMonth))setExchangeMonth(selectedMonth)},[selectedMonth])
+  useEffect(()=>{if(selectedWeek)setExchangeWeek(selectedWeek)},[selectedWeek])
+
+  async function loadExchangeRows(targetMonth=exchangeMonth){
+    if(!firestoreDb||!/^\d{4}-\d{2}$/.test(targetMonth))return
+    setExchangeBusy(true)
+    try{
+      const snap=await getDocs(fsQuery(collection(firestoreDb,'monthly_plans'),where('monthKey','==',targetMonth)))
+      const next=snap.docs
+        .filter(x=>(x.data() as Record<string,unknown>).deleted!==true)
+        .map(x=>exportRowFromData(x.id,x.data() as Record<string,unknown>))
+        .sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.planLineId.localeCompare(b.planLineId,undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+      setExchangeRows(next)
+    }catch(error){
+      setExchangeMessage(error instanceof Error?error.message:'Gagal memuat data Monthly Plan untuk ekspor Excel.')
+    }finally{
+      setExchangeBusy(false)
+    }
+  }
+  useEffect(()=>{void loadExchangeRows(exchangeMonth)},[exchangeMonth])
+
+  useEffect(()=>{
+    if(!exportOpen)return
+    const previousOverflow=document.body.style.overflow
+    document.body.style.overflow='hidden'
+    const handleKey=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!exporting)setExportOpen(false)}
+    document.addEventListener('keydown',handleKey)
+    return()=>{document.body.style.overflow=previousOverflow;document.removeEventListener('keydown',handleKey)}
+  },[exportOpen,exporting])
+
+  const filteredExchangeRows=useMemo(
+    ()=>exchangeWeek==='ALL'?exchangeRows:exchangeRows.filter(row=>row.week===exchangeWeek),
+    [exchangeRows,exchangeWeek],
+  )
+
+  const mapMonthlyExport=(row:ExportPlanRow)=>({
+    planLineId:row.planLineId,monthKey:row.monthKey,week:row.week||'W1',pid:row.pid,description:row.description||row.activity,activity:row.activity,targetAreaHa:row.targetAreaHa,
+    woNumber:row.woNumber,operationCode:row.operationCode,coaCode:row.coaCode,department:row.department,plannedShift:row.plannedShift||'ALL',plannedDate:row.plannedDate,
+    variety:row.variety||row.masterVariety,stage:row.stage,farm:row.farm,notes:row.notes,
+  })
+
+  async function importMonthlyFromExcel(importedRows:Array<Record<string,unknown>>){
+    const{db,username}=await roundTripWriterContext(user)
+    let applied=0,skipped=0
+    for(const item of importedRows){
+      const planLineId=text(item.planLineId)
+      const monthKey=text(item.monthKey)
+      const weekVal=text(item.week||'W1').toUpperCase()
+      const pidVal=text(item.pid).toUpperCase()
+      const descriptionVal=text(item.description)
+      const activityVal=text(item.activity)
+      const targetVal=num(item.targetAreaHa)
+      if(!planLineId||!/^\d{4}-\d{2}$/.test(monthKey)||!pidVal||!activityVal||targetVal<=0){skipped++;continue}
+      const docId=planDocId(planLineId)
+      const[y,m]=monthKey.split('-').map(Number)
+      const dates=weekDates(monthKey,weekVal)
+      const monthLabel=new Date(y,m-1,1).toLocaleString('id-ID',{month:'short'})
+      await setDoc(doc(db,'monthly_plans',docId),{
+        planLineId,year:y,monthNumber:m,monthKey,monthLabel,week:weekVal,startDate:dates.start,endDate:dates.end,
+        pid:pidVal,description:descriptionVal||activityVal,activity:activityVal,targetAreaHa:targetVal,
+        woNumber:text(item.woNumber),operationCode:text(item.operationCode),coaCode:text(item.coaCode),
+        department:text(item.department),plannedShift:text(item.plannedShift||'ALL'),plannedDate:text(item.plannedDate),
+        variety:text(item.variety),masterVariety:text(item.variety),stage:text(item.stage),farm:text(item.farm),
+        notes:text(item.notes),deleted:false,lastModifiedSource:'EXCEL_ROUNDTRIP',
+        updatedAt:serverTimestamp(),updatedBy:username,
+      },{merge:true})
+      applied++
+    }
+    await loadExchangeRows(exchangeMonth)
+    onImported?.()
+    return {applied,skipped,message:`Impor Monthly Plan selesai: ${applied} baris diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
+  }
+
+  function openExportDialog(){
+    setExportFrom(exchangeMonth);setExportTo(exchangeMonth)
+    setExportWeeks(exchangeWeek&&EXPORT_WEEKS.includes(exchangeWeek as typeof EXPORT_WEEKS[number])?[exchangeWeek]:[...EXPORT_WEEKS])
+    setExportOpen(true)
+  }
+  function toggleExportWeek(value:string){setExportWeeks(current=>current.includes(value)?current.filter(item=>item!==value):EXPORT_WEEKS.filter(item=>[...current,value].includes(item)))}
+
+  async function exportMonthlyExcel(){
+    if(!firestoreDb){setExchangeMessage('Firestore belum tersedia.');return}
+    if(!/^\d{4}-\d{2}$/.test(exportFrom)||!/^\d{4}-\d{2}$/.test(exportTo)){setExchangeMessage('Rentang bulan export tidak valid.');return}
+    if(exportFrom>exportTo){setExchangeMessage('Bulan Mulai tidak boleh setelah Bulan Sampai.');return}
+    if(!exportWeeks.length){setExchangeMessage('Pilih minimal satu Week untuk export.');return}
+    setExporting(true);setExchangeMessage('Menyiapkan Excel Monthly Plan '+exportFrom+' s.d. '+exportTo+'…')
+    try{
+      const planSnap=await getDocs(fsQuery(collection(firestoreDb,'monthly_plans'),where('monthKey','>=',exportFrom),where('monthKey','<=',exportTo)))
+      const selectedWeekSet=new Set(exportWeeks),planRows=planSnap.docs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).map(x=>exportRowFromData(x.id,x.data() as Record<string,unknown>)).filter(row=>selectedWeekSet.has(row.week.toUpperCase())).sort((a,b)=>a.monthKey.localeCompare(b.monthKey)||a.week.localeCompare(b.week,undefined,{numeric:true})||a.planLineId.localeCompare(b.planLineId,undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+      if(!planRows.length){setExchangeMessage('Tidak ada Monthly Plan pada rentang bulan dan Week yang dipilih.');setExportOpen(false);return}
+      const ids=[...new Set(planRows.map(row=>row.planLineId).filter(Boolean))],dailyDocs:any[]=[],actualDocs:any[]=[]
+      for(let i=0;i<ids.length;i+=30){const part=ids.slice(i,i+30),[d,a]=await Promise.all([getDocs(fsQuery(collection(firestoreDb,'daily_plans'),where('monthlyPlanLineId','in',part))),getDocs(fsQuery(collection(firestoreDb,'daily_reports'),where('monthlyPlanLineId','in',part)))]);dailyDocs.push(...d.docs);actualDocs.push(...a.docs)}
+      const scheduled=new Map<string,number>(),linkedActual=new Map<string,number>()
+      dailyDocs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).forEach(x=>{const d=x.data() as Record<string,unknown>,id=text(d.monthlyPlanLineId);if(id)scheduled.set(id,(scheduled.get(id)||0)+num(d.areaHa))})
+      actualDocs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).forEach(x=>{const d=x.data() as Record<string,unknown>,id=text(d.monthlyPlanLineId);if(id)linkedActual.set(id,(linkedActual.get(id)||0)+num(d.actualAreaHa))})
+      const exportRows=planRows.map(row=>{const dailyHa=scheduled.get(row.planLineId)||0,linkedHa=linkedActual.get(row.planLineId)||0,totalActual=linkedHa+row.manualActualAreaHa,cancelled=isCancelledRow(row),finished=isFinishedRow(row),closed=cancelled||finished,balance=closed?0:row.targetAreaHa-totalActual,progress=cancelled?100:row.targetAreaHa>0?totalActual/row.targetAreaHa*100:0,statusValue=autoStatusRow(row,totalActual);return[row.monthKey,row.week,row.planLineId,row.woNumber,row.operationCode,row.coaCode,row.department,row.plannedShift,row.plannedDate,row.activityCode,row.companyCode,row.farm,row.pid,row.description,row.activity,row.type,row.activityCategory,row.variety,row.masterVariety,row.stage,row.targetAreaHa,dailyHa,closed?0:row.targetAreaHa-dailyHa,linkedHa,row.manualActualAreaHa,totalActual,balance,Number(progress.toFixed(2)),statusValue,finished?'YA':'TIDAK',row.finishReason,cancelled?'YA':'TIDAK',row.cancelReason,row.startDate,row.endDate,row.notes]})
+      const headers=['Bulan','Week','Plan Line ID','Work Order (WO)','Operation Code','COA','Departement','Shift Rencana','Tanggal Rencana','Activity Code','Company','Farm','Paddock','Description','Activity','Type','Activity Category','Variety','Master Variety','Stage','Target (Ha)','Daily (Ha)','Sisa Belum Dijadwalkan (Ha)','Actual Linked (Ha)','Progress Manual (Ha)','Actual Total (Ha)','Balance (Ha)','Progress (%)','Status','Finished','Alasan Finish','Cancelled','Alasan Cancel','Start Date','End Date','Notes']
+      const sheet=XLSX.utils.aoa_to_sheet([headers,...exportRows]),workbook=XLSX.utils.book_new()
+      sheet['!cols']=headers.map(header=>({wch:/Description|Activity|Variety|Notes|Alasan/i.test(header)?24:/Plan Line|Paddock|Company|Status/i.test(header)?18:Math.min(22,Math.max(11,header.length+2))}))
+      sheet['!autofilter']={ref:'A1:'+XLSX.utils.encode_col(headers.length-1)+(exportRows.length+1)}
+      XLSX.utils.book_append_sheet(workbook,sheet,'Monthly Plan')
+      const weekLabel=exportWeeks.length===EXPORT_WEEKS.length?'ALL_WEEK':exportWeeks.join('-')
+      const fileName='Monthly_Plan_'+exportFrom+'_to_'+exportTo+'_'+weekLabel+'.xlsx'
+      XLSX.writeFile(workbook,fileName)
+      const workbookBytes=XLSX.write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer
+      const archived=await archiveExcelToPrivateStorage({direction:'export',pageKey:'monthly_plan',formatVersion:'v1',fileName,bytes:workbookBytes})
+      await logExcelExchangeAudit({user,modul:'monthly_plan',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:planRows.length,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})
+      setExportOpen(false);setExchangeMessage('Export Excel selesai: '+planRows.length+' Plan Line · '+exportFrom+' s.d. '+exportTo+' · '+weekLabel+'.')
+    }catch(error){setExchangeMessage(error instanceof Error?error.message:'Export Excel Monthly Plan gagal.')}finally{setExporting(false)}
+  }
 
   async function onFile(event:ChangeEvent<HTMLInputElement>){const file=event.target.files?.[0];if(!file)return;setBusy(true);setMessage('Membaca Monthly Plan dan Master Data…');try{const refs=await loadMasterRefs(),next=parseWorkbook(await file.arrayBuffer(),file.name,refs),nextPreview=await compareFirestore(next);setParsed(next);setPreview(nextPreview);setMessage(`Preview siap: ${next.plans.length} Plan Line; ${nextPreview.filter(x=>x.importStatus==='CREATE').length} CREATE / ${nextPreview.filter(x=>x.importStatus==='UPDATE').length} UPDATE / ${nextPreview.filter(x=>x.importStatus==='NO_CHANGE').length} NO CHANGE / ${nextPreview.filter(x=>x.importStatus==='PROTECTED').length} PROTECTED.`)}catch(error){setParsed(null);setPreview([]);setMessage(error instanceof Error?error.message:'File Monthly Plan gagal dibaca.')}finally{setBusy(false)}}
   async function refreshComparison(){if(!parsed)return;setBusy(true);setMessage('Membandingkan ulang dengan Firestore…');try{const next=await compareFirestore(parsed);setPreview(next);setMessage(`Perbandingan selesai: ${next.filter(x=>x.importStatus==='CREATE').length} CREATE / ${next.filter(x=>x.importStatus==='UPDATE').length} UPDATE / ${next.filter(x=>x.importStatus==='NO_CHANGE').length} NO CHANGE / ${next.filter(x=>x.importStatus==='PROTECTED').length} PROTECTED.`)}catch(error){setMessage(error instanceof Error?error.message:'Perbandingan gagal.')}finally{setBusy(false)}}
@@ -156,18 +320,77 @@ export default function MonthlyPlanImportPanel({user}:Props){
       await batch.commit()
       await logExcelExchangeAudit({user,modul:'monthly_plan',jenis:'impor',berkas:parsed.fileName,versiFormat:'v1',jumlahBaris:preview.length,jumlahGagal:counts.errors,status:counts.errors?'SEBAGIAN':'BERHASIL'})
       const next=await compareFirestore(parsed);setPreview(next)
+      await loadExchangeRows(exchangeMonth)
+      onImported?.()
       const remaining=next.filter(x=>x.importStatus==='CREATE'||x.importStatus==='UPDATE').length
       setMessage(`Import selesai. Ditulis ${writable.length} record (${counts.create} CREATE / ${counts.update} UPDATE). Verifikasi: ${next.filter(x=>x.importStatus==='NO_CHANGE').length} NO CHANGE, ${next.filter(x=>x.importStatus==='PROTECTED').length} PROTECTED${remaining?`, ${remaining} masih berbeda`:'. Firestore sinkron dengan file untuk record yang tidak dilindungi.'}`)
     }catch(error){setMessage(error instanceof Error?error.message:'Import Monthly Plan gagal.')}finally{setBusy(false)}
   }
 
+  const exportDialog=exportOpen?createPortal(<div className="monthly-export-backdrop" role="dialog" aria-modal="true" aria-label="Export Monthly Plan ke Excel" onMouseDown={event=>{if(event.target===event.currentTarget&&!exporting)setExportOpen(false)}}><div className="monthly-export-dialog" onMouseDown={event=>event.stopPropagation()}>
+    <div className="monthly-export-title"><div className="monthly-export-logo"><ExcelIcon/></div><div><span className="eyebrow">EXPORT MONTHLY PLAN</span><h3>Export ke Excel</h3><p>Pilih rentang bulan dan Week. Data diambil langsung dari Firestore, termasuk Daily, Actual, Balance, dan Status.</p></div><button type="button" className="monthly-export-close" disabled={exporting} onClick={()=>setExportOpen(false)} aria-label="Tutup">×</button></div>
+    <div className="monthly-export-range"><label><span>Bulan Mulai</span><input type="month" value={exportFrom} onChange={e=>setExportFrom(e.target.value)}/></label><label><span>Bulan Sampai</span><input type="month" value={exportTo} onChange={e=>setExportTo(e.target.value)}/></label></div>
+    <fieldset className="monthly-export-week-box"><legend>Week yang diexport</legend><div className="monthly-export-weeks">{EXPORT_WEEKS.map(item=><label className={exportWeeks.includes(item)?'selected':''} key={item}><input type="checkbox" checked={exportWeeks.includes(item)} onChange={()=>toggleExportWeek(item)}/><span>{item}</span></label>)}</div><div className="monthly-export-week-actions"><button type="button" onClick={()=>setExportWeeks([...EXPORT_WEEKS])}>Semua Week</button><button type="button" onClick={()=>setExportWeeks([])}>Kosongkan</button></div></fieldset>
+    <div className="monthly-export-note">Rentang bersifat inklusif. Contoh 2026-08 s.d. 2026-10 dengan W2 + W4 akan mengekspor W2 dan W4 dari ketiga bulan tersebut.</div>
+    <div className="monthly-export-actions"><button type="button" className="secondary" disabled={exporting} onClick={()=>setExportOpen(false)}>Batal</button><button type="button" className="monthly-excel-confirm" disabled={exporting||!exportWeeks.length} onClick={()=>void exportMonthlyExcel()}><ExcelIcon/>{exporting?'Menyiapkan Excel…':'Export Excel'}</button></div>
+  </div></div>,document.body):null
+
   return <section className="monthly-import-panel">
-    <div className="section-head monthly-subpanel-header"><div className="monthly-heading-main"><div className="monthly-eyebrow-row"><span className="monthly-eyebrow-pill">MONTHLY PLAN · IMPORT EXCEL</span></div><h2>Update / Import Excel</h2><p className="muted">Gunakan format Monthly Plan final. Plan ID Baru menjadi identitas record. Kolom Status, Luas Dikerjakan, dan Balance pada Excel tidak dipakai sebagai sumber progress; ketiganya dihitung dari Actual Plan yang linked. Data yang pernah diedit melalui Web tetap ditandai PROTECTED.</p></div></div>
-    <div className="panel monthly-import-upload-card">
-      <label className="monthly-file-label"><span>File Monthly Plan (.xlsx / .xls)</span><input type="file" accept=".xlsx,.xls" onChange={onFile} disabled={busy}/></label>
-      <div className="row-actions" style={{marginTop:14}}><button type="button" onClick={()=>void refreshComparison()} disabled={busy||!parsed}>Bandingkan Firestore</button><button type="button" className="primary" onClick={()=>void confirmImport()} disabled={busy||!parsed||!preview.length}>Confirm Import Firestore</button></div>
-      {message&&<div className="alert monthly-status-banner" style={{marginTop:14,whiteSpace:'pre-line'}}>{message}</div>}
+    {exportDialog}
+    <div className="section-head monthly-subpanel-header"><div className="monthly-heading-main"><div className="monthly-eyebrow-row"><span className="monthly-eyebrow-pill">MONTHLY PLAN · EXCEL EXCHANGE &amp; IMPORT</span></div><h2>Update / Import &amp; Ekspor Excel</h2><p className="muted">Kelola ekspor Excel per periode, unduh templat, impor balik bolak-balik, atau unggah berkas Monthly Plan final di satu tempat.</p></div></div>
+
+    <div className="panel monthly-import-exchange-card">
+      <div className="plan-section-title">
+        <div>
+          <span className="eyebrow">EKSPOR &amp; IMPOR BALIK EXCEL</span>
+          <h3>Ekspor, Templat &amp; Impor Balik — {exchangeMonth} · {exchangeWeek==='ALL'?'Semua Week':exchangeWeek}</h3>
+        </div>
+        <YinYangRefreshButton busy={exchangeBusy} label="Refresh" compact onClick={()=>void loadExchangeRows(exchangeMonth)}/>
+      </div>
+      <div className="monthly-period-bar monthly-import-period-bar">
+        <label className="monthly-period-field">
+          <span>Periode Bulan</span>
+          <input type="month" aria-label="Periode Bulan Ekspor" value={exchangeMonth} onChange={e=>{if(/^\d{4}-\d{2}$/.test(e.target.value))setExchangeMonth(e.target.value)}}/>
+        </label>
+        <label className="monthly-period-field">
+          <span>Week Tersaring</span>
+          <select aria-label="Week Tersaring" value={exchangeWeek} onChange={e=>setExchangeWeek(e.target.value)}>
+            <option value="ALL">Semua Week (W1–W4)</option>
+            {EXPORT_WEEKS.map(w=><option key={w} value={w}>{w}</option>)}
+          </select>
+        </label>
+        <div className="monthly-period-badge">
+          <span>DATA TERMUAT</span>
+          <strong>{exchangeRows.length} bulan ini · {filteredExchangeRows.length} tersaring</strong>
+        </div>
+      </div>
+      <div className="monthly-import-exchange-actions">
+        <ExcelExportMenu
+          schema={SCHEMA_MONTHLY_PLAN}
+          allRows={exchangeRows.map(mapMonthlyExport)}
+          filteredRows={filteredExchangeRows.map(mapMonthlyExport)}
+          user={user}
+          onStatus={setExchangeMessage}
+          onImportRows={canWriteMonthly?importMonthlyFromExcel:undefined}
+        />
+        <button type="button" className="monthly-excel-trigger" disabled={exporting} onClick={openExportDialog}><ExcelIcon/><span>Export Excel</span></button>
+      </div>
+      {exchangeMessage&&<div className="alert monthly-status-banner" style={{marginTop:12,whiteSpace:'pre-line'}}>{exchangeMessage}</div>}
     </div>
+
+    {canUploadImport?<div className="panel monthly-import-upload-card">
+      <div className="plan-section-title">
+        <div>
+          <span className="eyebrow">IMPORT FORMAT FINAL</span>
+          <h3>Upload Berkas Monthly Plan (.xlsx / .xls)</h3>
+          <p className="muted">Plan ID Baru menjadi identitas record. Kolom Status, Luas Dikerjakan, dan Balance pada Excel dihitung dari Actual Plan yang terhubung. Record yang pernah diedit dari Web otomatis dilindungi (PROTECTED).</p>
+        </div>
+      </div>
+      <label className="monthly-file-label"><span>File Monthly Plan (.xlsx / .xls)</span><input type="file" accept=".xlsx,.xls" onChange={onFile} disabled={busy}/></label>
+      <div className="row-actions" style={{marginTop:14}}><button type="button" className="monthly-secondary-cta" onClick={()=>void refreshComparison()} disabled={busy||!parsed}>Bandingkan Firestore</button><button type="button" className="primary monthly-primary-cta" onClick={()=>void confirmImport()} disabled={busy||!parsed||!preview.length}>Confirm Import Firestore</button></div>
+      {message&&<div className="alert monthly-status-banner" style={{marginTop:14,whiteSpace:'pre-line'}}>{message}</div>}
+    </div>:<div className="panel"><div className="alert">Mode Hanya Lihat: unggah Update / Import Excel dinonaktifkan, namun ekspor Excel tetap dapat digunakan di atas.</div></div>}
+
     {parsed&&<>
       <div className="cards monthly-import-kpi-strip" style={{marginTop:16}}>
         <button type="button" className="card monthly-kpi-card"><span>PLAN LINE</span><strong>{counts.total}</strong></button><button type="button" className="card monthly-kpi-card"><span>CREATE</span><strong>{counts.create}</strong></button><button type="button" className="card monthly-kpi-card"><span>UPDATE</span><strong>{counts.update}</strong></button><button type="button" className="card monthly-kpi-card"><span>NO CHANGE</span><strong>{counts.unchanged}</strong></button><button type="button" className="card monthly-kpi-card"><span>PROTECTED</span><strong>{counts.protected}</strong></button><button type="button" className="card monthly-kpi-card"><span>WARNING</span><strong>{counts.warnings}</strong></button><button type="button" className="card monthly-kpi-card"><span>ERROR</span><strong>{counts.errors}</strong></button>
