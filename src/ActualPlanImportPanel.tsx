@@ -1,12 +1,18 @@
-import { ChangeEvent, useMemo, useState } from 'react'
+import { ChangeEvent, useEffect, useMemo, useState } from 'react'
 import { getUserProfileDoc } from './userRepository'
 import * as XLSX from 'xlsx'
-import { collection, doc, getDocs, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDocs, query as fsQuery, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
-import { logExcelExchangeAudit } from './excelExchange'
+import { canEditAccess } from './accessControl'
+import ExcelExportMenu from './components/ExcelExportMenu'
+import PlanPeriodExcelExport from './PlanPeriodExcelExportPanel'
+import { SCHEMA_ACTUAL_PLAN, logExcelExchangeAudit } from './excelExchange'
+import { isQcActual } from './planActualStatus'
+import { witToday } from './witTime'
 
-type Props={user:User}
+type Props={user:User;selectedDate?:string;canUploadImport?:boolean;onImported?:()=>void}
+type ExchangeActualRow={actualReportId:string;dailyPlanId:string;date:string;shift:string;companyCode:string;farm:string;pid:string;woNumber:string;activity:string;actualAreaHa:number;plannedDailyAreaHa:number;dailyVarianceHa:number;manpower:number;unitName:string;foreman:string;sumber:string;notes:string}
 type ImportStatus='CREATE'|'UPDATE'|'NO_CHANGE'|'PROTECTED'
 type IssueLevel='ERROR'|'WARNING'|'INFO'
 type Issue={level:IssueLevel;item?:string;message:string}
@@ -157,10 +163,77 @@ function diffKeys(prev:Record<string,unknown>,r:ParsedActual){const a=existingSh
 async function compareFirestore(parsed:ParsedFile){if(!firestoreDb)throw new Error('Firestore belum tersedia.');const snap=await getDocs(collection(firestoreDb,'daily_reports')),existing=new Map(snap.docs.map(x=>[x.id,x.data() as Record<string,unknown>]));return parsed.rows.map(r=>{const previous=existing.get(r.docId);if(!previous)return{...r,importStatus:'CREATE' as ImportStatus,changes:[]};const changes=diffKeys(previous,r);if(!changes.length)return{...r,importStatus:'NO_CHANGE' as ImportStatus,changes,previous};if(text(previous.lastModifiedSource).toUpperCase()==='WEB')return{...r,importStatus:'PROTECTED' as ImportStatus,changes,previous};return{...r,importStatus:'UPDATE' as ImportStatus,changes,previous}})}
 function chunks<T>(items:T[],size:number){const out:T[][]=[];for(let i=0;i<items.length;i+=size)out.push(items.slice(i,i+size));return out}
 
-export default function ActualPlanImportPanel({user}:Props){
+export default function ActualPlanImportPanel({user,selectedDate,canUploadImport=true,onImported}:Props){
+  const[exchangeDate,setExchangeDate]=useState(selectedDate||witToday())
+  const[exchangeRows,setExchangeRows]=useState<ExchangeActualRow[]>([])
+  const[exchangeBusy,setExchangeBusy]=useState(false)
+  const[exchangeMessage,setExchangeMessage]=useState('')
   const[parsed,setParsed]=useState<ParsedFile|null>(null),[preview,setPreview]=useState<PreviewActual[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const isOwner=user.role==='owner'
+  const canImportActual=canUploadImport&&canEditAccess(user,'data_plan_actual_import')
   const counts=useMemo(()=>({total:preview.length,dailyLinked:preview.filter(x=>x.dailyLinkStatus==='LINKED').length,dailyPending:preview.filter(x=>x.dailyLinkStatus!=='LINKED').length,monthlyLinked:preview.filter(x=>x.monthlyPlanLineId).length,masterPending:preview.filter(x=>x.masterPending).length,monthly:preview.filter(x=>x.sourceType==='MONTHLY').length,adhoc:preview.filter(x=>x.sourceType==='ADHOC').length,support:preview.filter(x=>x.sourceType==='SUPPORT').length,create:preview.filter(x=>x.importStatus==='CREATE').length,update:preview.filter(x=>x.importStatus==='UPDATE').length,unchanged:preview.filter(x=>x.importStatus==='NO_CHANGE').length,protected:preview.filter(x=>x.importStatus==='PROTECTED').length,warnings:parsed?.issues.filter(x=>x.level==='WARNING').length||0,errors:parsed?.issues.filter(x=>x.level==='ERROR').length||0}),[preview,parsed])
+
+  useEffect(()=>{if(selectedDate)setExchangeDate(selectedDate)},[selectedDate])
+
+  async function loadExchangeRows(targetDate=exchangeDate){
+    if(!firestoreDb||!targetDate)return
+    setExchangeBusy(true)
+    try{
+      const snap=await getDocs(fsQuery(collection(firestoreDb,'daily_reports'),where('date','==',targetDate)))
+      const next:ExchangeActualRow[]=snap.docs
+        .filter(x=>(x.data() as Record<string,unknown>).deleted!==true)
+        .map(x=>{
+          const d=x.data() as Record<string,unknown>,fromQc=isQcActual(d),st=text(d.sourceType)
+          return{
+            actualReportId:text(d.actualReportId||x.id),dailyPlanId:text(d.dailyPlanId),
+            date:text(d.date),shift:text(d.shift),companyCode:text(d.companyCode).toUpperCase(),farm:text(d.farm),
+            pid:text(d.pid),woNumber:text(d.woNumber),activity:text(d.activity),
+            actualAreaHa:num(d.actualAreaHa),plannedDailyAreaHa:num(d.plannedDailyAreaHa),dailyVarianceHa:num(d.dailyVarianceHa),
+            manpower:num(d.manpower),unitName:text(d.unitName),foreman:text(d.foreman),
+            sumber:fromQc?'QC':(st==='HISTORICAL'?'impor':'manual'),notes:text(d.notes),
+          }
+        })
+        .sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+      setExchangeRows(next)
+    }catch(error){
+      setExchangeMessage(error instanceof Error?error.message:'Gagal memuat data Actual Plan untuk ekspor Excel.')
+    }finally{
+      setExchangeBusy(false)
+    }
+  }
+  useEffect(()=>{void loadExchangeRows(exchangeDate)},[exchangeDate])
+
+  async function importActualFromExcel(importedRows:Array<Record<string,unknown>>){
+    if(!canImportActual)throw new Error('Hak akses Impor Actual Plan belum diberikan.')
+    const{db,username}=await writerContext(user)
+    let applied=0,skipped=0
+    for(let i=0;i<importedRows.length;i+=400){
+      const batch=writeBatch(db)
+      let ops=0
+      for(const item of importedRows.slice(i,i+400)){
+        const rowDate=text(item.date),pid=text(item.pid).toUpperCase(),activity=text(item.activity)
+        if(!rowDate||!pid||!activity){skipped++;continue}
+        const actualReportId=text(item.actualReportId)||`AR-${rowDate.replaceAll('-','')}-RT-${Date.now().toString(36)}-${applied+1}`
+        const planned=num(item.plannedDailyAreaHa),actualArea=num(item.actualAreaHa)
+        const dailyPlanId=text(item.dailyPlanId)
+        batch.set(doc(db,'daily_reports',actualReportId),{
+          actualReportId,dailyPlanId,dailyLinkStatus:dailyPlanId?'LINKED':'NOT_FOUND',
+          date:rowDate,monthKey:rowDate.slice(0,7),year:Number(rowDate.slice(0,4))||0,
+          shift:text(item.shift)||'1',companyCode:text(item.companyCode).toUpperCase(),farm:text(item.farm),
+          pid,paddockRaw:pid,woNumber:text(item.woNumber),activity,
+          actualAreaHa:actualArea,areaUnit:'Ha',plannedDailyAreaHa:planned,dailyVarianceHa:planned-actualArea,
+          manpower:num(item.manpower),unitName:text(item.unitName),foreman:text(item.foreman),notes:text(item.notes),
+          deleted:false,sourceOrigin:'EXCEL_ROUNDTRIP',lastModifiedSource:'EXCEL_ROUNDTRIP',
+          updatedAt:serverTimestamp(),updatedBy:username,
+        },{merge:true})
+        ops++;applied++
+      }
+      if(ops)await batch.commit()
+    }
+    await loadExchangeRows(exchangeDate);onImported?.()
+    return {applied,skipped,message:`Impor Actual Plan selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
+  }
+
   async function onFile(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];if(!file)return;setBusy(true);setMessage('Membaca Actual Plan dan mencocokkan Daily Plan…');try{const refs=await loadRefs(),next=parseWorkbook(await file.arrayBuffer(),file.name,refs),p=await compareFirestore(next);setParsed(next);setPreview(p);setMessage('Preview siap: '+next.rows.length+' Actual; '+p.filter(x=>x.importStatus==='CREATE').length+' CREATE / '+p.filter(x=>x.importStatus==='UPDATE').length+' UPDATE / '+p.filter(x=>x.importStatus==='NO_CHANGE').length+' NO CHANGE / '+p.filter(x=>x.importStatus==='PROTECTED').length+' PROTECTED.')}catch(err){setParsed(null);setPreview([]);setMessage(err instanceof Error?err.message:'File Actual Plan gagal dibaca.')}finally{setBusy(false)}}
   async function refresh(){if(!parsed)return;setBusy(true);try{const p=await compareFirestore(parsed);setPreview(p);setMessage('Perbandingan selesai: '+p.filter(x=>x.importStatus==='CREATE').length+' CREATE / '+p.filter(x=>x.importStatus==='UPDATE').length+' UPDATE / '+p.filter(x=>x.importStatus==='NO_CHANGE').length+' NO CHANGE / '+p.filter(x=>x.importStatus==='PROTECTED').length+' PROTECTED.')}catch(err){setMessage(err instanceof Error?err.message:'Perbandingan gagal.')}finally{setBusy(false)}}
 
@@ -178,16 +251,76 @@ export default function ActualPlanImportPanel({user}:Props){
       for(const part of chunks(excelDocs,400)){const batch=writeBatch(db);part.forEach(item=>batch.delete(item.ref));await batch.commit()}
       if(parsed){const next=await compareFirestore(parsed);setPreview(next)}
       else setPreview([])
+      await loadExchangeRows(exchangeDate);onImported?.()
       setMessage('Hapus selesai: '+excelDocs.length+' Actual Plan asal Excel dihapus. Data Web dipertahankan. Sekarang file Actual Plan terbaru dapat diimport.')
     }catch(error){setMessage(error instanceof Error?error.message:'Gagal menghapus data Excel Actual Plan.')}finally{setBusy(false)}
   }
 
-  async function confirmImport(){if(!parsed||!preview.length)return;if(counts.errors){setMessage('Import diblokir karena masih ada '+counts.errors+' ERROR.');return}const writable=preview.filter(x=>x.importStatus==='CREATE'||x.importStatus==='UPDATE');if(!writable.length){setMessage('Tidak ada data yang perlu ditulis.');return}const ok=window.prompt('Akan menulis '+writable.length+' Actual Plan ke Daily Report. Record Daily Plan Pending tetap boleh masuk. Ketik IMPORT untuk lanjut.','');if(ok!=='IMPORT')return;setBusy(true);try{const{db,username}=await writerContext(user),batchId='AR-'+Date.now();for(const part of chunks(writable,400)){const batch=writeBatch(db);part.forEach(r=>{const prev=r.previous||{},payload:Record<string,unknown>={...importedShape(r),dailyCandidates:r.dailyCandidates,monthlyCandidates:r.monthlyCandidates,sourceRow:r.sourceRow,sourceOrigin:text(prev.sourceOrigin)||'EXCEL',lastModifiedSource:'EXCEL',sourceFileName:parsed.fileName,lastImportBatchId:batchId,importedAt:serverTimestamp(),updatedAt:serverTimestamp(),updatedBy:username};if(r.importStatus==='CREATE'){payload.createdAt=serverTimestamp();payload.createdBy=username}batch.set(doc(db,'daily_reports',r.docId),payload,{merge:true})});await batch.commit()}await setDoc(doc(db,'actual_plan_import_logs',batchId),{batchId,sourceFileName:parsed.fileName,total:preview.length,created:counts.create,updated:counts.update,unchanged:counts.unchanged,protected:counts.protected,dailyLinked:counts.dailyLinked,dailyPending:counts.dailyPending,monthlyLinked:counts.monthlyLinked,masterPending:counts.masterPending,warnings:counts.warnings,errors:counts.errors,importedBy:username,importedAt:serverTimestamp()});await logExcelExchangeAudit({user,modul:'actual_plan',jenis:'impor',berkas:parsed.fileName,versiFormat:'v1',jumlahBaris:preview.length,jumlahGagal:counts.errors,status:counts.errors?'SEBAGIAN':'BERHASIL'});const next=await compareFirestore(parsed);setPreview(next);setMessage('Import selesai. Ditulis '+writable.length+' Actual. Verifikasi: '+next.filter(x=>x.importStatus==='NO_CHANGE').length+' NO CHANGE, '+next.filter(x=>x.importStatus==='PROTECTED').length+' PROTECTED.')}catch(err){setMessage(err instanceof Error?err.message:'Import Actual Plan gagal.')}finally{setBusy(false)}}
-  return <section>
-    <div className="section-head"><div><div className="eyebrow">ACTUAL PLAN</div><h2>Update / Import Excel</h2><p className="muted">Actual disimpan sebagai Daily Report terpisah; Daily Plan dan Monthly Plan tidak diubah saat import. Link Daily Plan memprioritaskan Plan ID + kegiatan + paddock, lalu tanggal/shift/luas sebagai pembeda. Plan ID yang mengikuti pola Monthly juga dicocokkan langsung ke Monthly Plan.</p></div></div>
-    <div className="panel"><label><span>File Actual Plan (.xlsx / .xls)</span><input type="file" accept=".xlsx,.xls" onChange={onFile} disabled={busy}/></label><div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:14}}><button type="button" onClick={()=>void refresh()} disabled={busy||!parsed}>Bandingkan Firestore</button><button type="button" className="primary" onClick={()=>void confirmImport()} disabled={busy||!preview.length}>Confirm Import Firestore</button>{isOwner&&<button type="button" onClick={()=>void deleteExcelData()} disabled={busy} style={{borderColor:'#b91c1c',color:'#b91c1c'}}>Hapus Data Excel Actual Plan</button>}</div><p className="muted" style={{marginTop:10}}>Hapus Data Excel hanya menghapus Actual yang berasal dari import Excel. Actual yang dibuat langsung melalui Web tetap dipertahankan.</p>{message&&<div className="alert" style={{marginTop:14}}>{message}</div>}</div>
-    {parsed&&<><div className="cards" style={{marginTop:18}}><div className="card"><span>ACTUAL</span><strong>{counts.total}</strong></div><div className="card"><span>DAILY LINKED</span><strong>{counts.dailyLinked}</strong></div><div className="card"><span>DAILY PENDING</span><strong>{counts.dailyPending}</strong></div><div className="card"><span>MONTHLY LINKED</span><strong>{counts.monthlyLinked}</strong></div><div className="card"><span>MASTER PENDING</span><strong>{counts.masterPending}</strong></div><div className="card"><span>CREATE</span><strong>{counts.create}</strong></div><div className="card"><span>UPDATE</span><strong>{counts.update}</strong></div><div className="card"><span>NO CHANGE</span><strong>{counts.unchanged}</strong></div><div className="card"><span>PROTECTED</span><strong>{counts.protected}</strong></div><div className="card"><span>WARNING</span><strong>{counts.warnings}</strong></div><div className="card"><span>ERROR</span><strong>{counts.errors}</strong></div></div>
-    {parsed.issues.length>0&&<div className="panel" style={{marginTop:18}}><h3>Data Quality</h3><p className="muted">DAILY PLAN PENDING dan MONTHLY AMBIGUOUS adalah INFO dan tidak memblokir data historis.</p><div className="table-wrap"><table><thead><tr><th>Level</th><th>Item</th><th>Keterangan</th></tr></thead><tbody>{parsed.issues.slice(0,250).map((x,i)=><tr key={i}><td><strong>{x.level}</strong></td><td>{x.item||'-'}</td><td>{x.message}</td></tr>)}</tbody></table></div></div>}
-    <div className="panel" style={{marginTop:18}}><h3>Preview Actual</h3><div className="table-wrap"><table><thead><tr><th>Status</th><th>Actual ID</th><th>Tanggal</th><th>Plan ID Daily</th><th>Plan ID Legacy</th><th>PID</th><th>Kegiatan</th><th>Actual</th><th>Daily Plan</th><th>Monthly Plan</th><th>Mandor</th></tr></thead><tbody>{preview.slice(0,300).map(r=><tr key={r.docId}><td><strong>{r.importStatus}</strong></td><td>{r.actualReportId}</td><td>{r.date}</td><td>{r.dailySourcePlanIdRaw||'-'}</td><td>{r.monthlyLegacyPlanId||'-'}</td><td>{r.pid}</td><td>{r.activity}</td><td>{formatHa(r.actualAreaHa)}</td><td>{r.dailyLinkStatus}<br/><span className="muted">{r.dailyPlanId||'-'}</span></td><td>{r.monthlyLinkStatus}<br/><span className="muted">{r.monthlyPlanLineId||'-'}</span></td><td>{r.foreman||'-'}</td></tr>)}</tbody></table></div>{preview.length>300&&<p className="muted">Menampilkan 300 dari {preview.length} Actual.</p>}</div></>}
+  async function confirmImport(){if(!parsed||!preview.length)return;if(counts.errors){setMessage('Import diblokir karena masih ada '+counts.errors+' ERROR.');return}const writable=preview.filter(x=>x.importStatus==='CREATE'||x.importStatus==='UPDATE');if(!writable.length){setMessage('Tidak ada data yang perlu ditulis.');return}const ok=window.prompt('Akan menulis '+writable.length+' Actual Plan ke Daily Report. Record Daily Plan Pending tetap boleh masuk. Ketik IMPORT untuk lanjut.','');if(ok!=='IMPORT')return;setBusy(true);try{const{db,username}=await writerContext(user),batchId='AR-'+Date.now();for(const part of chunks(writable,400)){const batch=writeBatch(db);part.forEach(r=>{const prev=r.previous||{},payload:Record<string,unknown>={...importedShape(r),dailyCandidates:r.dailyCandidates,monthlyCandidates:r.monthlyCandidates,sourceRow:r.sourceRow,sourceOrigin:text(prev.sourceOrigin)||'EXCEL',lastModifiedSource:'EXCEL',sourceFileName:parsed.fileName,lastImportBatchId:batchId,importedAt:serverTimestamp(),updatedAt:serverTimestamp(),updatedBy:username};if(r.importStatus==='CREATE'){payload.createdAt=serverTimestamp();payload.createdBy=username}batch.set(doc(db,'daily_reports',r.docId),payload,{merge:true})});await batch.commit()}await setDoc(doc(db,'actual_plan_import_logs',batchId),{batchId,sourceFileName:parsed.fileName,total:preview.length,created:counts.create,updated:counts.update,unchanged:counts.unchanged,protected:counts.protected,dailyLinked:counts.dailyLinked,dailyPending:counts.dailyPending,monthlyLinked:counts.monthlyLinked,masterPending:counts.masterPending,warnings:counts.warnings,errors:counts.errors,importedBy:username,importedAt:serverTimestamp()});await logExcelExchangeAudit({user,modul:'actual_plan',jenis:'impor',berkas:parsed.fileName,versiFormat:'v1',jumlahBaris:preview.length,jumlahGagal:counts.errors,status:counts.errors?'SEBAGIAN':'BERHASIL'});const next=await compareFirestore(parsed);setPreview(next);await loadExchangeRows(exchangeDate);onImported?.();setMessage('Import selesai. Ditulis '+writable.length+' Actual. Verifikasi: '+next.filter(x=>x.importStatus==='NO_CHANGE').length+' NO CHANGE, '+next.filter(x=>x.importStatus==='PROTECTED').length+' PROTECTED.')}catch(err){setMessage(err instanceof Error?err.message:'Import Actual Plan gagal.')}finally{setBusy(false)}}
+
+  return <section className="plan-import-panel">
+    <div className="section-head plan-subpanel-header">
+      <div className="plan-modern-heading">
+        <div className="plan-eyebrow-row"><span className="plan-eyebrow-pill">ACTUAL PLAN · EXCEL</span></div>
+        <h2>Update / Import Excel</h2>
+        <p className="muted">Ekspor data Actual Plan, unduh templat, impor balik Excel, atau unggah file Actual Plan (.xlsx/.xls).</p>
+      </div>
+    </div>
+
+    <div className="panel plan-import-exchange-card">
+      <div className="section-head">
+        <div>
+          <div className="eyebrow">EKSPOR &amp; IMPOR BALIK EXCEL</div>
+          <h3>Ekspor, Templat &amp; Impor Balik Actual Plan</h3>
+          <p className="muted">Pilih tanggal Actual Plan untuk ekspor langsung atau gunakan Export Excel Rentang Periode untuk mengunduh banyak tanggal sekaligus.</p>
+        </div>
+      </div>
+      <div className="plan-import-period-bar">
+        <label className="plan-period-field">
+          <span>Tanggal Actual Plan</span>
+          <input type="date" value={exchangeDate} onChange={e=>setExchangeDate(e.target.value)} disabled={exchangeBusy}/>
+        </label>
+        <div className="plan-period-chip">
+          <span>DATA TERMUAT</span>
+          <strong>{exchangeBusy?'Memuat…':`${exchangeRows.length} baris`}</strong>
+        </div>
+      </div>
+      <div className="plan-import-exchange-actions">
+        <ExcelExportMenu
+          schema={SCHEMA_ACTUAL_PLAN}
+          allRows={exchangeRows}
+          filteredRows={exchangeRows}
+          user={user}
+          onStatus={setExchangeMessage}
+          onImportRows={canImportActual?importActualFromExcel:undefined}
+        />
+        <PlanPeriodExcelExport kind="actual" />
+      </div>
+      {exchangeMessage&&<div className="alert" style={{marginTop:12}}>{exchangeMessage}</div>}
+    </div>
+
+    {canUploadImport?<div className="panel plan-import-upload-card">
+      <div className="section-head">
+        <div>
+          <div className="eyebrow">UPLOAD FILE ACTUAL</div>
+          <h3>Impor File Actual Plan (.xlsx / .xls)</h3>
+          <p className="muted">Actual disimpan sebagai Daily Report terpisah; Daily Plan dan Monthly Plan tidak diubah saat import. Link Daily Plan memprioritaskan Plan ID + kegiatan + paddock.</p>
+        </div>
+      </div>
+      <label className="plan-upload-label"><span>File Actual Plan (.xlsx / .xls)</span><input type="file" accept=".xlsx,.xls" onChange={onFile} disabled={busy}/></label>
+      <div className="row-actions" style={{marginTop:14}}>
+        <button type="button" className="plan-secondary-cta ux-bounce-glass" onClick={()=>void refresh()} disabled={busy||!parsed}>Bandingkan Firestore</button>
+        <button type="button" className="plan-primary-cta ux-bounce-glass" onClick={()=>void confirmImport()} disabled={busy||!preview.length}>Confirm Import Firestore</button>
+        {isOwner&&<button type="button" className="plan-danger-cta ux-bounce-glass" onClick={()=>void deleteExcelData()} disabled={busy}>Hapus Data Excel Actual Plan</button>}
+      </div>
+      <p className="muted" style={{marginTop:10}}>Hapus Data Excel hanya menghapus Actual yang berasal dari import Excel. Actual yang dibuat langsung melalui Web tetap dipertahankan.</p>
+      {message&&<div className="alert" style={{marginTop:14}}>{message}</div>}
+    </div>:<div className="panel"><div className="alert">Mode Hanya Lihat: unggah file dan impor Actual Plan dinonaktifkan.</div></div>}
+
+    {parsed&&<>
+      <div className="plan-import-kpi-strip"><div className="plan-kpi-card"><span>ACTUAL</span><strong>{counts.total}</strong></div><div className="plan-kpi-card"><span>DAILY LINKED</span><strong>{counts.dailyLinked}</strong></div><div className="plan-kpi-card"><span>DAILY PENDING</span><strong>{counts.dailyPending}</strong></div><div className="plan-kpi-card"><span>MONTHLY LINKED</span><strong>{counts.monthlyLinked}</strong></div><div className="plan-kpi-card"><span>CREATE</span><strong>{counts.create}</strong></div><div className="plan-kpi-card"><span>UPDATE</span><strong>{counts.update}</strong></div><div className="plan-kpi-card"><span>NO CHANGE</span><strong>{counts.unchanged}</strong></div><div className="plan-kpi-card"><span>PROTECTED</span><strong>{counts.protected}</strong></div><div className="plan-kpi-card"><span>WARNING</span><strong>{counts.warnings}</strong></div><div className="plan-kpi-card"><span>ERROR</span><strong>{counts.errors}</strong></div></div>
+      {parsed.issues.length>0&&<div className="panel" style={{marginTop:16}}><h3>Data Quality</h3><p className="muted">DAILY PLAN PENDING dan MONTHLY AMBIGUOUS adalah INFO dan tidak memblokir data historis.</p><div className="table-wrap"><table><thead><tr><th>Level</th><th>Item</th><th>Keterangan</th></tr></thead><tbody>{parsed.issues.slice(0,250).map((x,i)=><tr key={i}><td><strong>{x.level}</strong></td><td>{x.item||'-'}</td><td>{x.message}</td></tr>)}</tbody></table></div></div>}
+      <div className="panel" style={{marginTop:16}}><h3>Preview Actual</h3><div className="table-wrap"><table><thead><tr><th>Status</th><th>Actual ID</th><th>Tanggal</th><th>Plan ID Daily</th><th>Plan ID Legacy</th><th>PID</th><th>Kegiatan</th><th>Actual</th><th>Daily Plan</th><th>Monthly Plan</th><th>Mandor</th></tr></thead><tbody>{preview.slice(0,300).map(r=><tr key={r.docId}><td><strong>{r.importStatus}</strong></td><td>{r.actualReportId}</td><td>{r.date}</td><td>{r.dailySourcePlanIdRaw||'-'}</td><td>{r.monthlyLegacyPlanId||'-'}</td><td>{r.pid}</td><td>{r.activity}</td><td>{formatHa(r.actualAreaHa)}</td><td>{r.dailyLinkStatus}<br/><span className="muted">{r.dailyPlanId||'-'}</span></td><td>{r.monthlyLinkStatus}<br/><span className="muted">{r.monthlyPlanLineId||'-'}</span></td><td>{r.foreman||'-'}</td></tr>)}</tbody></table></div>{preview.length>300&&<p className="muted">Menampilkan 300 dari {preview.length} Actual.</p>}</div>
+    </>}
   </section>
 }

@@ -118,6 +118,20 @@
     padding: 5px 12px !important;
     font-size: 13px !important;
   }
+
+  /* Daily & Actual Plan Desktop Controls (>= 800px) */
+  :is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  :is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger,
+  :is(.daily-plan-workspace, .actual-plan-workspace) input[readonly] {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    font-size: 13px !important;
+  }
+
+  .plan-import-period-bar {
+    grid-template-columns: minmax(180px, 240px) minmax(160px, 220px);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -131,7 +145,13 @@
   .monthly-activity-summary-card:hover,
   .monthly-icon-action:hover,
   .monthly-variety-chip:hover,
-  .monthly-add-work-button:hover {
+  .monthly-add-work-button:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .prd-page-tab:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .plan-primary-cta:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .plan-secondary-cta:hover,
+  .daily-pid-add-bottom:hover,
+  .daily-quick-actual-btn:hover {
     will-change: transform;
   }
 

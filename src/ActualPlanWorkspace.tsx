@@ -1,54 +1,101 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import ActualPlanImportPanel from './ActualPlanImportPanel'
 import ActualPlanListPanel from './ActualPlanListPanel'
 import ActualPlanWebEntryPanel from './ActualPlanWebEntryPanel'
 import type { ActualComposerRequest, SavedActualRow } from './actualPlanWorkspaceTypes'
 import type { User } from './types'
 import { canEditAccess, canViewAccess } from './accessControl'
-import PlanPeriodExcelExport from './PlanPeriodExcelExportPanel'
 import PlanInputScene, { type PlanShiftFilter, type PlanStatusFilter } from './PlanInputScene'
-import DailyActionIcon from './DailyPlanActionIcon'
 import PageTabs from './components/PageTabs'
+import { readPlanDraft } from './planInputUtils'
 import { witToday } from './witTime'
 
 type Props={user:User;prefillDailyPlanIds?:string[];jumpRequest?:{monthlyPlanLineId:string;actualReportIds:string[];label:string}|null}
-type View='plan'|'import'
+type View='plan'|'entry'|'review'|'import'
+
+function initialActualDraftCount(username:string){
+  const raw=readPlanDraft<{works?:unknown[]} | null>('plan_actual_web_draft_'+username,null)
+  return Array.isArray(raw?.works)?raw.works.length:0
+}
 
 export default function ActualPlanWorkspace({user,prefillDailyPlanIds=[],jumpRequest=null}:Props){
-  const[requestedView,setView]=useState<View>('plan')
-  // Mount on first use, then retain the draft when the form is collapsed.
-  const[editorOpen,setEditorOpen]=useState<boolean|null>(null)
+  const[requestedView,setRequestedView]=useState<View>('plan')
+  const[entryMounted,setEntryMounted]=useState(false)
+  const[draftCount,setDraftCount]=useState(()=>initialActualDraftCount(user.username))
   const[shift,setShift]=useState<PlanShiftFilter>('all'),[status,setStatus]=useState<PlanStatusFilter>('all')
   const[selectedDate,setSelectedDate]=useState(witToday())
   const[refreshKey,setRefreshKey]=useState(0)
   const[composerRequest,setComposerRequest]=useState<ActualComposerRequest>(null)
-  useEffect(()=>{if(prefillDailyPlanIds.length||jumpRequest)setView('plan');if(prefillDailyPlanIds.length)setEditorOpen(true)},[prefillDailyPlanIds.join('|'),jumpRequest?.monthlyPlanLineId,jumpRequest?.actualReportIds.join('|')])
 
-  function editActual(row:SavedActualRow){setView('plan');setSelectedDate(row.date);setEditorOpen(true);setComposerRequest({mode:'edit-saved',row})}
-  function duplicateActual(row:SavedActualRow){setView('plan');setSelectedDate(row.date);setEditorOpen(true);setComposerRequest({mode:'duplicate-saved',row})}
-  const canPlan=canViewAccess(user,'data_plan_actual'),editPlan=canEditAccess(user,'data_plan_actual'),canImport=canViewAccess(user,'data_plan_actual_import'),editImport=canEditAccess(user,'data_plan_actual_import')
+  const canPlan=canViewAccess(user,'data_plan_actual')
+  const editPlan=canEditAccess(user,'data_plan_actual')
+  const canImport=canViewAccess(user,'data_plan_actual_import')
+  const editImport=canEditAccess(user,'data_plan_actual_import')
+
+  const openView=useCallback((next:View)=>{
+    if(next==='entry'||next==='review')setEntryMounted(true)
+    setRequestedView(next)
+  },[])
+
+  useEffect(()=>{
+    if(prefillDailyPlanIds.length){openView('entry')}
+    else if(jumpRequest){setRequestedView('plan')}
+  },[prefillDailyPlanIds.join('|'),jumpRequest?.monthlyPlanLineId,jumpRequest?.actualReportIds.join('|'),openView])
+
+  function editActual(row:SavedActualRow){setSelectedDate(row.date);openView('entry');setComposerRequest({mode:'edit-saved',row})}
+  function duplicateActual(row:SavedActualRow){setSelectedDate(row.date);openView('entry');setComposerRequest({mode:'duplicate-saved',row})}
+  function changed(){setRefreshKey(x=>x+1)}
+
   if (!canPlan && !canImport) return null
-  const view = !canPlan ? 'import' : !canImport ? 'plan' : requestedView
-  return <section className="plan-subworkspace">
+
+  const availableViews:View[]=[
+    ...(canPlan ? ['plan' as const] : []),
+    ...(canPlan && editPlan ? ['entry' as const, 'review' as const] : []),
+    ...(canImport ? ['import' as const] : []),
+  ]
+  const view:View = availableViews.includes(requestedView) ? requestedView : availableViews[0]
+  const showScene = view !== 'import'
+
+  return <section className="plan-subworkspace actual-plan-workspace">
     <PageTabs<View>
       ariaLabel="Menu Actual Plan"
+      className="plan-sub-tabs"
       value={view}
-      onChange={setView}
+      onChange={openView}
       options={[
         ...(canPlan ? [{value: 'plan' as const, label: 'Actual per Tanggal'}] : []),
+        ...(canPlan && editPlan ? [
+          {value: 'entry' as const, label: 'Input Actual Plan'},
+          {value: 'review' as const, label: draftCount > 0 ? `Periksa Hasil Actual (${draftCount})` : 'Periksa Hasil Actual'},
+        ] : []),
         ...(canImport ? [{value: 'import' as const, label: 'Update / Import Excel'}] : []),
       ]}
     />
-    {view==='plan'?<PlanInputScene kind="actual" date={selectedDate} shift={shift} status={status}
-      onDate={date=>{setSelectedDate(date)}} onShift={setShift} onStatus={setStatus}
 
-      action={editPlan&&<button type="button" className={'plan-glyph '+(!editorOpen?'plan-primary':'')} aria-expanded={editorOpen===true}
-        aria-controls="actual-plan-editor" title={editorOpen?'Tutup form':'Tambah aktual'} aria-label={editorOpen?'Tutup form':'Tambah aktual'}
-        onClick={()=>setEditorOpen(open=>!open)}><DailyActionIcon name={editorOpen?'close':'plus'}/></button>}>
-      <div className="plan-period-export-row"><PlanPeriodExcelExport kind="actual" /></div>
-      {editPlan&&<div id="actual-plan-editor" className="plan-scene-editor" hidden={!editorOpen}>{editorOpen!==null&&<ActualPlanWebEntryPanel user={user} prefillDailyPlanIds={prefillDailyPlanIds} selectedDate={selectedDate} onDateChange={date=>{if(date)setSelectedDate(date)}} onSaved={()=>setRefreshKey(x=>x+1)} composerRequest={composerRequest} onComposerRequestHandled={()=>setComposerRequest(null)}/>}</div>}
-      {!editPlan&&<div className="alert">Mode Hanya Lihat: input dan perubahan Actual Plan dinonaktifkan.</div>}
-      <ActualPlanListPanel user={user} shiftFilter={shift} statusFilter={status} selectedDate={selectedDate} compact refreshKey={refreshKey} onEditActual={editActual} onDuplicateActual={duplicateActual} onChanged={()=>setRefreshKey(x=>x+1)} readOnly={!editPlan} jumpRequest={jumpRequest}/>
-    </PlanInputScene>:<><div className="plan-period-export-row"><PlanPeriodExcelExport kind="actual" /></div>{editImport?<ActualPlanImportPanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Update / Import Excel dinonaktifkan.</div></div>}</>}
+    {showScene ? <PlanInputScene kind="actual" date={selectedDate} shift={shift} status={status}
+      onDate={date=>{setSelectedDate(date)}} onShift={setShift} onStatus={setStatus}>
+      {editPlan && (entryMounted || view === 'entry' || view === 'review') && (
+        <div id="actual-plan-editor" className="plan-scene-editor" hidden={view !== 'entry' && view !== 'review'}>
+          <ActualPlanWebEntryPanel
+            user={user}
+            prefillDailyPlanIds={prefillDailyPlanIds}
+            selectedDate={selectedDate}
+            initialShift={shift==='2'?'2':'1'}
+            onDateChange={date=>{if(date)setSelectedDate(date)}}
+            onSaved={changed}
+            composerRequest={composerRequest}
+            onComposerRequestHandled={()=>setComposerRequest(null)}
+            activeSection={view==='review'?'review':'entry'}
+            onDraftCountChange={setDraftCount}
+            onRequestReviewTab={()=>openView('review')}
+            onRequestEntryTab={()=>openView('entry')}
+          />
+        </div>
+      )}
+      {view==='plan' && <>
+        {!editPlan&&<div className="alert">Mode Hanya Lihat: input dan perubahan Actual Plan dinonaktifkan.</div>}
+        <ActualPlanListPanel user={user} shiftFilter={shift} statusFilter={status} selectedDate={selectedDate} compact refreshKey={refreshKey} onEditActual={editActual} onDuplicateActual={duplicateActual} onChanged={changed} readOnly={!editPlan} jumpRequest={jumpRequest}/>
+      </>}
+    </PlanInputScene> : <ActualPlanImportPanel user={user} selectedDate={selectedDate} canUploadImport={editImport} onImported={changed}/>}
   </section>
 }

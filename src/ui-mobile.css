@@ -173,6 +173,38 @@
     padding: 7px 12px !important;
     font-size: 12.5px !important;
   }
+
+  /* Daily & Actual Plan Smartphone Controls (<= 799px) */
+  :is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  :is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger,
+  :is(.daily-plan-workspace, .actual-plan-workspace) input[readonly] {
+    min-height: 40px !important;
+    height: auto !important;
+    padding: 7px 11px !important;
+    font-size: 13.5px !important;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+  }
+
+  .plan-scene .daily-draft-summary.actual-saved-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .plan-import-period-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* 360px - 640px Smartphone Field Safety (PRD Fase 5) */
@@ -248,6 +280,26 @@
   }
 
   .monthly-save-actions .monthly-secondary-cta {
+    width: 100%;
+  }
+
+  /* Daily & Actual Plan 360px - 640px Smartphone Field Safety */
+  .plan-import-period-bar {
+    grid-template-columns: 1fr;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-single-form-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-single-form-actions button,
+  .plan-review-head-actions button,
+  .plan-draft-jump-footer button {
+    width: 100%;
+  }
+
+  .plan-review-head-actions {
     width: 100%;
   }
 }
