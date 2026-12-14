@@ -608,6 +608,82 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* --- Share to WhatsApp Buttons (Daily per Tanggal & Preview Modal) --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn,
+:is(.daily-plan-workspace, .actual-plan-workspace) .section-head button.daily-wa-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 10px;
+  border: 1px solid #128c45 !important;
+  background: linear-gradient(135deg, #1ea855 0%, #128c45 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(18, 140, 69, 0.24);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 8px 18px rgba(18, 140, 69, 0.3);
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn svg,
+.daily-shift-wa-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+}
+
+.daily-shift-title-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daily-shift-wa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(18, 140, 69, 0.34) !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: #117a3d !important;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 160ms ease, border-color 160ms ease;
+}
+
+.daily-shift-wa-btn:hover:not(:disabled) {
+  background: #e6faee !important;
+  border-color: #128c45 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-shift-wa-btn {
+  border-color: rgba(157, 225, 189, 0.42) !important;
+  background: rgba(20, 48, 37, 0.88) !important;
+  color: #b7f5d8 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-shift-wa-btn:hover:not(:disabled) {
+  background: rgba(31, 74, 56, 0.96) !important;
+  border-color: #9de1bd !important;
+}
+
 /* --- High-Contrast Accessibility Overrides (PRD Fase 4) --- */
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-sub-tabs.prd-page-tabs,
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-import-exchange-card,
@@ -627,6 +703,7 @@ html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .p
 }
 
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) button.plan-primary-cta,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn,
 html[data-contrast="high"] .plan-import-panel .plan-period-export-trigger {
   background: #000000 !important;
   color: #ffffff !important;
@@ -635,6 +712,7 @@ html[data-contrast="high"] .plan-import-panel .plan-period-export-trigger {
 }
 
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) button.plan-secondary-cta,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .daily-shift-wa-btn,
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action,
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger {
