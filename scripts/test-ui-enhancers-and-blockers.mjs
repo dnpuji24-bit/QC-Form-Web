@@ -290,6 +290,15 @@ test('Monthly Plan modern UI/UX layer adds dedicated sub-menus, preserves Deskto
   assert.match(enhancers, /if \(select\.closest\('\.monthly-plan-workspace'\)\) return/)
   assert.match(enhancers, /\.monthly-plan-workspace select/)
   assert.match(enhancers, /\.monthly-plan-workspace input\[list\]/)
+
+  const excelMenu = readFileSync(new URL('../src/components/ExcelExportMenu.tsx', import.meta.url), 'utf8')
+  assert.match(excelMenu, /className="excel-export-menu"/)
+  assert.match(excelMenu, /excel-menu-btn--export ux-bounce-glass/)
+  assert.match(excelMenu, /excel-menu-btn--import ux-bounce-glass/)
+  assert.match(excelMenu, /className="excel-menu-icon"/)
+  const prdCss = readFileSync(new URL('../src/prd-tokens.css', import.meta.url), 'utf8')
+  assert.match(prdCss, /html\[data-contrast="high"\] \.excel-export-menu button/)
+  assert.match(prdCss, /\.excel-export-menu button\.excel-menu-btn--import/)
 })
 
 
