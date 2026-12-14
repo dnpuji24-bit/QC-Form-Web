@@ -56,6 +56,10 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
   const[copyGroupKey,setCopyGroupKey]=useState(''),[groupCopyDate,setGroupCopyDate]=useState(new Date().toISOString().slice(0,10))
   const [cancelTarget, setCancelTarget] = useState<DailyCancellationTarget | null>(null)
   const [realizations,setRealizations]=useState<Map<string,{area:number;qc:boolean;manual:boolean}>|null>(null)
+  const [dispatchMap,setDispatchMap]=useState<Map<string,DispatchUnitForWA[]>>(()=>new Map())
+  const [waPreviewText,setWaPreviewText]=useState('')
+  const [waPreviewTitle,setWaPreviewTitle]=useState('Preview & Share Daily Plan ke WhatsApp')
+  const [waPreviewNote,setWaPreviewNote]=useState('')
   const [actualReadFailed,setActualReadFailed]=useState(false)
   const showActual=canViewAccess(user,'data_plan_actual')||canViewAccess(user,'data_plan_summary')
 
@@ -65,9 +69,10 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
     setBusy(true);setMessage('Memuat Daily Plan '+dateFilter+'…')
     setRealizations(null);setActualReadFailed(false)
     try{
-      const [planSnap,actualSnap]=await Promise.all([
+      const [planSnap,actualSnap,dispatchSnap]=await Promise.all([
         getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_plans'),where('date','==',dateFilter))),
         showActual?getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_reports'),where('date','==',dateFilter))).catch(()=>null):Promise.resolve(null),
+        getPlanDocsWithCache(fsQuery(collection(firestoreDb,'unit_assignments'),where('date','==',dateFilter))).catch(()=>null),
       ])
       if(actualSnap){
         const map=new Map<string,{area:number;qc:boolean;manual:boolean}>()
@@ -80,6 +85,18 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
         }
         setRealizations(map)
       }else if(showActual)setActualReadFailed(true)
+      const nextDispatch=new Map<string,DispatchUnitForWA[]>()
+      if(dispatchSnap){
+        for(const item of dispatchSnap.docs){
+          const d=item.data(),status=text(d.status)
+          if(status==='CANCELLED'||status==='REPLACED')continue
+          const groupKey=text(d.date)+'|'+text(d.shift)+'|'+text(d.workGroupId)
+          const codes=nextDispatch.get(groupKey)||[]
+          if(d.unitCode)codes.push({requirementId:text(d.requirementId)||'primary',unitCode:text(d.unitCode),unitName:text(d.unitName)})
+          nextDispatch.set(groupKey,codes)
+        }
+      }
+      setDispatchMap(nextDispatch)
       const next=planSnap.docs.filter(x=>x.data().deleted!==true).map(x=>({...rowFromData(x.id,x.data()),cancellation:dailyPlanCancellation(x.data())})).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||(a.planningOrder||999999)-(b.planningOrder||999999)||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
       setRows(next);setSelectedGroupKeys([]);setMessage(planSnap.metadata.fromCache?planOfflineMessage(dateFilter,next.length,'Daily'):'')
     }catch(error){setMessage(error instanceof Error?error.message:'Daily Plan gagal dimuat.')}finally{setBusy(false)}
@@ -113,6 +130,60 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
 
   function toggleGroup(groupKey:string){setSelectedGroupKeys(current=>current.includes(groupKey)?current.filter(x=>x!==groupKey):[...current,groupKey])}
   function toggleAll(){const keys=activeGroups.map(group=>group.groupKey),all=keys.length>0&&keys.every(key=>selectedGroupKeys.includes(key));setSelectedGroupKeys(all?[]:keys)}
+
+  function buildWaTextSync(targets:SavedDailyGroup[],overrideDispatch?:Map<string,DispatchUnitForWA[]>){
+    const map=overrideDispatch||dispatchMap
+    const transfers=targets.flatMap(group=>group.rows.map(row=>
+      asTransfer(row,map.get(row.date+'|'+row.shift+'|'+row.workGroupId)||[])))
+    return dailyPlansToWhatsApp(transfers)
+  }
+
+  function shareWaGroups(targets:SavedDailyGroup[],label?:string){
+    const activeTargets=targets.filter(group=>!group.rows.some(row=>row.cancellation))
+    if(!activeTargets.length){setMessage('Belum ada kegiatan aktif untuk dibagikan ke WhatsApp.');return}
+    const wa=buildWaTextSync(activeTargets)
+    if(!wa){setMessage('Teks WhatsApp kosong.');return}
+    const encoded=encodeURIComponent(wa)
+    const waUrl='https://wa.me/?text='+encoded
+    void navigator.clipboard?.writeText(wa).catch(()=>{})
+    if(encoded.length>4500){
+      setWaPreviewTitle(label?'Share ke WhatsApp · '+label:'Share Daily Plan ke WhatsApp')
+      setWaPreviewNote('Teks Daily Plan cukup panjang sehingga seluruh teks otomatis disalin ke clipboard. Klik Buka WhatsApp ↗ lalu paste jika teks terpotong di WhatsApp.')
+      setWaPreviewText(wa)
+      setMessage('Teks Daily Plan disalin ke clipboard. Silakan klik Buka WhatsApp pada jendela preview.')
+      return
+    }
+    const opened=window.open(waUrl,'_blank','noopener,noreferrer')
+    if(!opened){
+      setWaPreviewTitle(label?'Share ke WhatsApp · '+label:'Share Daily Plan ke WhatsApp')
+      setWaPreviewNote('Browser menahan pembukaan tab otomatis. Klik tombol Buka WhatsApp ↗ di bawah untuk langsung menuju WhatsApp.')
+      setWaPreviewText(wa)
+      setMessage('Klik Buka WhatsApp ↗ pada jendela preview untuk langsung membagikan Daily Plan.')
+      return
+    }
+    setMessage('WhatsApp dibuka untuk '+(label||activeTargets.length+' kegiatan')+'. Teks Daily Plan juga disalin ke clipboard.')
+  }
+
+  function openWaPreviewModal(targets:SavedDailyGroup[],label?:string){
+    const activeTargets=targets.filter(group=>!group.rows.some(row=>row.cancellation))
+    if(!activeTargets.length){setMessage('Pilih minimal satu kegiatan aktif untuk Preview WA.');return}
+    const wa=buildWaTextSync(activeTargets)
+    setWaPreviewTitle(label?'Preview & Share WA · '+label:'Preview & Share Daily Plan ke WhatsApp')
+    setWaPreviewNote('')
+    setWaPreviewText(wa)
+  }
+
+  async function copyWaFromModal(){
+    if(!waPreviewText)return
+    try{
+      await navigator.clipboard.writeText(waPreviewText)
+      setMessage('Teks Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')
+    }catch{
+      const el=document.getElementById('daily-saved-wa-preview-box') as HTMLTextAreaElement|null
+      if(el){el.focus();el.select();document.execCommand('copy');setMessage('Teks Daily Plan disalin ke clipboard.')}
+      else window.prompt('Salin Daily Plan berikut:',waPreviewText)
+    }
+  }
 
   async function copyWaGroups(targets:SavedDailyGroup[]){
     if(!targets.length){setMessage('Pilih minimal satu kegiatan untuk Copy WA.');return}
@@ -371,7 +442,22 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
           <span className="plan-count-badge">{visibleGroups.length} kegiatan · {scopedRows.length} PID</span>
         </div>
       </div>
-      <div className="row-actions"><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/></div>
+      <div className="row-actions">
+        <button
+          type="button"
+          className="daily-wa-share-btn ux-bounce-glass"
+          disabled={!activeGroups.length || busy}
+          title={selectedGroups.length ? `Share ${selectedGroups.length} kegiatan terpilih langsung ke WhatsApp` : 'Share semua Daily Plan aktif tanggal ini langsung ke WhatsApp'}
+          onClick={()=>shareWaGroups(
+            selectedGroups.length ? selectedGroups : activeGroups,
+            selectedGroups.length ? `${selectedGroups.length} kegiatan terpilih` : `Daily Plan ${selectedDate||''}`.trim(),
+          )}
+        >
+          <DailyActionIcon name="wa"/>
+          <span>{selectedGroups.length ? `Share ke WA (${selectedGroups.length})` : 'Share ke WA'}</span>
+        </button>
+        <YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/>
+      </div>
     </div>
     {message&&<div className="alert">{message}</div>}
     {(focusMonthlyPlanLineId||focusDailyPlanId)&&<div className="alert daily-monthly-focus"><div><strong>{focusDailyPlanId?'Dibuka dari Kalender Rekap':'Dibuka dari Monthly Plan'}</strong><span>{focusPid||'-'} · {focusDailyPlanId||focusMonthlyPlanLineId} · tanggal {selectedDate||'-'}</span></div><button type="button" onClick={onClearMonthlyFocus}>Tampilkan Semua Daily</button></div>}
@@ -383,18 +469,18 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
     <details className="plan-scene-extra"><summary>Aksi beberapa kegiatan</summary><div className="panel daily-bulk-actions compact-bulk-actions">
       <div><strong>{selectedGroups.length} activity dipilih</strong><span className="muted">{readOnly?'Mode hanya lihat':'Aksi massal berdasarkan group kegiatan'}</span></div>
       <div className="daily-bulk-action-stack">
-        <div className="row-actions daily-bulk-primary-actions"><button type="button" onClick={toggleAll}>{activeGroups.length&&activeGroups.every(group=>selectedGroupKeys.includes(group.groupKey))?'Batal Semua':'Pilih Semua'}</button>{onCopyToActual&&<button type="button" onClick={copyToActual} disabled={!selectedGroups.length}>Input Aktual</button>}<button type="button" onClick={()=>void copyWaGroups(selectedGroups)} disabled={!selectedGroups.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Salin tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyGroupsToDate(selectedGroups,copyDate)} disabled={!selectedGroups.length||busy}>Salin</button></>}</div>
+        <div className="row-actions daily-bulk-primary-actions"><button type="button" onClick={toggleAll}>{activeGroups.length&&activeGroups.every(group=>selectedGroupKeys.includes(group.groupKey))?'Batal Semua':'Pilih Semua'}</button>{onCopyToActual&&<button type="button" onClick={copyToActual} disabled={!selectedGroups.length}>Input Aktual</button>}<button type="button" className="daily-wa-share-btn" onClick={()=>shareWaGroups(selectedGroups,`${selectedGroups.length} kegiatan terpilih`)} disabled={!selectedGroups.length}>Share ke WA</button><button type="button" onClick={()=>openWaPreviewModal(selectedGroups,`${selectedGroups.length} kegiatan terpilih`)} disabled={!selectedGroups.length}>Preview WA</button><button type="button" onClick={()=>void copyWaGroups(selectedGroups)} disabled={!selectedGroups.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Salin tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyGroupsToDate(selectedGroups,copyDate)} disabled={!selectedGroups.length||busy}>Salin</button></>}</div>
         {!readOnly&&<div className="daily-bulk-selected-actions"><label><span>Pindah tanggal</span><input type="date" value={moveDate} onChange={e=>setMoveDate(e.target.value)}/></label><label><span>Shift tujuan</span><select value={moveShift} onChange={e=>setMoveShift(e.target.value)}><option value="KEEP">Tetap seperti asal</option>{moveShiftOptions.map(shift=><option key={shift} value={shift}>Shift {shift}</option>)}</select></label><button type="button" className="daily-bulk-move-button" onClick={()=>void moveSelectedGroups()} disabled={!selectedGroups.length||busy}>Pindahkan Dipilih</button><button type="button" className="daily-bulk-delete-button" onClick={()=>void deleteSelectedGroups()} disabled={!selectedGroups.length||busy}>Hapus Dipilih</button></div>}
       </div>
     </div></details>
 
-    <div className="daily-saved-shifts">{shifts.map(shift=>{const shiftGroups=visibleGroups.filter(group=>(group.shift||'-')===shift);return <section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{shiftGroups.length} kegiatan</span></div><div className="daily-draft-card-list">{shiftGroups.map((group,index)=>{const cancellation=group.rows.find(row=>row.cancellation)?.cancellation;const activeShift=groups.filter(item=>item.shift===group.shift&&!item.rows.some(row=>row.cancellation));const activeIndex=activeShift.indexOf(group);return <article className={'daily-draft-card '+(selectedGroupKeys.includes(group.groupKey)?'daily-saved-selected':'')} key={group.groupKey}>
+    <div className="daily-saved-shifts">{shifts.map(shift=>{const shiftGroups=visibleGroups.filter(group=>(group.shift||'-')===shift);const shiftActiveGroups=shiftGroups.filter(group=>!group.rows.some(row=>row.cancellation));return <section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><div className="daily-shift-title-actions"><span>{shiftGroups.length} kegiatan</span>{shiftActiveGroups.length>0&&<button type="button" className="daily-shift-wa-btn ux-bounce-glass" title={`Share semua kegiatan Shift ${shift} langsung ke WhatsApp`} onClick={()=>shareWaGroups(shiftActiveGroups,`Shift ${shift} (${selectedDate||''})`)}><DailyActionIcon name="wa"/><span>Share Shift {shift}</span></button>}</div></div><div className="daily-draft-card-list">{shiftGroups.map((group,index)=>{const cancellation=group.rows.find(row=>row.cancellation)?.cancellation;const activeShift=groups.filter(item=>item.shift===group.shift&&!item.rows.some(row=>row.cancellation));const activeIndex=activeShift.indexOf(group);return <article className={'daily-draft-card '+(selectedGroupKeys.includes(group.groupKey)?'daily-saved-selected':'')} key={group.groupKey}>
       <div className="daily-draft-card-head">
         <div className="daily-draft-title-row"><label className="daily-saved-select" title="Pilih kegiatan"><input type="checkbox" disabled={Boolean(cancellation)} checked={selectedGroupKeys.includes(group.groupKey)} onChange={()=>toggleGroup(group.groupKey)}/></label><div><span className="eyebrow"># {index+1} · {group.sourceType}</span><h4>{group.activity||group.description||'-'} <small>({formatHa(groupArea(group))})</small></h4></div></div>
         {!cancellation&&<div className="daily-saved-group-actions" aria-label="Aksi Daily Plan tersimpan">
           {!readOnly&&<button type="button" className="daily-icon-action" title="Naik" aria-label="Naik" disabled={activeIndex<=0||busy} onClick={()=>void moveGroup(group,-1)}><DailyActionIcon name="up"/></button>}
           {!readOnly&&<button type="button" className="daily-icon-action" title="Turun" aria-label="Turun" disabled={activeIndex>=activeShift.length-1||busy} onClick={()=>void moveGroup(group,1)}><DailyActionIcon name="down"/></button>}
-          <button type="button" className="daily-icon-action wa" title="Copy WA" aria-label="Copy WA" onClick={()=>void copyWaGroups([group])}><DailyActionIcon name="wa"/></button>
+          <button type="button" className="daily-icon-action wa" title="Share langsung ke WhatsApp" aria-label="Share ke WhatsApp" onClick={()=>shareWaGroups([group],group.activity||group.description)}><DailyActionIcon name="wa"/></button>
           {onCopyToActual&&<button type="button" className="daily-quick-actual-btn" title="Input aktual langsung masuk ke Actual Plan" aria-label="Input Aktual"
             disabled={busy} onClick={()=>onCopyToActual(group.rows.map(row=>row.dailyPlanId),group.groupKey)}>{realizations&&group.rows.some(row=>realizations.has(row.dailyPlanId))?'✓ Update Actual':'⚡ Input Actual'}</button>}
           {!readOnly&&<>
@@ -423,6 +509,26 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
       {renderActualEditor?.(group.groupKey)}
     </article>})}</div></section>})}</div>
     {!visibleGroups.length&&<div className="daily-draft-empty">{focusMonthlyPlanLineId?'Daily Plan terkait Monthly ini tidak ditemukan pada tanggal '+(selectedDate||'-')+'.':'Belum ada Daily Plan pada tanggal ini.'}</div>}
+    {waPreviewText&&<div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label={waPreviewTitle} onClick={()=>setWaPreviewText('')}>
+      <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>
+        <div className="plan-glass-modal-head">
+          <div><span className="eyebrow">FORMAT SIAP KIRIM WHATSAPP</span><h4>{waPreviewTitle}</h4></div>
+          <button type="button" className="daily-icon-action" aria-label="Tutup" onClick={()=>setWaPreviewText('')}>×</button>
+        </div>
+        {waPreviewNote&&<div className="alert" style={{marginBottom:10}}>{waPreviewNote}</div>}
+        <textarea id="daily-saved-wa-preview-box" className="plan-glass-wa-textarea" rows={12} value={waPreviewText} onChange={e=>setWaPreviewText(e.target.value)}/>
+        <div className="plan-glass-modal-foot">
+          <a href={'https://wa.me/?text='+encodeURIComponent(waPreviewText)} target="_blank" rel="noopener noreferrer" className="daily-wa-share-btn ux-bounce-glass">
+            <DailyActionIcon name="wa"/>
+            <span>Buka WhatsApp ↗</span>
+          </a>
+          <div className="row-actions">
+            <button type="button" className="plan-secondary-cta" onClick={()=>setWaPreviewText('')}>Tutup</button>
+            <button type="button" className="plan-primary-cta" onClick={()=>void copyWaFromModal()}>Salin Teks WA</button>
+          </div>
+        </div>
+      </div>
+    </div>}
     <SoftDeleteRestorePanel user={user} table="daily_plans" tableLabel="Daily Plan" onRestored={()=>void load()}/>
   </section>
 }

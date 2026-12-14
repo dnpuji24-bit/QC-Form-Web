@@ -337,6 +337,10 @@ test('Daily Plan and Actual Plan modern UI/UX layer provides 4 sub-menus, Shift 
   const dailyList = readFileSync(new URL('../src/DailyPlanListPanel.tsx', import.meta.url), 'utf8')
   assert.match(dailyList, /DAILY PLAN · DAILY PER TANGGAL/)
   assert.doesNotMatch(dailyList, /<ExcelExportMenu/)
+  assert.match(dailyList, /Share ke WA/)
+  assert.match(dailyList, /Share Shift/)
+  assert.match(dailyList, /https:\/\/wa\.me\/\?text=/)
+  assert.match(dailyList, /daily-wa-share-btn/)
 
   const dailyImp = readFileSync(new URL('../src/DailyPlanImportPanel.tsx', import.meta.url), 'utf8')
   assert.match(dailyImp, /<ExcelExportMenu/)
