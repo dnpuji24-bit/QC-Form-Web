@@ -79,6 +79,37 @@
     border-radius: 9px !important;
     font-size: 0.98rem !important;
   }
+
+  /* Monthly Plan Desktop Grids & Compact Controls */
+  .monthly-period-bar {
+    grid-template-columns: minmax(180px, 230px) minmax(180px, 230px) minmax(0, 1fr);
+  }
+
+  .monthly-period-bar.monthly-period-bar-pdf {
+    grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) auto;
+  }
+
+  .monthly-period-company-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .monthly-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .monthly-import-kpi-strip {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .monthly-plan-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  .monthly-plan-workspace .ant-input,
+  .monthly-plan-workspace .ux-glass-trigger,
+  .monthly-plan-workspace input[readonly] {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    font-size: 13px !important;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -87,7 +118,11 @@
   .ua-stat-card:hover,
   .qc-records-kpi-card:hover,
   .qc-section-jump-pill:hover,
-  .choice-group button:hover {
+  .choice-group button:hover,
+  .monthly-activity-summary-card:hover,
+  .monthly-icon-action:hover,
+  .monthly-variety-chip:hover,
+  .monthly-add-work-button:hover {
     will-change: transform;
   }
 
