@@ -228,9 +228,24 @@ export default function ActualPlanListPanel({user,selectedDate,compact=false,ref
 
   if(compact)return <section className="actual-period-saved">
     {jumpRequest&&<div className="actual-jump-banner"><span>Sumber Actual</span><strong>{jumpRequest.label}</strong><small>{jumpRequest.monthlyPlanLineId} · {rows.length} record ditampilkan</small></div>}
-    <div className="section-head compact-saved-head"><div><h3>{jumpRequest?'Actual Sumber · '+jumpRequest.label:'Hasil pekerjaan'}</h3><p className="muted">{filtered.length} record</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_ACTUAL_PLAN} allRows={rows.map(mapActualExport)} filteredRows={filtered.map(mapActualExport)} user={user} onStatus={setMessage} onImportRows={canImportActual?importActualFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>{void load();setCancellationRefresh(value=>value+1)}}/></div></div>
+    <div className="section-head compact-saved-head plan-list-header">
+      <div className="plan-modern-heading">
+        <div className="plan-eyebrow-row">
+          <span className="plan-eyebrow-pill">{jumpRequest?'ACTUAL PLAN · SUMBER ACTUAL':'ACTUAL PLAN · ACTUAL PER TANGGAL'}</span>
+          <span className="plan-count-badge">{filtered.length} record</span>
+        </div>
+        {jumpRequest&&<h3>Actual Sumber · {jumpRequest.label}</h3>}
+      </div>
+      <div className="row-actions"><YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>{void load();setCancellationRefresh(value=>value+1)}}/></div>
+    </div>
     {message&&<div className="alert">{message}</div>}
-    <div className="plan-summary-grid daily-draft-summary"><div><span>Luas aktual</span><strong>{ha(totals.area)}</strong></div><div><span>Tercatat</span><strong>{filtered.length}</strong></div><div><span>Total HK</span><strong>{totals.man}</strong></div></div>
+    <div className="plan-summary-grid daily-draft-summary actual-saved-kpi-grid">
+      <div><span>Luas aktual</span><strong>{ha(totals.area)}</strong></div>
+      <div><span>Tercatat</span><strong>{filtered.length}</strong></div>
+      <div><span>Daily Linked</span><strong>{totals.linked}</strong></div>
+      <div><span>Daily Pending</span><strong>{totals.pending}</strong></div>
+      <div><span>Total HK</span><strong>{totals.man}</strong></div>
+    </div>
     <details className="plan-scene-extra"><summary>Aksi beberapa hasil</summary>
     <div className="panel daily-bulk-actions compact-bulk-actions"><div><strong>{selectedRows.length} Actual dipilih</strong><span className="muted">{readOnly?'Mode hanya lihat':'Aksi massal untuk Actual tersimpan'}</span></div><div className="row-actions"><button type="button" onClick={toggleAll}>{filtered.length&&filtered.every(row=>selectedIds.includes(row.id))?'Batal Semua':'Pilih Semua'}</button><button type="button" onClick={()=>void copyWa(selectedRows)} disabled={!selectedRows.length}>Copy WA</button>{!readOnly&&<><label className="daily-copy-date"><span>Copy tanggal</span><input type="date" value={copyDate} onChange={e=>setCopyDate(e.target.value)}/></label><button type="button" onClick={()=>void copyRowsToDate(selectedRows,copyDate)} disabled={!selectedRows.length||busy}>Salin</button></>}</div></div></details>
     <div className="actual-saved-shifts">{shifts.map(shift=>{const shiftRows=filtered.filter(r=>(r.shift||'-')===shift);return <section key={shift} className="daily-draft-shift"><div className="daily-draft-shift-title"><strong>SHIFT {shift}</strong><span>{shiftRows.length} actual</span></div><div className="daily-draft-card-list">{shiftRows.map((r,index)=><article className={'daily-draft-card '+(selectedIds.includes(r.id)?'daily-saved-selected':'')} key={r.id}>

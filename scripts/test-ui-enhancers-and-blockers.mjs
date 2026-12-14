@@ -287,7 +287,7 @@ test('Monthly Plan modern UI/UX layer adds dedicated sub-menus, preserves Deskto
   assert.doesNotMatch(entry, /Estate/)
 
   const enhancers = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
-  assert.match(enhancers, /if \(select\.closest\('\.monthly-plan-workspace'\)\) return/)
+  assert.match(enhancers, /select\.closest\('\.monthly-plan-workspace/)
   assert.match(enhancers, /\.monthly-plan-workspace select/)
   assert.match(enhancers, /\.monthly-plan-workspace input\[list\]/)
 
@@ -299,6 +299,66 @@ test('Monthly Plan modern UI/UX layer adds dedicated sub-menus, preserves Deskto
   const prdCss = readFileSync(new URL('../src/prd-tokens.css', import.meta.url), 'utf8')
   assert.match(prdCss, /html\[data-contrast="high"\] \.excel-export-menu button/)
   assert.match(prdCss, /\.excel-export-menu button\.excel-menu-btn--import/)
+})
+
+test('Daily Plan and Actual Plan modern UI/UX layer provides 4 sub-menus, Shift 1/2 Liquid Glass, and Desktop/Smartphone isolation', () => {
+  const mainTsx = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+  const monthlyModIdx = mainTsx.indexOf("import './monthly-plan-modern.css'")
+  const dailyModIdx = mainTsx.indexOf("import './daily-actual-plan-modern.css'")
+  const desktopIdx = mainTsx.indexOf("import './ui-desktop.css'")
+  const mobileIdx = mainTsx.indexOf("import './ui-mobile.css'")
+  assert.ok(
+    dailyModIdx > monthlyModIdx && dailyModIdx < desktopIdx && desktopIdx < mobileIdx,
+    'daily-actual-plan-modern.css must sit between monthly-plan-modern.css and ui-desktop.css/ui-mobile.css',
+  )
+
+  const css = readFileSync(new URL('../src/daily-actual-plan-modern.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /@media\s*\(\s*max-width:/, 'daily-actual-plan-modern.css must keep smartphone breakpoints in ui-mobile.css')
+  assert.match(css, /\.plan-scene\[data-plan-scene="2"\]/)
+  assert.match(css, /\.ux-glass-menu\.is-dark-scene/)
+  assert.match(css, /html\[data-contrast="high"\]/)
+  assert.match(css, /width:\s*15px\s*!important/)
+  assert.match(css, /width:\s*32px\s*!important/)
+
+  const dailyWs = readFileSync(new URL('../src/DailyPlanWorkspace.tsx', import.meta.url), 'utf8')
+  assert.match(dailyWs, /daily-plan-workspace/)
+  assert.match(dailyWs, /Daily per Tanggal/)
+  assert.match(dailyWs, /Input Daily/)
+  assert.match(dailyWs, /Periksa Hasil Plan/)
+  assert.match(dailyWs, /Update \/ Import Excel/)
+
+  const actualWs = readFileSync(new URL('../src/ActualPlanWorkspace.tsx', import.meta.url), 'utf8')
+  assert.match(actualWs, /actual-plan-workspace/)
+  assert.match(actualWs, /Actual per Tanggal/)
+  assert.match(actualWs, /Input Actual Plan/)
+  assert.match(actualWs, /Periksa Hasil Actual/)
+  assert.match(actualWs, /Update \/ Import Excel/)
+
+  const dailyList = readFileSync(new URL('../src/DailyPlanListPanel.tsx', import.meta.url), 'utf8')
+  assert.match(dailyList, /DAILY PLAN · DAILY PER TANGGAL/)
+  assert.doesNotMatch(dailyList, /<ExcelExportMenu/)
+
+  const dailyImp = readFileSync(new URL('../src/DailyPlanImportPanel.tsx', import.meta.url), 'utf8')
+  assert.match(dailyImp, /<ExcelExportMenu/)
+  assert.match(dailyImp, /<PlanPeriodExcelExport kind="daily"/)
+  assert.match(dailyImp, /SCHEMA_DAILY_PLAN/)
+
+  const actualList = readFileSync(new URL('../src/ActualPlanListPanel.tsx', import.meta.url), 'utf8')
+  const actualCompactSlice = actualList.slice(actualList.indexOf('if(compact)return <section className="actual-period-saved">'), actualList.indexOf('return <section><div className="section-head">'))
+  assert.match(actualCompactSlice, /ACTUAL PLAN · ACTUAL PER TANGGAL/)
+  assert.doesNotMatch(actualCompactSlice, /<ExcelExportMenu/)
+
+  const actualImp = readFileSync(new URL('../src/ActualPlanImportPanel.tsx', import.meta.url), 'utf8')
+  assert.match(actualImp, /<ExcelExportMenu/)
+  assert.match(actualImp, /<PlanPeriodExcelExport kind="actual"/)
+  assert.match(actualImp, /SCHEMA_ACTUAL_PLAN/)
+
+  const enhancers = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
+  assert.match(enhancers, /\.daily-plan-workspace select/)
+  assert.match(enhancers, /\.actual-plan-workspace select/)
+  assert.match(enhancers, /\.daily-plan-workspace input\[list\]/)
+  assert.match(enhancers, /\.actual-plan-workspace input\[list\]/)
+  assert.match(enhancers, /is-dark-scene/)
 })
 
 

@@ -793,7 +793,7 @@ function enhanceGlossyWheelPickers() {
   })
   const selQuery = '.plan-grid select, .premium-record-filters select, .premium-inline-filters select, .monthly-period-bar select'
   document.querySelectorAll<HTMLSelectElement>(selQuery).forEach(select => {
-    if (select.closest('.monthly-plan-workspace')) return
+    if (select.closest('.monthly-plan-workspace, .daily-plan-workspace, .actual-plan-workspace')) return
     if (select.dataset.glossyWheel === '1' || select.disabled || select.multiple) return
     select.dataset.glossyWheel = '1'
     select.classList.add('qc-wheel-trigger')
@@ -897,6 +897,8 @@ function enhanceBounceGlassDropdowns() {
     '.qc-records-page select',
     '.qc-settings-page select',
     '.monthly-plan-workspace select',
+    '.daily-plan-workspace select',
+    '.actual-plan-workspace select',
   ].join(', ')
 
   document.querySelectorAll<HTMLSelectElement>(selector).forEach(sel => {
@@ -949,7 +951,8 @@ function enhanceBounceGlassDropdowns() {
       }
       closeActiveBounceMenu()
       const menu = document.createElement('div')
-      menu.className = 'ux-glass-menu open'
+      const inDarkScene = Boolean(trigger.closest('[data-plan-scene="2"]'))
+      menu.className = 'ux-glass-menu open' + (inDarkScene ? ' is-dark-scene' : '')
       menu.setAttribute('role', 'listbox')
       Array.from(sel.options).forEach((o, idx) => {
         const btn = document.createElement('button')
@@ -991,6 +994,8 @@ function enhanceGlassDatalistInputs() {
     '.qc-form-shell input[list]',
     '.qc-antd-dashboard input[list]',
     '.monthly-plan-workspace input[list]',
+    '.daily-plan-workspace input[list]',
+    '.actual-plan-workspace input[list]',
   ].join(', ')
 
   document.querySelectorAll<HTMLInputElement>(selector).forEach(input => {
@@ -1028,7 +1033,8 @@ function enhanceGlassDatalistInputs() {
 
       closeActiveBounceMenu()
       const menu = document.createElement('div')
-      menu.className = 'ux-glass-menu open'
+      const inDarkScene = Boolean(input.closest('[data-plan-scene="2"]'))
+      menu.className = 'ux-glass-menu open' + (inDarkScene ? ' is-dark-scene' : '')
       menu.setAttribute('role', 'listbox')
 
       if (matched.length) {
@@ -1141,6 +1147,16 @@ const CLICK_BOUNCE_SELECTOR = [
   '.monthly-primary-cta',
   '.monthly-secondary-cta',
   '.monthly-actual-source-chip',
+  '.daily-plan-workspace .prd-page-tab',
+  '.actual-plan-workspace .prd-page-tab',
+  '.daily-icon-action',
+  '.daily-draft-pill-btn',
+  '.daily-quick-actual-btn',
+  '.daily-pid-add-bottom',
+  '.plan-primary-cta',
+  '.plan-secondary-cta',
+  '.plan-danger-cta',
+  '.plan-period-export-trigger',
   '.ux-glass-trigger',
   '.ux-glass-option',
   '.ua-stat-card',
