@@ -241,6 +241,49 @@ test('Form QC modern UI/UX layer preserves Desktop vs Smartphone isolation and i
   assert.match(qcCss, /\.qc-form-shell \.choice-group button/)
 })
 
+test('Monthly Plan modern UI/UX layer adds dedicated sub-menus, preserves Desktop/Smartphone isolation, and applies Liquid Glass UX', () => {
+  const mainTsx = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+  const qcModIdx = mainTsx.indexOf("import './qc-form-modern.css'")
+  const monthlyModIdx = mainTsx.indexOf("import './monthly-plan-modern.css'")
+  const desktopIdx = mainTsx.indexOf("import './ui-desktop.css'")
+  const mobileIdx = mainTsx.indexOf("import './ui-mobile.css'")
+  assert.ok(
+    monthlyModIdx > qcModIdx && monthlyModIdx < desktopIdx && desktopIdx < mobileIdx,
+    'monthly-plan-modern.css must sit between qc-form-modern.css and ui-desktop.css/ui-mobile.css',
+  )
+
+  const monthlyCss = readFileSync(new URL('../src/monthly-plan-modern.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(monthlyCss, /@media\s*\(\s*max-width:/, 'monthly-plan-modern.css must keep smartphone breakpoints in ui-mobile.css')
+  assert.match(monthlyCss, /html\[data-contrast="high"\]\s+\.monthly-plan-workspace/)
+  assert.match(monthlyCss, /\.monthly-plan-workspace input\[type="checkbox"\]/)
+  assert.match(monthlyCss, /\.monthly-icon-action/)
+
+  const workspace = readFileSync(new URL('../src/MonthlyPlanWorkspace.tsx', import.meta.url), 'utf8')
+  assert.match(workspace, /monthly-plan-workspace/)
+  assert.match(workspace, /Plan per Periode/)
+  assert.match(workspace, /Tambah Pekerjaan/)
+  assert.match(workspace, /Update \/ Import Excel/)
+  assert.match(workspace, /Sinkron Master/)
+  assert.match(workspace, /Laporan PDF/)
+  assert.match(workspace, /<MonthlyPlanPdfReport/)
+
+  const list = readFileSync(new URL('../src/MonthlyPlanListPanel.tsx', import.meta.url), 'utf8')
+  assert.match(list, /MONTHLY PLAN · PLAN PER PERIODE/)
+  assert.match(list, /monthly-primary-cta/)
+  assert.match(list, /monthly-pdf-trigger/)
+
+  const entry = readFileSync(new URL('../src/MonthlyPlanWebEntryPanel.tsx', import.meta.url), 'utf8')
+  assert.match(entry, /MONTHLY PLAN · BATCH INPUT/)
+  assert.match(entry, /monthly-work-num-badge/)
+  assert.doesNotMatch(entry, /Estate/)
+
+  const enhancers = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
+  assert.match(enhancers, /if \(select\.closest\('\.monthly-plan-workspace'\)\) return/)
+  assert.match(enhancers, /\.monthly-plan-workspace select/)
+  assert.match(enhancers, /\.monthly-plan-workspace input\[list\]/)
+})
+
+
 
 
 

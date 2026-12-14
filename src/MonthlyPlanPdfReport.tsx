@@ -199,9 +199,9 @@ export default function MonthlyPlanPdfReport({monthKey}:{monthKey:string}){
     }catch(e){setError(e instanceof Error?e.message:'PDF gagal dibuat.')}
     finally{setPrinting(false)}
   }
-  return <section id="monthly-plan-pdf-report" className="panel" style={{marginTop:16,scrollMarginTop:24}}>
+  return <section id="monthly-plan-pdf-report" className="panel monthly-pdf-panel" style={{marginTop:16,scrollMarginTop:24}}>
     <div className="section-head" style={{gap:12,alignItems:'center'}}>
-      <div><div className="eyebrow">MONTHLY REPORT</div><h3>Monthly Plan PDF</h3><p className="muted">Laporan ringkas target, aktual, dan pemakaian bahan · {monthKey}</p></div>
+      <div className="monthly-heading-main"><div className="monthly-eyebrow-row"><span className="monthly-eyebrow-pill">MONTHLY REPORT · PDF</span></div><h3>Monthly Plan PDF</h3><p className="muted">Laporan ringkas target, aktual, dan pemakaian bahan · {monthKey}</p></div>
       <button type="button" className="summary-excel-button" disabled={!chosen.length||!weeks.length||printing||loading||!!error} onClick={download}>{printing?'Membuat PDF…':'↓ Export PDF'}</button>
     </div>
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12,alignItems:'end'}}>

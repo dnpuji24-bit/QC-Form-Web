@@ -27,6 +27,7 @@ import './activity-logs.css'
 import './antd-portal.css'
 import './prd-tokens.css'
 import './qc-form-modern.css'
+import './monthly-plan-modern.css'
 import './ui-desktop.css'
 import './ui-mobile.css'
 

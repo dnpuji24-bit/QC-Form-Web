@@ -793,6 +793,7 @@ function enhanceGlossyWheelPickers() {
   })
   const selQuery = '.plan-grid select, .premium-record-filters select, .premium-inline-filters select, .monthly-period-bar select'
   document.querySelectorAll<HTMLSelectElement>(selQuery).forEach(select => {
+    if (select.closest('.monthly-plan-workspace')) return
     if (select.dataset.glossyWheel === '1' || select.disabled || select.multiple) return
     select.dataset.glossyWheel = '1'
     select.classList.add('qc-wheel-trigger')
@@ -895,6 +896,7 @@ function enhanceBounceGlassDropdowns() {
     '.cultivator-form select',
     '.qc-records-page select',
     '.qc-settings-page select',
+    '.monthly-plan-workspace select',
   ].join(', ')
 
   document.querySelectorAll<HTMLSelectElement>(selector).forEach(sel => {
@@ -988,6 +990,7 @@ function enhanceGlassDatalistInputs() {
   const selector = [
     '.qc-form-shell input[list]',
     '.qc-antd-dashboard input[list]',
+    '.monthly-plan-workspace input[list]',
   ].join(', ')
 
   document.querySelectorAll<HTMLInputElement>(selector).forEach(input => {
@@ -1005,13 +1008,20 @@ function enhanceGlassDatalistInputs() {
     const renderOptionsMenu = () => {
       if (input.disabled || input.readOnly) return
       const dl = document.getElementById(listId)
-      const allVals = dl
-        ? Array.from(dl.querySelectorAll('option')).map(o => (o.value || o.textContent || '').trim()).filter(Boolean)
+      const allItems = dl
+        ? Array.from(dl.querySelectorAll('option')).map(o => {
+            const val = (o.value || o.textContent || '').trim()
+            const rawMeta = (o.textContent || '').trim()
+            const meta = rawMeta && rawMeta !== val ? rawMeta : ''
+            return { val, meta }
+          }).filter(item => Boolean(item.val))
         : []
       const needle = input.value.trim().toLowerCase()
-      const matched = allVals.filter(v => !needle || v.toLowerCase().includes(needle)).slice(0, 30)
+      const matched = allItems.filter(item =>
+        !needle || item.val.toLowerCase().includes(needle) || item.meta.toLowerCase().includes(needle)
+      ).slice(0, 30)
 
-      if (!matched.length && !allVals.length) {
+      if (!matched.length && !allItems.length) {
         if (activeBounceTrigger === input) closeActiveBounceMenu()
         return
       }
@@ -1022,14 +1032,23 @@ function enhanceGlassDatalistInputs() {
       menu.setAttribute('role', 'listbox')
 
       if (matched.length) {
-        matched.forEach(val => {
+        matched.forEach(item => {
           const btn = document.createElement('button')
           btn.type = 'button'
-          const isSel = val.toLowerCase() === needle
+          const isSel = item.val.toLowerCase() === needle
           btn.className = 'ux-glass-option ux-bounce-glass' + (isSel ? ' is-selected' : '')
-          const txt = document.createElement('span')
-          txt.textContent = val
-          btn.appendChild(txt)
+          const wrap = document.createElement('span')
+          wrap.className = 'ux-glass-option-text'
+          const primary = document.createElement('strong')
+          primary.textContent = item.val
+          wrap.appendChild(primary)
+          if (item.meta) {
+            const sub = document.createElement('small')
+            sub.className = 'ux-glass-option-meta'
+            sub.textContent = item.meta
+            wrap.appendChild(sub)
+          }
+          btn.appendChild(wrap)
           if (isSel) {
             const chk = document.createElement('span')
             chk.className = 'ux-glass-check'
@@ -1039,7 +1058,7 @@ function enhanceGlassDatalistInputs() {
           btn.addEventListener('mousedown', (ev) => ev.preventDefault())
           btn.addEventListener('click', (ev) => {
             ev.stopPropagation()
-            setNativeValue(input, val)
+            setNativeValue(input, item.val)
             closeActiveBounceMenu()
           })
           menu.appendChild(btn)
@@ -1111,6 +1130,17 @@ const CLICK_BOUNCE_SELECTOR = [
   '.cultivator-choices button',
   '.cultivator-actions button',
   '.form-actions button.primary',
+  '.monthly-plan-workspace .prd-page-tab',
+  '.monthly-activity-summary-card',
+  '.monthly-icon-action',
+  '.monthly-daily-link-button',
+  '.monthly-variety-chip',
+  '.monthly-add-work-button',
+  '.monthly-excel-trigger',
+  '.monthly-pdf-trigger',
+  '.monthly-primary-cta',
+  '.monthly-secondary-cta',
+  '.monthly-actual-source-chip',
   '.ux-glass-trigger',
   '.ux-glass-option',
   '.ua-stat-card',

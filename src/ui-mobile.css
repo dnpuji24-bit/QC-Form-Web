@@ -115,6 +115,57 @@
     min-height: 38px !important;
     height: 38px !important;
   }
+
+  /* Monthly Plan Smartphone Layouts (<= 799px) */
+  .monthly-period-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monthly-period-bar .monthly-period-badge {
+    grid-column: 1 / -1;
+  }
+
+  .monthly-compact-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .monthly-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monthly-period-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monthly-add-work-footer {
+    grid-template-columns: 1fr;
+  }
+
+  .monthly-plan-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  .monthly-plan-workspace .ant-input,
+  .monthly-plan-workspace .ux-glass-trigger,
+  .monthly-plan-workspace input[readonly] {
+    min-height: 40px !important;
+    height: auto !important;
+    padding: 7px 11px !important;
+    font-size: 13.5px !important;
+  }
+
+  .monthly-plan-workspace input[type="checkbox"],
+  .monthly-export-dialog input[type="checkbox"],
+  .monthly-pdf-panel input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  .monthly-icon-action {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+  }
 }
 
 /* 360px - 640px Smartphone Field Safety (PRD Fase 5) */
@@ -170,6 +221,27 @@
   .qc-form-shell .unit-tab {
     flex: 0 0 132px !important;
     padding: 9px 12px !important;
+  }
+
+  .monthly-period-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .monthly-list-head-actions,
+  .monthly-entry-head-actions {
+    width: 100%;
+  }
+
+  .monthly-list-head-actions .monthly-primary-cta {
+    width: 100%;
+  }
+
+  .monthly-summary-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .monthly-save-actions .monthly-secondary-cta {
+    width: 100%;
   }
 }
 

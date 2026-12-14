@@ -12,7 +12,7 @@ import {findCatalogForValidation} from './activityCatalogModel'
 import MonthlyActivitySmartSearch from './MonthlyActivitySmartSearch'
 import {monthlyWorkIdentity,type MonthlyActivityChoice} from './monthlyActivitySearch'
 
-type Props={user:User;selectedMonth?:string;selectedWeek?:string;onPeriodChange?:(month:string,week:string)=>void;onSaved?:()=>void}
+type Props={user:User;selectedMonth?:string;selectedWeek?:string;allowPeriodEdit?:boolean;onPeriodChange?:(month:string,week:string)=>void;onSaved?:()=>void;onBackToList?:()=>void}
 type VarietyArea={variety:string;areaHa:number}
 type Paddock={pid:string;companyCode:string;farm:string;variety:string;varietyBreakdown:VarietyArea[];stage:string;areaPaddockHa:number;plantAreaHa:number}
 type Component={sequence:number;label:string;activeIngredient:string;dosePerHa:number;unit:string}
@@ -33,7 +33,7 @@ function normalizedWo(value:string){return value.trim().toUpperCase()}
 function woDocId(value:string){return encodeURIComponent(normalizedWo(value))}
 async function writer(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum siap. Tunggu sebentar atau login ulang lalu coba lagi.');const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_monthly'))throw new Error('Hak akses Edit Monthly Plan belum diberikan.');return{db,username:planText(p.username)||appUser.username}}
 
-export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWeek,onPeriodChange,onSaved}:Props){
+export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWeek,allowPeriodEdit=false,onPeriodChange,onSaved,onBackToList}:Props){
   const draftKey='plan_monthly_web_draft_'+user.username
   const storedInitial=readPlanDraft<Draft>(draftKey,{month:new Date().toISOString().slice(0,7),week:'W1',company:'GPA',farm:'',lines:[blankLine()]})
   const initial={...storedInitial,month:selectedMonth||storedInitial.month,week:selectedWeek||storedInitial.week}
@@ -187,33 +187,87 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
     }catch(err){setMessage(err instanceof Error?err.message:'Gagal membuat WO/Monthly Plan.')}finally{setBusy(false)}
   }
 
-  return <section className="plan-entry-screen monthly-plan-entry">
-    <div className="section-head"><div><div className="eyebrow">MONTHLY PLAN · BATCH INPUT</div><h2>Input Monthly Plan</h2><p className="muted">Satu sesi dapat berisi beberapa PID/Activity. Draft tersimpan otomatis di perangkat sampai berhasil disimpan.</p></div><div className="row-actions"><YinYangRefreshButton busy={busy} label="Refresh Master" onClick={()=>void Promise.all([loadMasters(),loadPeriod()])}/><button type="button" className="danger" onClick={reset} disabled={busy}>Reset Draft</button></div></div>
-    {message&&<div className="alert">{message}</div>}
-    <form onSubmit={save} className="plan-entry-form" noValidate>
-      <section className="panel plan-section"><div className="plan-section-title"><div><span className="eyebrow">PERIODE PLANNING</span><h3>Periode & Company</h3></div><span className="status-pill">Draft otomatis</span></div><div className="plan-grid">
-        {!selectedMonth&&<label><span>Bulan</span><input type="month" value={draft.month} onChange={e=>patchDraft({month:e.target.value})}/></label>}
-        {!selectedWeek&&<label><span>Week</span><select value={draft.week} onChange={e=>patchDraft({week:e.target.value})}>{['W1','W2','W3','W4'].map(x=><option key={x}>{x}</option>)}</select></label>}
-        {selectedMonth&&selectedWeek&&<div className="monthly-period-chip"><span>Periode Aktif</span><strong>{draft.month} · {draft.week}</strong></div>}
-        <label><span>Company</span><select value={draft.company} onChange={e=>patchDraft({company:e.target.value,farm:'',lines:draft.lines.map(line=>({...line,pid:'',activityId:'',varieties:[]}))})}>{companies.map(x=><option key={x.id} value={x.code}>{x.code} — {x.name}</option>)}</select></label>
-        <label><span>Farm</span><select value={draft.farm} onChange={e=>patchDraft({farm:e.target.value,lines:draft.lines.map(line=>({...line,pid:'',varieties:[]}))})}><option value="">Semua Farm</option>{farms.map(x=><option key={x}>{x}</option>)}</select></label>
-      </div></section>
+  const isSavedSuccess=Boolean(message)&&!message.startsWith('BELUM TERSIMPAN')&&(message.includes('tersimpan')||message.includes('berhasil'))
 
-      <section className="panel plan-section monthly-work-section"><div className="plan-section-title"><div><span className="eyebrow">PEKERJAAN</span><h3>PID & Activity</h3><p className="muted">Satu nomor WO boleh digunakan pada banyak baris pekerjaan dan tanggal. Setiap baris memiliki Plan ID tersendiri dan target dihitung sesuai baris.</p></div><span className="status-pill">{draft.lines.length} pekerjaan</span></div>
-        <div className="plan-work-list monthly-work-list">{lineInfo.map((info,index)=><div id={'monthly-work-'+index} className="plan-work-card monthly-work-card" key={info.line.id}><div className="plan-work-head"><div><span className="eyebrow">PEKERJAAN {String(index+1).padStart(2,'0')}</span><strong>{info.line.pid||'Pilih PID'}{info.activity?' · '+info.activity.description:''}{info.line.woNumber?' · WO '+info.line.woNumber:''}</strong></div><div className="row-actions">{index>0&&<button type="button" onClick={()=>addLine(info.line)}>Duplikat</button>}<button type="button" className="danger" onClick={()=>removeLine(info.line.id)}>Hapus</button></div></div><div className="plan-grid">
-          <label><span>Nomor WO (boleh berulang)</span><input value={info.line.woNumber||''} onChange={e=>patchLine(info.line.id,{woNumber:e.target.value.toUpperCase()})} placeholder="Contoh: WO_931" autoComplete="off" maxLength={80}/></label><label><span>PID / Paddock</span><input list={'monthly-pids-'+info.line.id} value={info.line.pid} onChange={e=>patchLine(info.line.id,{pid:e.target.value.toUpperCase(),varieties:[]})} placeholder="Pilih PID"/><datalist id={'monthly-pids-'+info.line.id}>{pidOptions.map(x=><option key={x.pid} value={x.pid}>{x.farm} · {x.variety}</option>)}</datalist></label>
-          <MonthlyActivitySmartSearch options={activityChoices} value={info.line.activityId} disabled={busy} onSelect={id=>patchLine(info.line.id,{activityId:id})}/><label><span>Shift Rencana WO</span><select value={info.line.plannedShift||'1'} onChange={e=>patchLine(info.line.id,{plannedShift:e.target.value})}><option value="1">Shift 1</option><option value="2">Shift 2</option><option value="ALL">Semua Shift (Shift 1 & 2)</option></select><small>Semua Shift: pekerjaan dapat dilaksanakan di Shift 1 atau 2. Target tidak otomatis dikalikan dua; shift aktual ditentukan saat Daily Plan/QC.</small></label>
-          
-          
-          <label><span>Tanggal Rencana (opsional)</span><input type="date" min={dates.start} max={dates.end} value={info.line.plannedDate||''} onChange={e=>patchLine(info.line.id,{plannedDate:e.target.value})}/><small>Isi jika WO yang sama berisi pekerjaan pada beberapa tanggal.</small></label>
-          <label><span>CoA (otomatis)</span><input readOnly value={info.coaCode||'Belum tersedia'} title="CoA berasal dari Master Activity"/></label><label><span>Operation Code (otomatis)</span><input readOnly value={info.operationCode||'Belum dipetakan'} title="Kode Operation mengikuti Master Activity"/></label>
-          <label><span>Target Luas (Ha)</span><input type="text" inputMode="decimal" value={info.line.target} onChange={e=>patchLine(info.line.id,{target:e.target.value.replace(/[^0-9.,]/g,'')})} placeholder="Contoh: 72,8"/></label>
-          <label className="plan-span-2"><span>Keterangan</span><input value={info.line.notes} onChange={e=>patchLine(info.line.id,{notes:e.target.value})} placeholder="Opsional"/></label>
-        </div>{info.paddock&&<><div className="plan-inline-info"><span>Farm <strong>{info.paddock.farm||'-'}</strong></span><span>Plant Area Total <strong>{planHa(info.paddock.plantAreaHa)}</strong></span><span>Stage <strong>{info.paddock.stage||'-'}</strong></span><span>Target <strong>{planHa(info.target)}</strong>{info.target>info.paddock.plantAreaHa&&<small className="monthly-over-area-note"> · boleh &gt; Plant Area</small>}</span></div><div className="monthly-variety-selector"><div className="monthly-variety-head"><div><span className="eyebrow">VARIETAS APLIKASI</span><strong>{info.selectedVarieties.length?info.selectedVarieties.join(', '):'Pilih varietas'}</strong><small>Bisa memilih lebih dari satu varietas. Target plan tidak dibatasi oleh luas plant.</small></div>{info.varietyOptions.length>1&&<div className="row-actions"><button type="button" onClick={()=>selectAllVarieties(info.line.id,info.varietyOptions.map(x=>x.variety))}>Pilih Semua</button><button type="button" onClick={()=>clearVarieties(info.line.id)}>Kosongkan</button></div>}</div><div className="monthly-variety-chips">{info.varietyOptions.map(option=>{const selected=info.selectedVarieties.includes(option.variety);return <button type="button" key={option.variety} className={'monthly-variety-chip '+(selected?'selected':'')} aria-pressed={selected} onClick={()=>toggleVariety(info.line.id,option.variety,info.varietyOptions.map(x=>x.variety))}><span>{selected?'✓':'+'}</span><strong>{option.variety}</strong><small>{planHa(option.areaHa)}</small></button>})}{!info.varietyOptions.length&&<span className="muted">Varietas belum tersedia pada Master Paddock.</span>}</div>{info.selectedVarieties.length>0&&<div className="monthly-selected-variety-total">Luas varietas dipilih <strong>{planHa(info.selectedPlantArea)}</strong>{info.target>info.selectedPlantArea&&<span>Target lebih besar dari luas varietas dipilih tetap diperbolehkan.</span>}</div>}</div></>}{info.activity&&<div className="plan-material-mini"><strong>{info.activity.description}</strong><span>WO {info.line.woNumber||'(belum diisi)'} · Shift Rencana {info.line.plannedShift||'1'} · Operation {info.operationCode||'belum dipetakan'} · CoA {info.coaCode||'belum dipetakan'}</span><span>{info.materials.length} material · target {planHa(info.target)}</span>{info.materials.map(m=><small key={m.material}>{m.material}: {m.dosePerHa} {m.unit}/Ha → <b>{m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</b></small>)}</div>}</div>)}</div>
+  return <section className="plan-entry-screen monthly-plan-entry">
+    <div className="section-head monthly-entry-header">
+      <div className="monthly-heading-main">
+        <div className="monthly-eyebrow-row">
+          <span className="monthly-eyebrow-pill">MONTHLY PLAN · BATCH INPUT</span>
+          <span className="monthly-count-badge">{draft.month} · {draft.week}</span>
+        </div>
+        <h2>Input Monthly Plan</h2>
+        <p className="muted">Satu sesi dapat berisi beberapa PID/Activity. Draft tersimpan otomatis di perangkat sampai berhasil disimpan.</p>
+      </div>
+      <div className="row-actions monthly-entry-head-actions">
+        {onBackToList&&<button type="button" className="monthly-secondary-cta" onClick={onBackToList}>← Plan per Periode</button>}
+        <YinYangRefreshButton busy={busy} label="Refresh Master" onClick={()=>void Promise.all([loadMasters(),loadPeriod()])}/>
+        <button type="button" className="danger" onClick={reset} disabled={busy}>Reset Draft</button>
+      </div>
+    </div>
+    {message&&<div className={'alert monthly-status-banner'+(message.startsWith('BELUM TERSIMPAN')?' error':isSavedSuccess?' is-success':'')}>
+      <span>{message}</span>
+      {isSavedSuccess&&onBackToList&&<button type="button" className="monthly-inline-jump-btn" onClick={onBackToList}>Lihat Daftar Plan →</button>}
+    </div>}
+    <form onSubmit={save} className="plan-entry-form" noValidate>
+      <section className="panel plan-section monthly-period-section">
+        <div className="plan-section-title">
+          <div>
+            <span className="eyebrow">PERIODE PLANNING</span>
+            <h3>Periode &amp; Company</h3>
+          </div>
+          <span className="status-pill monthly-draft-pill">Draft otomatis</span>
+        </div>
+        <div className="plan-grid monthly-period-company-grid">
+          {(allowPeriodEdit||!selectedMonth)&&<label><span>Bulan</span><input type="month" value={draft.month} onChange={e=>patchDraft({month:e.target.value})}/></label>}
+          {(allowPeriodEdit||!selectedWeek)&&<label><span>Week</span><select value={draft.week} onChange={e=>patchDraft({week:e.target.value})}>{['W1','W2','W3','W4'].map(x=><option key={x} value={x}>{x}</option>)}</select></label>}
+          {!allowPeriodEdit&&selectedMonth&&selectedWeek&&<div className="monthly-period-chip"><span>Periode Aktif</span><strong>{draft.month} · {draft.week}</strong></div>}
+          <label><span>Company</span><select value={draft.company} onChange={e=>patchDraft({company:e.target.value,farm:'',lines:draft.lines.map(line=>({...line,pid:'',activityId:'',varieties:[]}))})}>{companies.map(x=><option key={x.id} value={x.code}>{x.code} — {x.name}</option>)}</select></label>
+          <label><span>Farm</span><select value={draft.farm} onChange={e=>patchDraft({farm:e.target.value,lines:draft.lines.map(line=>({...line,pid:'',varieties:[]}))})}><option value="">Semua Farm</option>{farms.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
+        </div>
+      </section>
+
+      <section className="panel plan-section monthly-work-section">
+        <div className="plan-section-title">
+          <div>
+            <span className="eyebrow">PEKERJAAN</span>
+            <h3>PID &amp; Activity</h3>
+            <p className="muted">Satu nomor WO boleh digunakan pada banyak baris pekerjaan dan tanggal. Setiap baris memiliki Plan ID tersendiri dan target dihitung sesuai baris.</p>
+          </div>
+          <span className="status-pill monthly-draft-pill">{draft.lines.length} pekerjaan</span>
+        </div>
+        <div className="plan-work-list monthly-work-list">{lineInfo.map((info,index)=><div id={'monthly-work-'+index} className="plan-work-card monthly-work-card" key={info.line.id}>
+          <div className="plan-work-head">
+            <div className="monthly-work-head-title">
+              <span className="monthly-work-num-badge">PEKERJAAN {String(index+1).padStart(2,'0')}</span>
+              <strong>{info.line.pid||'Pilih PID'}{info.activity?' · '+info.activity.description:''}{info.line.woNumber?' · WO '+info.line.woNumber:''}</strong>
+            </div>
+            <div className="row-actions">
+              <button type="button" className="monthly-work-dup-btn" onClick={()=>addLine(info.line)}>Duplikat</button>
+              <button type="button" className="danger" onClick={()=>removeLine(info.line.id)}>Hapus</button>
+            </div>
+          </div>
+          <div className="plan-grid">
+            <label><span>Nomor WO (boleh berulang)</span><input value={info.line.woNumber||''} onChange={e=>patchLine(info.line.id,{woNumber:e.target.value.toUpperCase()})} placeholder="Contoh: WO_931" autoComplete="off" maxLength={80}/></label>
+            <label><span>PID / Paddock</span><input list={'monthly-pids-'+info.line.id} value={info.line.pid} onChange={e=>patchLine(info.line.id,{pid:e.target.value.toUpperCase(),varieties:[]})} placeholder="Cari atau pilih PID"/><datalist id={'monthly-pids-'+info.line.id}>{pidOptions.map(x=><option key={x.pid} value={x.pid}>{x.farm} · {x.variety}</option>)}</datalist></label>
+            <MonthlyActivitySmartSearch options={activityChoices} value={info.line.activityId} disabled={busy} onSelect={id=>patchLine(info.line.id,{activityId:id})}/>
+            <label><span>Shift Rencana WO</span><select value={info.line.plannedShift||'1'} onChange={e=>patchLine(info.line.id,{plannedShift:e.target.value})}><option value="1">Shift 1</option><option value="2">Shift 2</option><option value="ALL">Semua Shift (Shift 1 & 2)</option></select><small>Semua Shift: pekerjaan dapat dilaksanakan di Shift 1 atau 2. Target tidak otomatis dikalikan dua; shift aktual ditentukan saat Daily Plan/QC.</small></label>
+            <label><span>Tanggal Rencana (opsional)</span><input type="date" min={dates.start} max={dates.end} value={info.line.plannedDate||''} onChange={e=>patchLine(info.line.id,{plannedDate:e.target.value})}/><small>Isi jika WO yang sama berisi pekerjaan pada beberapa tanggal.</small></label>
+            <label><span>CoA (otomatis)</span><input readOnly value={info.coaCode||'Belum tersedia'} title="CoA berasal dari Master Activity"/></label>
+            <label><span>Operation Code (otomatis)</span><input readOnly value={info.operationCode||'Belum dipetakan'} title="Kode Operation mengikuti Master Activity"/></label>
+            <label><span>Target Luas (Ha)</span><input type="text" inputMode="decimal" value={info.line.target} onChange={e=>patchLine(info.line.id,{target:e.target.value.replace(/[^0-9.,]/g,'')})} placeholder="Contoh: 72,8"/></label>
+            <label className="plan-span-2"><span>Keterangan</span><input value={info.line.notes} onChange={e=>patchLine(info.line.id,{notes:e.target.value})} placeholder="Opsional"/></label>
+          </div>
+          {info.paddock&&<>
+            <div className="plan-inline-info"><span>Farm <strong>{info.paddock.farm||'-'}</strong></span><span>Plant Area Total <strong>{planHa(info.paddock.plantAreaHa)}</strong></span><span>Stage <strong>{info.paddock.stage||'-'}</strong></span><span>Target <strong>{planHa(info.target)}</strong>{info.target>info.paddock.plantAreaHa&&<small className="monthly-over-area-note"> · boleh &gt; Plant Area</small>}</span></div>
+            <div className="monthly-variety-selector"><div className="monthly-variety-head"><div><span className="eyebrow">VARIETAS APLIKASI</span><strong>{info.selectedVarieties.length?info.selectedVarieties.join(', '):'Pilih varietas'}</strong><small>Bisa memilih lebih dari satu varietas. Target plan tidak dibatasi oleh luas plant.</small></div>{info.varietyOptions.length>1&&<div className="row-actions"><button type="button" onClick={()=>selectAllVarieties(info.line.id,info.varietyOptions.map(x=>x.variety))}>Pilih Semua</button><button type="button" onClick={()=>clearVarieties(info.line.id)}>Kosongkan</button></div>}</div><div className="monthly-variety-chips">{info.varietyOptions.map(option=>{const selected=info.selectedVarieties.includes(option.variety);return <button type="button" key={option.variety} className={'monthly-variety-chip '+(selected?'selected':'')} aria-pressed={selected} onClick={()=>toggleVariety(info.line.id,option.variety,info.varietyOptions.map(x=>x.variety))}><span>{selected?'✓':'+'}</span><strong>{option.variety}</strong><small>{planHa(option.areaHa)}</small></button>})}{!info.varietyOptions.length&&<span className="muted">Varietas belum tersedia pada Master Paddock.</span>}</div>{info.selectedVarieties.length>0&&<div className="monthly-selected-variety-total">Luas varietas dipilih <strong>{planHa(info.selectedPlantArea)}</strong>{info.target>info.selectedPlantArea&&<span>Target lebih besar dari luas varietas dipilih tetap diperbolehkan.</span>}</div>}</div>
+          </>}
+          {info.activity&&<div className="plan-material-mini"><strong>{info.activity.description}</strong><span>WO {info.line.woNumber||'(belum diisi)'} · Shift Rencana {info.line.plannedShift||'1'} · Operation {info.operationCode||'belum dipetakan'} · CoA {info.coaCode||'belum dipetakan'}</span><span>{info.materials.length} material · target {planHa(info.target)}</span>{info.materials.map(m=><small key={m.material}>{m.material}: {m.dosePerHa} {m.unit}/Ha → <b>{m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</b></small>)}</div>}
+        </div>)}</div>
         <div className="monthly-add-work-footer"><button type="button" className="monthly-add-work-button" onClick={()=>addPaddockForWork(draft.lines[draft.lines.length-1])}><span>＋</span><strong>Tambah Paddock dengan WO yang sama</strong><small>WO, activity, shift dan tanggal mengikuti baris terakhir dan dapat disesuaikan.</small></button><button type="button" className="monthly-add-work-button" onClick={()=>addLine()}><span>＋</span><strong>Tambah Pekerjaan</strong><small>Tambahkan PID / Activity berikutnya</small></button></div>
       </section>
 
-      <section className="panel plan-section monthly-save-section"><div className="plan-section-title"><div><span className="eyebrow">RINGKASAN</span><h3>Total Planning</h3></div></div><div className="plan-summary-grid"><div><span>Pekerjaan</span><strong>{draft.lines.length}</strong></div><div><span>Total Target</span><strong>{planHa(totalArea)}</strong></div><div><span>Material</span><strong>{totalMaterials.length}</strong></div></div>{totalMaterials.length>0&&<div className="plan-material-summary">{totalMaterials.map(m=><span key={m.material+'|'+m.unit}>{m.material}<strong>{m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</strong></span>)}</div>}{message&&<div className={'monthly-save-feedback '+(message.startsWith('BELUM TERSIMPAN')?'error':message.includes('berhasil')?'success':'')}>{message}</div>}<button type="submit" className="primary plan-save-button" disabled={busy}>{busy?'Menyimpan…':'Simpan Semua Monthly Plan'}</button></section>
+      <section className="panel plan-section monthly-save-section"><div className="plan-section-title"><div><span className="eyebrow">RINGKASAN</span><h3>Total Planning</h3></div></div><div className="plan-summary-grid monthly-summary-grid"><div><span>Pekerjaan</span><strong>{draft.lines.length}</strong></div><div><span>Total Target</span><strong>{planHa(totalArea)}</strong></div><div><span>Material</span><strong>{totalMaterials.length}</strong></div></div>{totalMaterials.length>0&&<div className="plan-material-summary">{totalMaterials.map(m=><span key={m.material+'|'+m.unit}>{m.material}<strong>{m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</strong></span>)}</div>}{message&&<div className={'monthly-save-feedback '+(message.startsWith('BELUM TERSIMPAN')?'error':isSavedSuccess?'success':'')}>{message}</div>}<div className="monthly-save-actions"><button type="submit" className="primary plan-save-button" disabled={busy}>{busy?'Menyimpan…':'Simpan Semua Monthly Plan'}</button>{isSavedSuccess&&onBackToList&&<button type="button" className="monthly-secondary-cta" onClick={onBackToList}>Lihat Daftar Plan →</button>}</div></section>
     </form>
   </section>
 }
