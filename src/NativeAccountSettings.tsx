@@ -60,53 +60,64 @@ export function NativeAccountSettings({user}:{user:User}){
   }finally{form.reset();locked.current=false;setBusy(false)}
  }
 
- return <section data-testid="firebase-native-settings">
-  <div className="section-head"><div><div className="eyebrow">PENGATURAN APLIKASI & AKUN</div><h2>Pengaturan</h2></div></div>
-
-  {/* Preferensi Tampilan & Aksesibilitas Lapangan (PRD Fase 2 & Fase 5) */}
-  <div className="panel form-stack" style={{marginBottom:14}}>
-   <h3>Tampilan &amp; Aksesibilitas Lapangan</h3>
-   <p className="muted">Diterapkan ke seluruh halaman agar tetap nyaman dibaca di bawah sinar matahari langsung dan layar 360 px.</p>
-   <label>Mode Kontras
-    <select aria-label="Mode Kontras" value={prefs.contrast} onChange={e=>updatePrefs({contrast:e.target.value as ContrastMode})}>
-     <option value="normal">Terang Standar (Hijau Daun)</option>
-     <option value="high">Kontras Tinggi (Luar Ruangan / Terik)</option>
-    </select>
-   </label>
-   <label>Ukuran Teks
-    <select aria-label="Ukuran Teks" value={prefs.textSize} onChange={e=>updatePrefs({textSize:e.target.value as TextSizeMode})}>
-     <option value="normal">Normal (15 px)</option>
-     <option value="large">Besar (18 px · Lapangan)</option>
-    </select>
-   </label>
-   <h3>Sinkronisasi Offline</h3>
-   <label style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}}>
-    <input type="checkbox" checked={prefs.autoSync} onChange={e=>updatePrefs({autoSync:e.target.checked})}/>
-    <span>Kirim otomatis antrean lokal saat koneksi kembali tersambung</span>
-   </label>
-   <label style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}}>
-    <input type="checkbox" checked={prefs.autoClearSynced} onChange={e=>updatePrefs({autoClearSynced:e.target.checked})}/>
-    <span>Bersihkan antrean perangkat setelah dikonfirmasi tersimpan di server</span>
-   </label>
-   {prefStatus&&<p className="alert" role="status">{prefStatus}</p>}
+ return <section className="qc-settings-page" data-testid="firebase-native-settings">
+  <div className="section-head">
+   <div className="qc-entry-heading-main">
+    <div className="qc-entry-eyebrow-row"><span className="qc-entry-eyebrow">Form QC · Pengaturan</span></div>
+    <h2>Pengaturan</h2>
+   </div>
   </div>
 
-  <QcReleaseInfo/>
+  <div className="qc-settings-grid">
+   <div className="qc-settings-col">
+    {/* Preferensi Tampilan & Aksesibilitas Lapangan (PRD Fase 2 & Fase 5) */}
+    <div className="panel form-stack">
+     <h3>Tampilan &amp; Aksesibilitas Lapangan</h3>
+     <p className="muted">Diterapkan ke seluruh halaman agar tetap nyaman dibaca di bawah sinar matahari langsung dan layar 360 px.</p>
+     <label>Mode Kontras
+      <select aria-label="Mode Kontras" value={prefs.contrast} onChange={e=>updatePrefs({contrast:e.target.value as ContrastMode})}>
+       <option value="normal">Terang Standar (Hijau Daun)</option>
+       <option value="high">Kontras Tinggi (Luar Ruangan / Terik)</option>
+      </select>
+     </label>
+     <label>Ukuran Teks
+      <select aria-label="Ukuran Teks" value={prefs.textSize} onChange={e=>updatePrefs({textSize:e.target.value as TextSizeMode})}>
+       <option value="normal">Normal (15 px)</option>
+       <option value="large">Besar (18 px · Lapangan)</option>
+      </select>
+     </label>
+     <h3>Sinkronisasi Offline</h3>
+     <label style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}}>
+      <input type="checkbox" checked={prefs.autoSync} onChange={e=>updatePrefs({autoSync:e.target.checked})}/>
+      <span>Kirim otomatis antrean lokal saat koneksi kembali tersambung</span>
+     </label>
+     <label style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}}>
+      <input type="checkbox" checked={prefs.autoClearSynced} onChange={e=>updatePrefs({autoClearSynced:e.target.checked})}/>
+      <span>Bersihkan antrean perangkat setelah dikonfirmasi tersimpan di server</span>
+     </label>
+     {prefStatus&&<p className="alert" role="status">{prefStatus}</p>}
+    </div>
 
-  <div className="panel form-stack"><label>Nama lengkap<input readOnly value={user.fullName}/></label><label>Username<input readOnly value={user.username}/></label><label>Email<input readOnly value={user.email||''}/></label><label>Role<input readOnly value={user.role.replaceAll('_',' ')}/></label><p>Identitas penginput dan role tidak dapat diubah dari halaman ini. Data operasional berasal dari Firestore.</p></div>
+    <QcReleaseInfo/>
 
-  {canEditAccess(user,'qc_settings')?<form className="panel form-stack" onSubmit={e=>void submit(e)}><h3>Ubah password</h3>{!passwordEnabled&&<p className="alert">Perubahan password belum diaktifkan.</p>}<fieldset disabled={busy||!passwordEnabled}><label>Password saat ini<input name="current" type="password" autoComplete="current-password" required/></label><label>Password baru<input name="next" type="password" autoComplete="new-password" minLength={8} maxLength={256} required/></label><label>Konfirmasi password baru<input name="confirm" type="password" autoComplete="new-password" minLength={8} maxLength={256} required/></label><button className="primary" disabled={busy||!passwordEnabled}>{busy?'Memverifikasi…':'Ubah password'}</button></fieldset></form>:<p>Akses Pengaturan hanya lihat.</p>}
+    <details className="panel">
+     <summary style={{fontWeight:700,cursor:'pointer'}}>Bantuan Singkat Lapangan</summary>
+     <ul style={{marginTop:10,paddingLeft:20,display:'grid',gap:6}}>
+      <li>Seluruh tanggal dan batas hari memakai zona waktu resmi <strong>WIT (Asia/Jayapura, UTC+9)</strong>.</li>
+      <li>Saat offline, seluruh menu kerja (kecuali Users &amp; Access) tetap aktif tanpa batas jam selama Anda masih masuk; draft dan antrean tersimpan di perangkat hingga sinyal kembali.</li>
+      <li>Aktifkan <strong>Kontras Tinggi</strong> dan <strong>Ukuran Teks Besar</strong> di atas saat bekerja di bawah sinar matahari terik.</li>
+     </ul>
+    </details>
+   </div>
 
-  <NativeNameRequest user={user} key={user.firebaseUid}/>
+   <div className="qc-settings-col">
+    <div className="panel form-stack"><h3>Identitas Akun</h3><label>Nama lengkap<input readOnly value={user.fullName}/></label><label>Username<input readOnly value={user.username}/></label><label>Email<input readOnly value={user.email||''}/></label><label>Role<input readOnly value={user.role.replaceAll('_',' ')}/></label><p className="muted">Identitas penginput dan role tidak dapat diubah dari halaman ini. Data operasional berasal dari Firestore.</p></div>
 
-  <details className="panel" style={{marginTop:14}}>
-   <summary style={{fontWeight:700,cursor:'pointer'}}>Bantuan Singkat Lapangan</summary>
-   <ul style={{marginTop:10,paddingLeft:20,display:'grid',gap:6}}>
-    <li>Seluruh tanggal dan batas hari memakai zona waktu resmi <strong>WIT (Asia/Jayapura, UTC+9)</strong>.</li>
-    <li>Saat offline, seluruh menu kerja (kecuali Users &amp; Access) tetap aktif tanpa batas jam selama Anda masih masuk; draft dan antrean tersimpan di perangkat hingga sinyal kembali.</li>
-    <li>Aktifkan <strong>Kontras Tinggi</strong> dan <strong>Ukuran Teks Besar</strong> di atas saat bekerja di bawah sinar matahari terik.</li>
-   </ul>
-  </details>
+    {canEditAccess(user,'qc_settings')?<form className="panel form-stack" onSubmit={e=>void submit(e)}><h3>Ubah password</h3>{!passwordEnabled&&<p className="alert">Perubahan password belum diaktifkan.</p>}<fieldset disabled={busy||!passwordEnabled}><label>Password saat ini<input name="current" type="password" autoComplete="current-password" required/></label><label>Password baru<input name="next" type="password" autoComplete="new-password" minLength={8} maxLength={256} required/></label><label>Konfirmasi password baru<input name="confirm" type="password" autoComplete="new-password" minLength={8} maxLength={256} required/></label><button className="primary" disabled={busy||!passwordEnabled}>{busy?'Memverifikasi…':'Ubah password'}</button></fieldset></form>:<p>Akses Pengaturan hanya lihat.</p>}
+
+    <NativeNameRequest user={user} key={user.firebaseUid}/>
+   </div>
+  </div>
 
   {message&&<p role="status">{message}</p>}
  </section>

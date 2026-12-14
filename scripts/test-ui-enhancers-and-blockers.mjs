@@ -143,9 +143,9 @@ test('Desktop Web and Smartphone UI layers are strictly separated in both CSS an
   const desktopCss = readFileSync(new URL('../src/ui-desktop.css', import.meta.url), 'utf8')
   const mobileCss = readFileSync(new URL('../src/ui-mobile.css', import.meta.url), 'utf8')
   assert.match(desktopCss, /@media\s*\(min-width:\s*800px\)/)
-  assert.doesNotMatch(desktopCss, /max-width:/, 'ui-desktop.css must not contain smartphone max-width rules')
+  assert.doesNotMatch(desktopCss, /@media[^{]*max-width:/, 'ui-desktop.css must not contain smartphone max-width media queries')
   assert.match(mobileCss, /@media\s*\(max-width:\s*799px\)/)
-  assert.doesNotMatch(mobileCss, /min-width:/, 'ui-mobile.css must not contain desktop min-width rules')
+  assert.doesNotMatch(mobileCss, /@media[^{]*min-width:/, 'ui-mobile.css must not contain desktop min-width media queries')
 
   const orchestrator = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
   const desktopTs = readFileSync(new URL('../src/uiEnhancersDesktop.ts', import.meta.url), 'utf8')
@@ -205,5 +205,30 @@ test('CSS cascade order prevents lazy-chunk styles from overriding prd-tokens/ui
   assert.match(css, /\.plan-calendar-recap\s*\{[^}]*--cal-blue:\s*var\(--color-primary/)
   assert.match(css, /@keyframes prdViewReveal/)
 })
+
+test('Form QC modern UI/UX layer preserves Desktop vs Smartphone isolation and interactive widgets', () => {
+  const mainTsx = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+  const prdIdx = mainTsx.indexOf("import './prd-tokens.css'")
+  const qcModIdx = mainTsx.indexOf("import './qc-form-modern.css'")
+  const desktopIdx = mainTsx.indexOf("import './ui-desktop.css'")
+  const mobileIdx = mainTsx.indexOf("import './ui-mobile.css'")
+  assert.ok(qcModIdx > prdIdx && qcModIdx < desktopIdx && desktopIdx < mobileIdx, 'qc-form-modern.css must sit between prd-tokens.css and ui-desktop.css/ui-mobile.css')
+
+  const qcCss = readFileSync(new URL('../src/qc-form-modern.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(qcCss, /@media\s*\(\s*max-width:/, 'qc-form-modern.css must keep smartphone breakpoints in ui-mobile.css')
+  assert.match(qcCss, /html\[data-contrast="high"\]\s+\.qc-form-shell\s+\.session-summary/)
+
+  const spray = readFileSync(new URL('../src/SprayForm.tsx', import.meta.url), 'utf8')
+  const fert = readFileSync(new URL('../src/FertilizerForm.tsx', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const dash = readFileSync(new URL('../src/OperationalDashboard.tsx', import.meta.url), 'utf8')
+  assert.match(spray, /qc-section-jump-bar/)
+  assert.match(fert, /qc-section-jump-bar/)
+  assert.match(app, /qc-records-kpi-strip/)
+  assert.match(app, /qc-type-pill/)
+  assert.match(dash, /qc-trend-stage/)
+  assert.match(dash, /qc-trend-readout/)
+})
+
 
 

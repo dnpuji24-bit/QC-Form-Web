@@ -19,12 +19,40 @@
   .qc-sidebar-shell {
     grid-template-columns: 256px minmax(0, 1fr);
   }
+
+  /* Form QC Desktop Grids */
+  .qc-form-shell .session-bar {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .qc-dashboard-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .qc-records-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .qc-settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .qc-form-shell .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .ux-bounce-glass:hover,
   .ud-kpi-card:hover,
-  .ua-stat-card:hover {
+  .ua-stat-card:hover,
+  .qc-records-kpi-card:hover,
+  .qc-section-jump-pill:hover {
     will-change: transform;
   }
 

@@ -224,7 +224,16 @@ function CultivatorDraftForm({user, draftKey, editable}: {user: User; draftKey: 
 
   return <section className="cultivator-form" aria-labelledby="cultivator-title">
     <div className="cultivator-heading">
-      <div><h2 id="cultivator-title">{CULTIVATOR_TITLE}</h2><p>ID input {report.id}{editingServerDoc ? ` · Mengedit (${editingServerDoc.saveType === 'uploaded' ? 'FINAL' : 'DRAFT'})` : ''}</p></div>
+      <div className="qc-entry-heading-main">
+        <div className="qc-entry-eyebrow-row">
+          <span className="qc-entry-eyebrow">Form QC · Cultivator</span>
+          <span className={`qc-entry-mode-badge${editingServerDoc?.saveType === 'uploaded' ? ' is-final' : editingServerDoc ? ' is-edit' : ''}`}>
+            {editingServerDoc ? (editingServerDoc.saveType === 'uploaded' ? 'Mengedit Final' : 'Mengedit Draft') : 'Sesi Baru · Draft Lokal'}
+          </span>
+        </div>
+        <h2 id="cultivator-title">{CULTIVATOR_TITLE}</h2>
+        <p>ID input {report.id}{editingServerDoc ? ` · Mengedit (${editingServerDoc.saveType === 'uploaded' ? 'FINAL' : 'DRAFT'})` : ''}</p>
+      </div>
       <div className="cultivator-actions">
         <button type="button" disabled={actionDisabled} onClick={() => void run('print')}>Cetak A4</button>
         <button type="button" disabled={actionDisabled} onClick={() => void run('excel')}>Ekspor Excel</button>
