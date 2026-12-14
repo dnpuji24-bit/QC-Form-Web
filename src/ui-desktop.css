@@ -110,6 +110,14 @@
     padding: 5px 11px !important;
     font-size: 13px !important;
   }
+
+  .excel-export-menu button,
+  .section-head .excel-export-menu button {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 12px !important;
+    font-size: 13px !important;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -119,6 +127,7 @@
   .qc-records-kpi-card:hover,
   .qc-section-jump-pill:hover,
   .choice-group button:hover,
+  .excel-export-menu button:hover,
   .monthly-activity-summary-card:hover,
   .monthly-icon-action:hover,
   .monthly-variety-chip:hover,

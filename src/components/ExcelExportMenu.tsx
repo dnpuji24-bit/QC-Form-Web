@@ -182,30 +182,70 @@ export default function ExcelExportMenu({
     !applying,
   )
 
+  const renderIcon = (kind: 'export' | 'filtered' | 'template' | 'import') => {
+    if (kind === 'export') {
+      return (
+        <svg className="excel-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3v12" />
+          <path d="m7 10 5 5 5-5" />
+          <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+        </svg>
+      )
+    }
+    if (kind === 'filtered') {
+      return (
+        <svg className="excel-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z" />
+        </svg>
+      )
+    }
+    if (kind === 'template') {
+      return (
+        <svg className="excel-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+          <path d="M14 3v5h5" />
+          <path d="M9 13h6M9 17h4" />
+        </svg>
+      )
+    }
+    return (
+      <svg className="excel-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 15V3" />
+        <path d="m7 8 5-5 5 5" />
+        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+      </svg>
+    )
+  }
+
   return (
     <>
-      <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+      <span className="excel-export-menu">
         <button
           type="button"
+          className="excel-menu-btn excel-menu-btn--export ux-bounce-glass"
           disabled={busy || !allRows.length}
           onClick={() => void handleExport('all')}
           title={`Ekspor semua data ${schema.pageTitle} (${schema.formatVersion})`}
         >
-          Ekspor Excel ({allRows.length})
+          {renderIcon('export')}
+          <span>Ekspor Excel ({allRows.length})</span>
         </button>
         {hasFilterDiff && (
           <button
             type="button"
+            className="excel-menu-btn excel-menu-btn--filtered ux-bounce-glass"
             disabled={busy || !filteredRows?.length}
             onClick={() => void handleExport('filtered')}
             title={`Ekspor hanya data tersaring (${filteredRows?.length || 0} baris)`}
           >
-            Ekspor Tersaring ({filteredRows?.length || 0})
+            {renderIcon('filtered')}
+            <span>Ekspor Tersaring ({filteredRows?.length || 0})</span>
           </button>
         )}
         {showTemplate && (
           <button
             type="button"
+            className="excel-menu-btn excel-menu-btn--template ux-bounce-glass"
             disabled={busy}
             onClick={() => {
               const exported = downloadTemplateExcel(schema)
@@ -213,17 +253,20 @@ export default function ExcelExportMenu({
             }}
             title={`Unduh templat impor ${schema.pageTitle} (${schema.formatVersion})`}
           >
-            Templat Excel
+            {renderIcon('template')}
+            <span>Templat Excel</span>
           </button>
         )}
         {onImportRows && (
           <button
             type="button"
+            className="excel-menu-btn excel-menu-btn--import ux-bounce-glass"
             disabled={busy}
             onClick={openImportModal}
             title={importHint || `Unggah balik berkas hasil ekspor atau templat ${schema.pageTitle} (${schema.formatVersion})`}
           >
-            Impor Balik Excel
+            {renderIcon('import')}
+            <span>Impor Balik Excel</span>
           </button>
         )}
       </span>

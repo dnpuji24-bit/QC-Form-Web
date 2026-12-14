@@ -4543,10 +4543,73 @@ html[data-contrast="high"] .qc-form-shell .panel,
 html[data-contrast="high"] .qc-records-page .qc-record-filters,
 html[data-contrast="high"] .ua-workspace button.ua-stat-card,
 html[data-contrast="high"] .ua-workspace button.ua-info-btn,
-html[data-contrast="high"] .ua-workspace button.ux-glass-trigger {
+html[data-contrast="high"] .ua-workspace button.ux-glass-trigger,
+html[data-contrast="high"] .excel-export-menu button {
   border: 2px solid #000000 !important;
   background: #ffffff !important;
   color: #000000 !important;
   box-shadow: none !important;
 }
+
+/* ==========================================================================
+ * Shared ExcelExportMenu — Unified Liquid Glass Pill Buttons (All Pages)
+ * ========================================================================== */
+.excel-export-menu {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.excel-export-menu button,
+.section-head .excel-export-menu button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 13px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 245, 241, 0.84) 100%) !important;
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  color: var(--color-primary-active, #0f4d38) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(0, 31, 31, 0.045) !important;
+}
+
+.excel-export-menu button.excel-menu-btn--import,
+.section-head .excel-export-menu button.excel-menu-btn--import {
+  border-color: rgba(4, 102, 69, 0.36) !important;
+  background: linear-gradient(135deg, rgba(238, 250, 243, 0.96) 0%, rgba(196, 245, 219, 0.72) 100%) !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.excel-export-menu button:not(:disabled):hover,
+.section-head .excel-export-menu button:not(:disabled):hover {
+  border-color: var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(238, 250, 243, 0.92) 100%) !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.excel-export-menu button:disabled,
+.section-head .excel-export-menu button:disabled {
+  opacity: 0.48 !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.excel-menu-icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  opacity: 0.9;
+}
+
 
