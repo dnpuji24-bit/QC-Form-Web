@@ -23,6 +23,7 @@ export const DESKTOP_SPOTLIGHT_SELECTOR = [
   '.plan-primary-nav button',
   '.plan-secondary-nav button',
   '.unit-tab',
+  '.choice-group button',
   '.prd-qc-action-btn',
   '.calendar-view-switch button',
   '.calendar-today-btn',

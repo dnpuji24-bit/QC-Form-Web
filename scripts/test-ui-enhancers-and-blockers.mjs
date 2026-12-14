@@ -228,7 +228,19 @@ test('Form QC modern UI/UX layer preserves Desktop vs Smartphone isolation and i
   assert.match(app, /qc-type-pill/)
   assert.match(dash, /qc-trend-stage/)
   assert.match(dash, /qc-trend-readout/)
+
+  // Unified Bounce Glass UX on Form QC selects & datalist inputs + compact checkboxes/choice pills
+  const enhancers = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
+  assert.match(enhancers, /\.qc-form-shell select/)
+  assert.match(enhancers, /\.cultivator-form select/)
+  assert.match(enhancers, /\.qc-records-page select/)
+  assert.match(enhancers, /\.qc-settings-page select/)
+  assert.match(enhancers, /function enhanceGlassDatalistInputs\(/)
+  assert.match(qcCss, /\.qc-form-shell input\[type="checkbox"\]/)
+  assert.match(qcCss, /width:\s*15px\s*!important/)
+  assert.match(qcCss, /\.qc-form-shell \.choice-group button/)
 })
+
 
 
 

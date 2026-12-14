@@ -810,8 +810,9 @@ function enhanceGlossyWheelPickers() {
 }
 
 let activeBounceMenu: HTMLDivElement | null = null
-let activeBounceTrigger: HTMLButtonElement | null = null
+let activeBounceTrigger: HTMLElement | null = null
 const glassSelectTriggers = new Map<HTMLSelectElement, HTMLButtonElement>()
+const glassDatalistInputs = new Map<HTMLInputElement, string>()
 
 function closeActiveBounceMenu() {
   if (activeBounceMenu) {
@@ -825,12 +826,30 @@ function closeActiveBounceMenu() {
   }
 }
 
+function positionGlassMenu(menu: HTMLDivElement, anchor: HTMLElement) {
+  const r = anchor.getBoundingClientRect()
+  const menuW = Math.max(r.width, 180)
+  menu.style.width = `${menuW}px`
+  const left = Math.min(r.left, window.innerWidth - menuW - 12)
+  const spaceBelow = window.innerHeight - r.bottom - 12
+  const menuH = Math.min(menu.scrollHeight || 220, 260)
+  const top = spaceBelow < menuH && r.top > menuH ? r.top - menuH - 6 : r.bottom + 6
+  menu.style.left = `${Math.max(10, left)}px`
+  menu.style.top = `${Math.max(10, top)}px`
+}
+
 function cleanupDetachedGlassDropdowns() {
   for (const [sel, trigger] of glassSelectTriggers.entries()) {
     if (!sel.isConnected) {
       if (activeBounceTrigger === trigger) closeActiveBounceMenu()
       trigger.remove()
       glassSelectTriggers.delete(sel)
+    }
+  }
+  for (const [inp] of glassDatalistInputs.entries()) {
+    if (!inp.isConnected) {
+      if (activeBounceTrigger === inp) closeActiveBounceMenu()
+      glassDatalistInputs.delete(inp)
     }
   }
 }
@@ -843,12 +862,20 @@ function teardownAllGlassDropdowns() {
     delete sel.dataset.glassDropdown
   }
   glassSelectTriggers.clear()
+  for (const [inp, listId] of glassDatalistInputs.entries()) {
+    inp.setAttribute('list', listId)
+    inp.classList.remove('ux-glass-input')
+    delete inp.dataset.glassDatalist
+    delete inp.dataset.glassDatalistId
+  }
+  glassDatalistInputs.clear()
 }
 
 function syncBounceDropdownLabel(sel: HTMLSelectElement) {
   const trigger = glassSelectTriggers.get(sel)
   if (!trigger) return
   trigger.disabled = sel.disabled
+  trigger.classList.toggle('is-placeholder', sel.value === '')
   const labelEl = trigger.querySelector<HTMLElement>('.ux-glass-trigger-label')
   const opt = sel.options[sel.selectedIndex]
   const nextText = opt ? (opt.textContent || '').trim() : ''
@@ -864,6 +891,10 @@ function enhanceBounceGlassDropdowns() {
     '.prd-reports-workspace select',
     '.ua-workspace select',
     '.bbm-workspace select',
+    '.qc-form-shell select',
+    '.cultivator-form select',
+    '.qc-records-page select',
+    '.qc-settings-page select',
   ].join(', ')
 
   document.querySelectorAll<HTMLSelectElement>(selector).forEach(sel => {
@@ -879,7 +910,7 @@ function enhanceBounceGlassDropdowns() {
 
     const trigger = document.createElement('button')
     trigger.type = 'button'
-    trigger.className = 'ux-glass-trigger ux-bounce-glass'
+    trigger.className = 'ux-glass-trigger ux-bounce-glass' + (sel.value === '' ? ' is-placeholder' : '')
     trigger.disabled = sel.disabled
     trigger.setAttribute('aria-haspopup', 'listbox')
     trigger.setAttribute('aria-expanded', 'false')
@@ -942,15 +973,7 @@ function enhanceBounceGlassDropdowns() {
         menu.appendChild(btn)
       })
       document.body.appendChild(menu)
-      const r = trigger.getBoundingClientRect()
-      const menuW = Math.max(r.width, 180)
-      menu.style.width = `${menuW}px`
-      const left = Math.min(r.left, window.innerWidth - menuW - 12)
-      const spaceBelow = window.innerHeight - r.bottom - 12
-      const menuH = Math.min(menu.scrollHeight || 220, 270)
-      const top = spaceBelow < menuH && r.top > menuH ? r.top - menuH - 6 : r.bottom + 6
-      menu.style.left = `${Math.max(10, left)}px`
-      menu.style.top = `${Math.max(10, top)}px`
+      positionGlassMenu(menu, trigger)
       trigger.classList.add('is-open')
       trigger.setAttribute('aria-expanded', 'true')
       activeBounceMenu = menu
@@ -958,6 +981,97 @@ function enhanceBounceGlassDropdowns() {
     })
 
     sel.addEventListener('change', () => syncBounceDropdownLabel(sel))
+  })
+}
+
+function enhanceGlassDatalistInputs() {
+  const selector = [
+    '.qc-form-shell input[list]',
+    '.qc-antd-dashboard input[list]',
+  ].join(', ')
+
+  document.querySelectorAll<HTMLInputElement>(selector).forEach(input => {
+    if (input.dataset.glassDatalist === '1') return
+    const listId = input.getAttribute('list')
+    if (!listId) return
+    input.dataset.glassDatalist = '1'
+    input.dataset.glassDatalistId = listId
+    // Detach native OS datalist popup so our Liquid Glass menu renders cleanly without overlap.
+    input.removeAttribute('list')
+    input.setAttribute('autocomplete', 'off')
+    input.classList.add('ux-glass-input')
+    glassDatalistInputs.set(input, listId)
+
+    const renderOptionsMenu = () => {
+      if (input.disabled || input.readOnly) return
+      const dl = document.getElementById(listId)
+      const allVals = dl
+        ? Array.from(dl.querySelectorAll('option')).map(o => (o.value || o.textContent || '').trim()).filter(Boolean)
+        : []
+      const needle = input.value.trim().toLowerCase()
+      const matched = allVals.filter(v => !needle || v.toLowerCase().includes(needle)).slice(0, 30)
+
+      if (!matched.length && !allVals.length) {
+        if (activeBounceTrigger === input) closeActiveBounceMenu()
+        return
+      }
+
+      closeActiveBounceMenu()
+      const menu = document.createElement('div')
+      menu.className = 'ux-glass-menu open'
+      menu.setAttribute('role', 'listbox')
+
+      if (matched.length) {
+        matched.forEach(val => {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          const isSel = val.toLowerCase() === needle
+          btn.className = 'ux-glass-option ux-bounce-glass' + (isSel ? ' is-selected' : '')
+          const txt = document.createElement('span')
+          txt.textContent = val
+          btn.appendChild(txt)
+          if (isSel) {
+            const chk = document.createElement('span')
+            chk.className = 'ux-glass-check'
+            chk.textContent = '✓'
+            btn.appendChild(chk)
+          }
+          btn.addEventListener('mousedown', (ev) => ev.preventDefault())
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation()
+            setNativeValue(input, val)
+            closeActiveBounceMenu()
+          })
+          menu.appendChild(btn)
+        })
+      } else {
+        const empty = document.createElement('div')
+        empty.className = 'ux-glass-empty'
+        empty.textContent = `Tidak ada saran untuk "${input.value.trim()}" — tetap bisa diketik manual.`
+        menu.appendChild(empty)
+      }
+
+      document.body.appendChild(menu)
+      positionGlassMenu(menu, input)
+      input.classList.add('is-open')
+      input.setAttribute('aria-expanded', 'true')
+      activeBounceMenu = menu
+      activeBounceTrigger = input
+    }
+
+    input.addEventListener('focus', renderOptionsMenu)
+    input.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      renderOptionsMenu()
+    })
+    input.addEventListener('input', renderOptionsMenu)
+    input.addEventListener('blur', () => {
+      window.setTimeout(() => {
+        if (activeBounceTrigger === input && !activeBounceMenu?.contains(document.activeElement)) {
+          closeActiveBounceMenu()
+        }
+      }, 120)
+    })
   })
 }
 
@@ -976,6 +1090,7 @@ const CLICK_BOUNCE_SELECTOR = [
   '.plan-primary-nav button',
   '.plan-secondary-nav button',
   '.unit-tab',
+  '.choice-group button',
   '.prd-qc-action-btn',
   '.calendar-view-switch button',
   '.calendar-today-btn',
@@ -1023,6 +1138,7 @@ export default function UiEnhancers(){
         enhanceFertilizerFillings()
         enhanceGlossyWheelPickers()
         enhanceBounceGlassDropdowns()
+        enhanceGlassDatalistInputs()
         enhanceDesktopLiquidGlassSpotlights()
         enhanceReport()
       }finally{
