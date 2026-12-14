@@ -234,10 +234,17 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
   ]
 
   const maxTrend = Math.max(1, ...trend7d.map(d => d.total))
+  const [selectedTrendDate, setSelectedTrendDate] = useState<string>('')
+  const activeTrendDay = trend7d.find(d => d.date === selectedTrendDate) || trend7d[trend7d.length - 1]
 
   return <section className="qc-antd-dashboard">
     <div className="qc-dashboard-heading qc-dashboard-title">
-      <Typography.Title level={2}>Dashboard QC</Typography.Title>
+      <div className="qc-entry-heading-main">
+        <div className="qc-entry-eyebrow-row">
+          <span className="qc-entry-eyebrow">Form QC · Ringkasan Operasional</span>
+        </div>
+        <Typography.Title level={2}>Dashboard QC</Typography.Title>
+      </div>
       {realtimeActive
         ? <Tag color="success">Pembaruan otomatis · WIT ({todayWit})</Tag>
         : <YinYangRefreshButton busy={loading} label="Refresh data" onClick={() => { onRefresh(); void loadCultivatorRecordsWithMeta().then(res => { setCultivators(res.items); setCultFreshness(res.freshness); setCultPendingCount(res.pendingCount) }) }} />}
@@ -295,27 +302,60 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
       <Stat label="Unit tercatat" value={stats.units} hint="Unit unik aktif" />
     </div>
 
-    {/* Tren 7 Hari Terakhir (SVG ringan tanpa pustaka tambahan) */}
+    {/* Tren 7 Hari Terakhir (Interactive Dark Neon Emerald Bar Chart) */}
     <Card>
       <div className="qc-dashboard-heading">
         <h3>Tren 7 Hari Terakhir (WIT)</h3>
         <Tag color="green">{trend7d.reduce((s, d) => s + d.total, 0)} rekaman</Tag>
       </div>
-      <div style={{ width: '100%', overflowX: 'auto' }}>
-        <svg viewBox="0 0 560 150" style={{ width: '100%', maxWidth: 560, height: 150 }} role="img" aria-label="Grafik tren 7 hari terakhir rekaman QC">
+      <div className="qc-trend-stage">
+        <svg viewBox="0 0 560 176" className="qc-trend-svg" role="img" aria-label="Grafik tren 7 hari terakhir rekaman QC">
+          <defs>
+            <linearGradient id="qcTrendBarGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#8ee900" />
+              <stop offset="38%" stopColor="#33b88c" />
+              <stop offset="100%" stopColor="#046645" />
+            </linearGradient>
+          </defs>
+          {[32, 68, 104, 140].map(gy => (
+            <line key={gy} x1="12" y1={gy} x2="548" y2={gy} stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+          ))}
           {trend7d.map((day, idx) => {
-            const x = 20 + idx * 76
-            const barH = Math.round((day.total / maxTrend) * 95)
-            const y = 115 - barH
+            const x = 26 + idx * 76
+            const barH = day.total > 0 ? Math.max(10, Math.round((day.total / maxTrend) * 102)) : 3
+            const y = 140 - barH
+            const isActive = activeTrendDay?.date === day.date
             return (
-              <g key={day.date}>
-                <rect x={x} y={y} width={44} height={Math.max(2, barH)} rx={6} fill="#16794A" />
-                <text x={x + 22} y={Math.max(14, y - 5)} textAnchor="middle" fontSize="12" fontWeight="700" fill="#1B2A22">{day.total}</text>
-                <text x={x + 22} y={136} textAnchor="middle" fontSize="11" fill="#5C6B62">{day.label}</text>
+              <g
+                key={day.date}
+                className={`qc-trend-bar-group${isActive ? ' is-active' : ''}`}
+                onMouseEnter={() => setSelectedTrendDate(day.date)}
+                onClick={() => setSelectedTrendDate(day.date)}
+              >
+                <rect x={x - 8} y={24} width={60} height={144} fill="transparent" />
+                <rect
+                  className="qc-trend-bar"
+                  x={x}
+                  y={y}
+                  width={44}
+                  height={barH}
+                  rx={8}
+                  fill={day.total > 0 ? 'url(#qcTrendBarGrad)' : 'rgba(255,255,255,0.14)'}
+                />
+                <text x={x + 22} y={Math.max(18, y - 8)} textAnchor="middle" fontSize="12.5" fontWeight="800" fill={isActive ? '#8ee900' : '#f1f5f9'}>{day.total}</text>
+                <text x={x + 22} y={162} textAnchor="middle" fontSize="11.5" fontWeight={isActive ? '700' : '500'} fill={isActive ? '#cdface' : '#94a3b8'}>{day.label}</text>
               </g>
             )
           })}
         </svg>
+        {activeTrendDay && (
+          <div className="qc-trend-readout" aria-live="polite">
+            <span>Tanggal WIT: <strong>{activeTrendDay.date}</strong></span>
+            <span>
+              Total <strong>{activeTrendDay.total}</strong> · Spraying <strong>{activeTrendDay.spray}</strong> · Fertilizer <strong>{activeTrendDay.fert}</strong> · Cultivator <strong>{activeTrendDay.cult}</strong>
+            </span>
+          </div>
+        )}
       </div>
     </Card>
 

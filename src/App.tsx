@@ -317,9 +317,15 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onUnfinalize,
 
   const columns: TableColumnsType<QcRecord> = [
     { key: 'date', title: 'Tanggal', dataIndex: 'date', width: 108 },
-    { key: 'kind', title: 'Jenis', width: 118, render: (_, record) => {
+    { key: 'kind', title: 'Jenis', width: 148, render: (_, record) => {
       const size = sessionSize(record)
-      return <>{record.formType}{size > 1 ? ` • ${size} unit` : ''}</>
+      const isSpray = record.formType === 'spray'
+      return <>
+        <span className={`qc-type-pill ${isSpray ? 'is-spray' : 'is-fertilizer'}`}>
+          {isSpray ? 'Spraying' : 'Fertilizer'}
+        </span>
+        {size > 1 && <span className="qc-type-unit-chip">{size} unit</span>}
+      </>
     } },
     { key: 'paddock', title: 'Paddock / Unit', render: (_, record) => {
       const paddock = record.multiPaddockMode
@@ -365,11 +371,46 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onUnfinalize,
     ...column,
     onCell: () => ({ className: 'qc-record-cell', 'data-label': column.title }),
   }))
+  const kpiUploaded = records.filter(r => r.saveType === 'uploaded').length
+  const kpiPending = records.length - kpiUploaded
+  const kpiSpray = records.filter(r => r.formType === 'spray').length
+  const kpiFert = records.filter(r => r.formType === 'fertilizer').length
 
   return <section className="qc-records-page">
     <div className="section-head qc-records-head">
-      <div><div className="eyebrow">MONITORING</div><Typography.Title level={2}>Data QC</Typography.Title></div>
+      <div className="qc-entry-heading-main">
+        <div className="qc-entry-eyebrow-row">
+          <span className="qc-entry-eyebrow">Form QC · Monitoring</span>
+        </div>
+        <Typography.Title level={2}>Data QC</Typography.Title>
+      </div>
       <YinYangRefreshButton busy={loading} label="Refresh" className="qc-refresh-button" onClick={onRefresh}/>
+    </div>
+    <div className="qc-records-kpi-strip" role="region" aria-label="Ringkasan cepat Data QC">
+      <button type="button" className={`qc-records-kpi-card${type === 'all' && saveType === 'all' ? ' is-active' : ''}`}
+        onClick={() => { setType('all'); setSaveType('all') }}>
+        <small>Total Data QC</small>
+        <strong>{records.length.toLocaleString('id-ID')}</strong>
+        <span>Tampilkan semua →</span>
+      </button>
+      <button type="button" className={`qc-records-kpi-card${saveType === 'uploaded' ? ' is-active' : ''}`}
+        onClick={() => setSaveType(prev => prev === 'uploaded' ? 'all' : 'uploaded')}>
+        <small>Final / Uploaded</small>
+        <strong>{kpiUploaded.toLocaleString('id-ID')}</strong>
+        <span>Filter data final →</span>
+      </button>
+      <button type="button" className={`qc-records-kpi-card${saveType === 'pending' ? ' is-active' : ''}`}
+        onClick={() => setSaveType(prev => prev === 'pending' ? 'all' : 'pending')}>
+        <small>Draft / Antrean</small>
+        <strong>{kpiPending.toLocaleString('id-ID')}</strong>
+        <span>Filter belum final →</span>
+      </button>
+      <button type="button" className={`qc-records-kpi-card${type !== 'all' ? ' is-active' : ''}`}
+        onClick={() => setType(prev => prev === 'all' ? 'spray' : prev === 'spray' ? 'fertilizer' : 'all')}>
+        <small>Spraying / Fertilizer</small>
+        <strong>{kpiSpray} / {kpiFert}</strong>
+        <span>{type === 'all' ? 'Klik untuk filter jenis →' : `Aktif: ${type === 'spray' ? 'Spraying' : 'Fertilizer'}`}</span>
+      </button>
     </div>
     {historicalRecord&&(canCorrectHistoricalQc(user,historicalRecord)||canCorrectOperationalQc(user,historicalRecord))&&<NativeHistoricalQcCorrection
       key={user.firebaseUid+'|'+historicalRecord.id} record={historicalRecord} user={user}
