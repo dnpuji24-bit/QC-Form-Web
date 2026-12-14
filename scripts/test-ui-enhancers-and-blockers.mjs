@@ -268,9 +268,18 @@ test('Monthly Plan modern UI/UX layer adds dedicated sub-menus, preserves Deskto
   assert.match(workspace, /<MonthlyPlanPdfReport/)
 
   const list = readFileSync(new URL('../src/MonthlyPlanListPanel.tsx', import.meta.url), 'utf8')
-  assert.match(list, /MONTHLY PLAN · PLAN PER PERIODE/)
-  assert.match(list, /monthly-primary-cta/)
-  assert.match(list, /monthly-pdf-trigger/)
+  const compactSlice = list.slice(list.indexOf('if(compact)return <section className="monthly-period-list">'), list.indexOf('return <section>\n    <div className="section-head">'))
+  assert.match(compactSlice, /MONTHLY PLAN · PLAN PER PERIODE/)
+  assert.doesNotMatch(compactSlice, /<ExcelExportMenu/)
+  assert.doesNotMatch(compactSlice, /monthly-excel-trigger/)
+  assert.doesNotMatch(compactSlice, /Laporan PDF/)
+  assert.doesNotMatch(compactSlice, /Tambah Pekerjaan/)
+
+  const imp = readFileSync(new URL('../src/MonthlyPlanImportPanel.tsx', import.meta.url), 'utf8')
+  assert.match(imp, /<ExcelExportMenu/)
+  assert.match(imp, /SCHEMA_MONTHLY_PLAN/)
+  assert.match(imp, /monthly-excel-trigger/)
+  assert.match(imp, /monthly-import-exchange-card/)
 
   const entry = readFileSync(new URL('../src/MonthlyPlanWebEntryPanel.tsx', import.meta.url), 'utf8')
   assert.match(entry, /MONTHLY PLAN · BATCH INPUT/)

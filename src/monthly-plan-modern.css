@@ -129,7 +129,8 @@
 }
 
 /* --- Primary / Secondary / Excel / PDF Action Buttons --- */
-.monthly-primary-cta {
+.monthly-plan-workspace .monthly-primary-cta,
+.monthly-plan-workspace .section-head button.monthly-primary-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -137,8 +138,8 @@
   min-height: 36px;
   padding: 7px 14px;
   border-radius: 10px;
-  border: 1px solid var(--color-primary, #046645);
-  background: linear-gradient(135deg, var(--color-primary, #046645) 0%, #0b8058 100%);
+  border: 1px solid var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, var(--color-primary, #046645) 0%, #0b8058 100%) !important;
   color: #ffffff !important;
   font-size: 13px;
   font-weight: 700;
@@ -147,15 +148,17 @@
   transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
 }
 
-.monthly-primary-cta:hover:not(:disabled) {
+.monthly-plan-workspace .monthly-primary-cta:hover:not(:disabled),
+.monthly-plan-workspace .section-head button.monthly-primary-cta:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 9px 20px rgba(4, 102, 69, 0.28);
   filter: brightness(1.03);
 }
 
-.monthly-secondary-cta,
-.monthly-pdf-trigger,
-.monthly-excel-trigger {
+.monthly-plan-workspace .monthly-secondary-cta,
+.monthly-plan-workspace .section-head button.monthly-secondary-cta,
+.monthly-plan-workspace .monthly-pdf-trigger,
+.monthly-plan-workspace .section-head button.monthly-pdf-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -163,9 +166,9 @@
   min-height: 36px;
   padding: 7px 12px;
   border-radius: 10px;
-  border: 1px solid rgba(4, 102, 69, 0.24);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(246, 245, 241, 0.85));
-  color: var(--color-primary-active, #0f4d38);
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(246, 245, 241, 0.85)) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -173,18 +176,63 @@
   transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease;
 }
 
-.monthly-secondary-cta:hover:not(:disabled),
-.monthly-pdf-trigger:hover:not(:disabled),
-.monthly-excel-trigger:hover:not(:disabled) {
-  border-color: var(--color-primary, #046645);
-  background: #eefaf3;
-  color: var(--color-primary, #046645);
+.monthly-plan-workspace .monthly-excel-trigger,
+.monthly-plan-workspace .section-head button.monthly-excel-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid #0b6d3c !important;
+  background: linear-gradient(135deg, #107c41 0%, #0d6936 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(16, 124, 65, 0.22);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+.monthly-plan-workspace .monthly-excel-trigger:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 8px 18px rgba(16, 124, 65, 0.28);
+}
+
+.monthly-plan-workspace .monthly-secondary-cta:hover:not(:disabled),
+.monthly-plan-workspace .monthly-pdf-trigger:hover:not(:disabled) {
+  border-color: var(--color-primary, #046645) !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
 }
 
 .monthly-excel-icon {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
+}
+
+/* --- Moved Excel Exchange Card inside Update / Import Excel --- */
+.monthly-import-exchange-card {
+  border-radius: 18px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  box-shadow: var(--shadow-card);
+}
+
+.monthly-import-period-bar {
+  margin-bottom: 14px;
+}
+
+.monthly-import-exchange-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle, #ebe7e1);
 }
 
 /* --- Period Selector Card --- */
