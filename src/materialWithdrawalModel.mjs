@@ -382,10 +382,7 @@ export function computeWithdrawalRow(row, qcRecords = [], options = {}) {
 
 export function validateWithdrawalBatchInput(header, items) {
   const errors = []
-  const tanggal = cleanText(header?.tanggal)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
-    errors.push('Tanggal wajib diisi dengan format YYYY-MM-DD.')
-  }
+  const headerTanggal = cleanText(header?.tanggal)
   const list = Array.isArray(items) ? items : []
   const filled = list.filter(item =>
     cleanText(item?.namaMaterial)
@@ -397,10 +394,18 @@ export function validateWithdrawalBatchInput(header, items) {
     || toFiniteNumber(item?.qtyDiambil, 0) > 0,
   )
   if (filled.length === 0) {
+    if (headerTanggal && !/^\d{4}-\d{2}-\d{2}$/.test(headerTanggal)) {
+      errors.push('Tanggal wajib diisi dengan format YYYY-MM-DD.')
+    }
     errors.push('Isi minimal satu baris pengambilan material sebelum menyimpan.')
+    return { ok: false, errors, filledItems: [] }
   }
   filled.forEach((item, idx) => {
     const label = `Baris ${idx + 1}`
+    const rowTanggal = cleanText(item?.tanggal) || headerTanggal
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rowTanggal)) {
+      errors.push(`${label}: Tanggal wajib diisi dengan format YYYY-MM-DD.`)
+    }
     if (!cleanText(item?.namaMaterial)) {
       errors.push(`${label}: Nama Material wajib dipilih dari Master Bahan.`)
     }
@@ -414,6 +419,103 @@ export function validateWithdrawalBatchInput(header, items) {
     }
   })
   return { ok: errors.length === 0, errors, filledItems: filled }
+}
+
+/**
+ * Excel-style Fill-Down helper for spreadsheet input columns (`tanggal`, `noYonyouReqF1`, `nomorWo`, `namaMaterial`, etc.):
+ * - If `options.value` is provided: applies that value to all rows (or only empty rows if `options.onlyEmpty`).
+ * - Otherwise: fills each empty row from the nearest non-empty row above; if no rows are empty, copies row 1 down to all rows.
+ * - For `namaMaterial`, also syncs `uom` and `materialId` automatically.
+ */
+export function fillDownSheetColumn(items = [], field, options = {}) {
+  const list = Array.isArray(items) ? items : []
+  if (list.length === 0) return []
+  const hasExplicitValue = options.value !== undefined
+  const onlyEmpty = Boolean(options.onlyEmpty)
+
+  if (hasExplicitValue) {
+    const val = cleanText(options.value)
+    return list.map(row => {
+      if (onlyEmpty && cleanText(row?.[field])) return row
+      const next = { ...row, [field]: val }
+      if (field === 'namaMaterial') {
+        if (options.uom !== undefined) next.uom = cleanText(options.uom)
+        if (options.materialId !== undefined) next.materialId = cleanText(options.materialId)
+      }
+      return next
+    })
+  }
+
+  const hasEmptyAfterFilled = (() => {
+    let seenNonEmpty = false
+    for (const row of list) {
+      if (cleanText(row?.[field])) seenNonEmpty = true
+      else if (seenNonEmpty) return true
+    }
+    return false
+  })()
+
+  if (hasEmptyAfterFilled) {
+    let carryVal = ''
+    let carryUom = ''
+    let carryMatId = ''
+    return list.map(row => {
+      const current = cleanText(row?.[field])
+      if (current) {
+        carryVal = current
+        if (field === 'namaMaterial') {
+          carryUom = cleanText(row?.uom)
+          carryMatId = cleanText(row?.materialId)
+        }
+        return row
+      }
+      if (!carryVal) return row
+      const next = { ...row, [field]: carryVal }
+      if (field === 'namaMaterial') {
+        next.uom = carryUom
+        next.materialId = carryMatId
+      }
+      return next
+    })
+  }
+
+  // All rows filled (or only row 1 filled): propagate first non-empty row across all rows
+  const sourceRow = list.find(row => cleanText(row?.[field]))
+  if (!sourceRow) return list
+  const seedVal = cleanText(sourceRow[field])
+  return list.map(row => {
+    const next = { ...row, [field]: seedVal }
+    if (field === 'namaMaterial') {
+      next.uom = cleanText(sourceRow.uom)
+      next.materialId = cleanText(sourceRow.materialId)
+    }
+    return next
+  })
+}
+
+/**
+ * Creates the next blank Excel input row while auto-carrying checked sticky fields
+ * (`tanggal`, `noYonyouReqF1`, `nomorWo`, `namaMaterial`) from the previous row.
+ */
+export function buildNextSheetRow(previousRow, stickyFlags = {}, fallbackDate = witToday(), fallbackStatus = 'Belum') {
+  const prev = previousRow && typeof previousRow === 'object' ? previousRow : {}
+  const carryMat = Boolean(stickyFlags.namaMaterial) && Boolean(cleanText(prev.namaMaterial))
+  return {
+    tanggal: stickyFlags.tanggal !== false ? (cleanText(prev.tanggal) || fallbackDate) : fallbackDate,
+    noYonyouReqF1: stickyFlags.noYonyouReqF1 !== false ? cleanText(prev.noYonyouReqF1) : '',
+    nomorWo: stickyFlags.nomorWo ? cleanText(prev.nomorWo) : '',
+    lokasi: '',
+    aktivitas: stickyFlags.nomorWo ? cleanText(prev.aktivitas) : '',
+    luasPlan: '',
+    namaMaterial: carryMat ? cleanText(prev.namaMaterial) : '',
+    materialId: carryMat ? cleanText(prev.materialId) : '',
+    kemasan: carryMat ? cleanText(prev.kemasan) : '',
+    uom: carryMat ? cleanText(prev.uom) : '',
+    qtyRequest: '',
+    qtyDiambil: '',
+    status: normalizeWithdrawalStatus(prev.status || fallbackStatus),
+    keterangan: '',
+  }
 }
 
 /**

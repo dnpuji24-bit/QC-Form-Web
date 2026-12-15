@@ -139,6 +139,26 @@ export declare function computeWithdrawalRow(
   options?: { userDisplayMap?: Record<string, string> },
 ): ComputedMaterialWithdrawalRow
 
+export interface SheetStickyFlags {
+  tanggal?: boolean
+  noYonyouReqF1?: boolean
+  nomorWo?: boolean
+  namaMaterial?: boolean
+}
+
+export declare function fillDownSheetColumn(
+  items: WithdrawalBatchItemInput[],
+  field: keyof WithdrawalBatchItemInput,
+  options?: { value?: string; onlyEmpty?: boolean; uom?: string; materialId?: string },
+): WithdrawalBatchItemInput[]
+
+export declare function buildNextSheetRow(
+  previousRow?: Partial<WithdrawalBatchItemInput> | null,
+  stickyFlags?: SheetStickyFlags,
+  fallbackDate?: string,
+  fallbackStatus?: MaterialWithdrawalStatus | string,
+): WithdrawalBatchItemInput
+
 export declare function validateWithdrawalBatchInput(
   header: WithdrawalBatchHeaderInput,
   items: WithdrawalBatchItemInput[],

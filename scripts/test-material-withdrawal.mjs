@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
+  buildNextSheetRow,
   calculateKekuranganRequest,
   calculateReturnQty,
   calculateWithdrawalSummary,
   computeWithdrawalRow,
   expandWithdrawalBatchInput,
+  fillDownSheetColumn,
   formatWithdrawalWhatsappText,
   reconcileWithdrawalWithQc,
   resolveWithdrawalLocation,
@@ -379,4 +381,38 @@ test('Permission catalog, Firestore rules, navigation, and portal wiring are com
   assert.match(cssSrc, /\.mw-panel-stack\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
   assert.match(cssSrc, /\.mw-table-panel\s*\{[\s\S]*min-width:\s*0/)
   assert.match(cssSrc, /\.mw-table-wrap\s*\{[\s\S]*overflow-x:\s*auto/)
+  assert.match(cssSrc, /\.mw-sheet-wrap\s*\{[\s\S]*overflow-x:\s*auto/)
+})
+
+test('Excel fillDownSheetColumn and buildNextSheetRow simplify same Tanggal, No. Yonyou, No. WO, and Material entry', () => {
+  const rows = [
+    { tanggal: '2026-12-15', noYonyouReqF1: 'F1-01', nomorWo: 'WO-1', namaMaterial: 'Roundup 486 SL', uom: 'L', materialId: 'm1' },
+    { tanggal: '', noYonyouReqF1: '', nomorWo: '', namaMaterial: '', uom: '', materialId: '' },
+    { tanggal: '', noYonyouReqF1: '', nomorWo: 'WO-2', namaMaterial: '', uom: '', materialId: '' },
+  ]
+
+  // Fill down from row above into empty cells
+  const filledWo = fillDownSheetColumn(rows, 'nomorWo')
+  assert.deepEqual(filledWo.map(r => r.nomorWo), ['WO-1', 'WO-1', 'WO-2'])
+
+  // Fill down material also carries uom & materialId
+  const filledMat = fillDownSheetColumn(rows, 'namaMaterial')
+  assert.deepEqual(filledMat.map(r => r.namaMaterial), ['Roundup 486 SL', 'Roundup 486 SL', 'Roundup 486 SL'])
+  assert.deepEqual(filledMat.map(r => r.uom), ['L', 'L', 'L'])
+  assert.deepEqual(filledMat.map(r => r.materialId), ['m1', 'm1', 'm1'])
+
+  // Explicit quick-fill applies to all rows
+  const appliedYonyou = fillDownSheetColumn(rows, 'noYonyouReqF1', { value: 'F1-99' })
+  assert.deepEqual(appliedYonyou.map(r => r.noYonyouReqF1), ['F1-99', 'F1-99', 'F1-99'])
+
+  // Sticky auto-copy carries only checked fields when adding next row
+  const nextRow = buildNextSheetRow(
+    { tanggal: '2026-12-15', noYonyouReqF1: 'F1-01', nomorWo: 'WO-1', aktivitas: 'SPRAYING', namaMaterial: 'Roundup 486 SL', uom: 'L', kemasan: 'Jerigen 20L', status: 'Belum' },
+    { tanggal: true, noYonyouReqF1: true, nomorWo: true, namaMaterial: false },
+  )
+  assert.equal(nextRow.tanggal, '2026-12-15')
+  assert.equal(nextRow.noYonyouReqF1, 'F1-01')
+  assert.equal(nextRow.nomorWo, 'WO-1')
+  assert.equal(nextRow.aktivitas, 'SPRAYING')
+  assert.equal(nextRow.namaMaterial, '')
 })
