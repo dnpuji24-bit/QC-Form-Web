@@ -9,7 +9,7 @@
  * - Lokasi diambil dari Master Paddock, tetapi mendukung ketik manual (otomatis ditandai Luar Paddock).
  * - Hak akses dikendalikan per peran melalui izin `data_material_withdrawal`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { collection, query } from 'firebase/firestore'
 import { canEditAccess } from './accessControl'
 import { firestoreDb } from './firebase'
@@ -37,10 +37,12 @@ import {
 import {
   calculateKekuranganRequest,
   calculateReturnQty,
+  buildNextSheetRow,
   calculateWithdrawalSummary,
   cleanText,
   computeWithdrawalRow,
   expandWithdrawalBatchInput,
+  fillDownSheetColumn,
   formatQty,
   formatWithdrawalWhatsappText,
   MATERIAL_WITHDRAWAL_STATUSES,
@@ -54,6 +56,7 @@ import {
   type ComputedMaterialWithdrawalRow,
   type MaterialWithdrawalDoc,
   type MaterialWithdrawalStatus,
+  type SheetStickyFlags,
   type WithdrawalBatchHeaderInput,
   type WithdrawalBatchItemInput,
 } from './materialWithdrawalModel.mjs'
@@ -89,8 +92,10 @@ interface MonthlyPlanWoOption {
   monthKey: string
 }
 
-function makeBlankItem(defaultStatus: MaterialWithdrawalStatus = 'Belum'): WithdrawalBatchItemInput {
+function makeBlankItem(defaultStatus: MaterialWithdrawalStatus = 'Belum', defaultDate = witToday()): WithdrawalBatchItemInput {
   return {
+    tanggal: defaultDate,
+    noYonyouReqF1: '',
     nomorWo: '',
     lokasi: '',
     aktivitas: '',
@@ -146,14 +151,25 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
 
-  // Multi-material form state
+  // Excel-style multi-row form state
   const [editingRowId, setEditingRowId] = useState('')
   const [headerForm, setHeaderForm] = useState<WithdrawalBatchHeaderInput>(() => makeBlankHeader())
   const [itemRows, setItemRows] = useState<WithdrawalBatchItemInput[]>(() => [makeBlankItem()])
+  const [quickDate, setQuickDate] = useState(() => witToday())
+  const [quickYonyou, setQuickYonyou] = useState('')
+  const [quickWo, setQuickWo] = useState('')
+  const [quickMaterial, setQuickMaterial] = useState('')
+  const [stickyFlags, setStickyFlags] = useState<SheetStickyFlags>({
+    tanggal: true,
+    noYonyouReqF1: true,
+    nomorWo: false,
+    namaMaterial: false,
+  })
 
   // Detail & WA fallback modal states
   const [qcModalRow, setQcModalRow] = useState<ComputedMaterialWithdrawalRow | null>(null)
   const [waFallbackText, setWaFallbackText] = useState('')
+  const [formInfoOpen, setFormInfoOpen] = useState(false)
 
   // Direct Template (.ods/.xlsx) import state
   const templateFileRef = useRef<HTMLInputElement>(null)
@@ -450,6 +466,8 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
       for (const mp of toAppend) {
         cursor++
         next.splice(cursor, 0, {
+          tanggal: source.tanggal || quickDate || headerForm.tanggal,
+          noYonyouReqF1: source.noYonyouReqF1 || quickYonyou || headerForm.noYonyouReqF1,
           nomorWo: source.nomorWo,
           lokasi: mp.pid,
           aktivitas: mp.activity || mp.description || source.aktivitas,
@@ -472,6 +490,8 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     const src = itemRows[index]
     if (!src) return
     const clone: WithdrawalBatchItemInput = {
+      tanggal: src.tanggal || quickDate || headerForm.tanggal,
+      noYonyouReqF1: src.noYonyouReqF1 || '',
       nomorWo: src.nomorWo,
       lokasi: '',
       aktivitas: src.aktivitas,
@@ -496,6 +516,8 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     const src = itemRows[index]
     if (!src) return
     const clone: WithdrawalBatchItemInput = {
+      tanggal: src.tanggal || quickDate || headerForm.tanggal,
+      noYonyouReqF1: src.noYonyouReqF1 || '',
       nomorWo: src.nomorWo,
       lokasi: src.lokasi,
       aktivitas: src.aktivitas,
@@ -516,8 +538,143 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     })
   }
 
+  function addMultipleRows(count = 1) {
+    setItemRows(prev => {
+      const next = [...prev]
+      const fallbackDate = quickDate || headerForm.tanggal || witToday()
+      const fallbackStatus = normalizeWithdrawalStatus(headerForm.status)
+      for (let i = 0; i < count; i++) {
+        const last = next[next.length - 1]
+        const seed = buildNextSheetRow(last, stickyFlags, fallbackDate, fallbackStatus)
+        if (!seed.noYonyouReqF1 && stickyFlags.noYonyouReqF1 && quickYonyou) seed.noYonyouReqF1 = quickYonyou
+        if (!seed.nomorWo && stickyFlags.nomorWo && quickWo) seed.nomorWo = quickWo
+        if (!seed.namaMaterial && stickyFlags.namaMaterial && quickMaterial) {
+          const hit = materialByNormName.get(normalizeKeyText(quickMaterial))
+          seed.namaMaterial = hit?.materialName || quickMaterial
+          seed.materialId = hit?.id || ''
+          seed.uom = hit?.unit || ''
+        }
+        next.push(seed)
+      }
+      return next
+    })
+  }
+
   function addItemRow() {
-    setItemRows(prev => [...prev, makeBlankItem(normalizeWithdrawalStatus(headerForm.status))])
+    addMultipleRows(1)
+  }
+
+  function applyQuickFieldToAll(field: 'tanggal' | 'noYonyouReqF1' | 'nomorWo' | 'namaMaterial', rawValue: string) {
+    const val = cleanText(rawValue)
+    if (!val) return
+    if (field === 'tanggal') {
+      setHeaderForm(prev => ({ ...prev, tanggal: val }))
+      setItemRows(prev => fillDownSheetColumn(prev, 'tanggal', { value: val }))
+      return
+    }
+    if (field === 'noYonyouReqF1') {
+      setHeaderForm(prev => ({ ...prev, noYonyouReqF1: val }))
+      setItemRows(prev => fillDownSheetColumn(prev, 'noYonyouReqF1', { value: val }))
+      return
+    }
+    if (field === 'namaMaterial') {
+      const hit = materialByNormName.get(normalizeKeyText(val))
+      setItemRows(prev => fillDownSheetColumn(prev, 'namaMaterial', {
+        value: hit?.materialName || val,
+        uom: hit?.unit || '',
+        materialId: hit?.id || '',
+      }))
+      return
+    }
+    if (field === 'nomorWo') {
+      const matches = monthlyPlansByWo.get(normalizeKeyText(val)) || []
+      setItemRows(prev => prev.map(row => {
+        const next: WithdrawalBatchItemInput = { ...row, nomorWo: val }
+        if (matches.length === 1) {
+          const mp = matches[0]
+          next.aktivitas = mp.activity || mp.description || row.aktivitas
+          if (!cleanText(row.lokasi)) next.lokasi = mp.pid
+          if ((row.luasPlan === '' || Number(row.luasPlan) === 0) && mp.targetAreaHa > 0) next.luasPlan = mp.targetAreaHa
+        } else if (matches.length > 1) {
+          const firstAct = matches[0].activity || matches[0].description
+          if (firstAct && !cleanText(row.aktivitas)) next.aktivitas = firstAct
+        }
+        return next
+      }))
+    }
+  }
+
+  function expandQuickWoAllPids() {
+    const wo = cleanText(quickWo)
+    if (!wo) return
+    const matches = monthlyPlansByWo.get(normalizeKeyText(wo)) || []
+    if (!matches.length) return
+    const matHit = quickMaterial ? materialByNormName.get(normalizeKeyText(quickMaterial)) : undefined
+    const dateVal = quickDate || headerForm.tanggal || witToday()
+    const yonyouVal = cleanText(quickYonyou) || headerForm.noYonyouReqF1
+    const generated: WithdrawalBatchItemInput[] = matches.map(mp => ({
+      tanggal: dateVal,
+      noYonyouReqF1: yonyouVal,
+      nomorWo: wo,
+      lokasi: mp.pid,
+      aktivitas: mp.activity || mp.description || '',
+      luasPlan: mp.targetAreaHa > 0 ? mp.targetAreaHa : '',
+      namaMaterial: matHit?.materialName || cleanText(quickMaterial),
+      materialId: matHit?.id || '',
+      kemasan: '',
+      uom: matHit?.unit || '',
+      qtyRequest: '',
+      qtyDiambil: '',
+      status: normalizeWithdrawalStatus(headerForm.status),
+      keterangan: '',
+    }))
+    setItemRows(prev => {
+      const isSingleEmpty = prev.length === 1 && !cleanText(prev[0].namaMaterial) && !cleanText(prev[0].nomorWo) && !cleanText(prev[0].lokasi)
+      return isSingleEmpty ? generated : [...prev, ...generated]
+    })
+  }
+
+  function handleFillDownColumn(field: 'tanggal' | 'noYonyouReqF1' | 'nomorWo' | 'namaMaterial') {
+    setItemRows(prev => {
+      const filled = fillDownSheetColumn(prev, field)
+      if (field === 'nomorWo') {
+        return filled.map((row, idx) => {
+          if (row.nomorWo === prev[idx]?.nomorWo) return row
+          const matches = monthlyPlansByWo.get(normalizeKeyText(row.nomorWo)) || []
+          if (matches.length >= 1 && !cleanText(row.aktivitas)) {
+            return { ...row, aktivitas: matches[0].activity || matches[0].description || row.aktivitas }
+          }
+          return row
+        })
+      }
+      return filled
+    })
+  }
+
+  function handleCellKeyDown(
+    e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    idx: number,
+    field: keyof WithdrawalBatchItemInput,
+  ) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+      e.preventDefault()
+      if (idx <= 0) return
+      const above = itemRows[idx - 1]
+      if (!above) return
+      if (field === 'nomorWo') {
+        handleRowWoChange(idx, String(above.nomorWo || ''))
+        return
+      }
+      if (field === 'namaMaterial') {
+        updateItemRow(idx, {
+          namaMaterial: String(above.namaMaterial || ''),
+          materialId: above.materialId || '',
+          uom: above.uom || '',
+        })
+        return
+      }
+      updateItemRow(idx, { [field]: above[field] } as Partial<WithdrawalBatchItemInput>)
+    }
   }
 
   function removeItemRow(index: number) {
@@ -525,9 +682,14 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
   }
 
   function resetForm(switchToList = false) {
+    const today = witToday()
     setEditingRowId('')
     setHeaderForm(makeBlankHeader())
-    setItemRows([makeBlankItem()])
+    setQuickDate(today)
+    setQuickYonyou('')
+    setQuickWo('')
+    setQuickMaterial('')
+    setItemRows([makeBlankItem('Belum', today)])
     setError('')
     if (switchToList) setTab('list')
   }
@@ -548,10 +710,15 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
       keterangan: row.keterangan || '',
       ownerUid: row.ownerUid || '',
     })
+    setQuickDate(row.tanggal || witToday())
+    setQuickYonyou(row.noYonyouReqF1 || '')
+    setQuickWo(row.nomorWo || '')
+    setQuickMaterial(row.namaMaterial || '')
     setItemRows([
       {
         id: row.id,
         tanggal: row.tanggal || witToday(),
+        noYonyouReqF1: row.noYonyouReqF1 || '',
         nomorWo: row.nomorWo || '',
         lokasi: row.lokasi || '',
         aktivitas: row.aktivitas || '',
@@ -563,7 +730,6 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
         qtyRequest: row.qtyRequest,
         qtyDiambil: row.qtyDiambil,
         status: row.status || 'Belum',
-        noYonyouReqF1: row.noYonyouReqF1 || '',
         keterangan: row.keterangan,
         ownerUid: row.ownerUid,
         createdBy: row.createdBy,
@@ -1050,7 +1216,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
         </div>
       )}
 
-      {/* ==================== TAB 2: INPUT / EDIT MULTI-BARIS (BANYAK WO, PID & MATERIAL) ==================== */}
+      {/* ==================== TAB 2: INPUT / EDIT BERGAYA EXCEL (SPREADSHEET GRID) ==================== */}
       {tab === 'form' && (
         <div className="panel mw-form-panel">
           {!canEdit ? (
@@ -1060,77 +1226,49 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
           ) : (
             <form onSubmit={e => void handleSubmitBatch(e)} className="mw-form">
               <div className="section-head">
-                <div>
-                  <div className="eyebrow">
-                    {editingRowId ? 'SUNTING BARIS PENGAMBILAN' : '1 TANGGAL · 1 YONYOU REQ F1 · BANYAK WO, PID & MATERIAL'}
-                  </div>
+                <div className="mw-form-title-row">
                   <h3>
                     {editingRowId
                       ? 'Perbarui Data Pengambilan Material'
                       : 'Formulir Pengambilan Material'}
                   </h3>
-                  <p className="muted">
-                    Dalam satu tanggal &amp; satu No. Yonyou Req F1, Anda dapat menginput banyak baris dengan
-                    <strong> banyak Nomor WO, banyak PID/Lokasi, dan banyak Material</strong> sekaligus.
-                    Satu Nomor WO juga dapat dipecah ke banyak PID.
-                  </p>
+                  <div
+                    className={`ua-info-wrap${formInfoOpen ? ' is-open' : ''}`}
+                    onMouseLeave={() => setFormInfoOpen(false)}
+                  >
+                    <button
+                      type="button"
+                      className="ua-info-btn ux-bounce-glass"
+                      aria-label="Informasi cara input Pengambilan Material"
+                      aria-expanded={formInfoOpen}
+                      onClick={() => setFormInfoOpen(open => !open)}
+                    >
+                      i
+                    </button>
+                    <div className="ua-info-popover" role="tooltip">
+                      <strong>
+                        {editingRowId
+                          ? 'Sunting Baris Pengambilan'
+                          : 'Input Bergaya Excel · Banyak WO, PID & Material'}
+                      </strong>
+                      <div style={{ marginTop: 4 }}>
+                        Dalam satu tanggal &amp; satu No. Yonyou Req F1, Anda dapat menginput banyak baris dengan{' '}
+                        <strong>banyak Nomor WO, banyak PID/Lokasi, dan banyak Material</strong> sekaligus.
+                        Satu Nomor WO juga dapat dipecah ke banyak PID.
+                      </div>
+                      <div style={{ marginTop: 6 }}>
+                        <strong>Tips cepat:</strong> gunakan bar <em>Isi Cepat</em> di atas tabel, klik tombol{' '}
+                        <code>↓</code> pada header kolom untuk menyamakan nilai ke bawah, aktifkan centang{' '}
+                        <em>Auto-salin</em> saat tambah baris, atau tekan <code>Ctrl+D</code> di sel mana pun untuk menyalin dari baris tepat di atasnya.
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 {editingRowId && (
                   <button type="button" className="secondary" onClick={() => resetForm(true)}>
                     Batal Edit
                   </button>
                 )}
-              </div>
-
-              {/* Shared Document / Slip Header */}
-              <div className="mw-form-section">
-                <h4>1. Informasi Slip Pengambilan (Berlaku untuk Semua Baris)</h4>
-                <div className="mw-header-grid mw-slip-header-grid">
-                  <label>
-                    <span>Tanggal *</span>
-                    <input
-                      type="date"
-                      required
-                      value={headerForm.tanggal}
-                      onChange={e => setHeaderForm(prev => ({ ...prev, tanggal: e.target.value }))}
-                    />
-                  </label>
-
-                  <label>
-                    <span>No. Yonyou Req F1</span>
-                    <input
-                      type="text"
-                      placeholder="Contoh: F1-2026-0012 (bisa untuk banyak WO, PID & Material)"
-                      value={headerForm.noYonyouReqF1}
-                      onChange={e => setHeaderForm(prev => ({ ...prev, noYonyouReqF1: e.target.value }))}
-                    />
-                  </label>
-
-                  <label>
-                    <span>Status Default *</span>
-                    <select
-                      value={headerForm.status}
-                      onChange={e => {
-                        const nextStatus = normalizeWithdrawalStatus(e.target.value)
-                        setHeaderForm(prev => ({ ...prev, status: nextStatus }))
-                      }}
-                    >
-                      {MATERIAL_WITHDRAWAL_STATUSES.map(st => (
-                        <option key={st} value={st}>{st}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="mw-span-2">
-                    <span>Keterangan Umum (Opsional)</span>
-                    <input
-                      type="text"
-                      placeholder="Catatan bersama untuk seluruh baris pada slip ini…"
-                      value={headerForm.keterangan}
-                      onChange={e => setHeaderForm(prev => ({ ...prev, keterangan: e.target.value }))}
-                    />
-                  </label>
-                </div>
               </div>
 
               {/* Shared Master Datalists */}
@@ -1159,292 +1297,541 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                 ))}
               </datalist>
 
-              {/* Multi-WO / Multi-PID / Multi-Material Rows */}
-              <div className="mw-form-section">
-                <div className="section-head">
-                  <div>
-                    <h4>2. Daftar Baris Pengambilan ({itemRows.length} baris)</h4>
-                    <p className="muted">
-                      Tiap baris bebas memiliki Nomor WO, Lokasi/PID (atau ketik manual), Aktivitas, Luas Plan, dan Material sendiri.
-                      Gunakan tombol <strong>+ PID lain</strong> atau <strong>+ Material lain</strong> untuk mempercepat input.
-                    </p>
+              {/* Quick-Fill Ribbon: Effortless Same-Value Entry for Tanggal, No. Yonyou, No. WO, Material */}
+              <div className="mw-quickfill-bar">
+                <div className="mw-quickfill-grid">
+                  <div className="mw-quickfill-item">
+                    <label>
+                      <span>Tanggal Sama</span>
+                      <div className="mw-quickfill-input-row">
+                        <input
+                          type="date"
+                          value={quickDate}
+                          onChange={e => setQuickDate(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="secondary mw-qf-btn"
+                          title="Terapkan tanggal ini ke semua baris"
+                          onClick={() => applyQuickFieldToAll('tanggal', quickDate)}
+                        >
+                          Samakan ↓
+                        </button>
+                      </div>
+                    </label>
                   </div>
-                  <button type="button" className="secondary ux-bounce-glass" onClick={addItemRow}>
-                    + Tambah Baris Kosong
-                  </button>
+
+                  <div className="mw-quickfill-item">
+                    <label>
+                      <span>No. Yonyou Req F1 Sama</span>
+                      <div className="mw-quickfill-input-row">
+                        <input
+                          type="text"
+                          placeholder="F1-2026-0012"
+                          value={quickYonyou}
+                          onChange={e => setQuickYonyou(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="secondary mw-qf-btn"
+                          disabled={!cleanText(quickYonyou)}
+                          title="Terapkan No. Yonyou ini ke semua baris"
+                          onClick={() => applyQuickFieldToAll('noYonyouReqF1', quickYonyou)}
+                        >
+                          Samakan ↓
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="mw-quickfill-item">
+                    <label>
+                      <span>Nomor WO Sama</span>
+                      <div className="mw-quickfill-input-row">
+                        <input
+                          type="text"
+                          list="mw-wo-list"
+                          placeholder="Pilih Nomor WO…"
+                          value={quickWo}
+                          onChange={e => setQuickWo(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="secondary mw-qf-btn"
+                          disabled={!cleanText(quickWo)}
+                          title="Terapkan Nomor WO ini ke semua baris"
+                          onClick={() => applyQuickFieldToAll('nomorWo', quickWo)}
+                        >
+                          Samakan ↓
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="mw-quickfill-item">
+                    <label>
+                      <span>Nama Material Sama</span>
+                      <div className="mw-quickfill-input-row">
+                        <input
+                          type="text"
+                          list="mw-material-list"
+                          placeholder="Pilih Material…"
+                          value={quickMaterial}
+                          onChange={e => setQuickMaterial(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="secondary mw-qf-btn"
+                          disabled={!cleanText(quickMaterial)}
+                          title="Terapkan Nama Material & UoM ke semua baris"
+                          onClick={() => applyQuickFieldToAll('namaMaterial', quickMaterial)}
+                        >
+                          Samakan ↓
+                        </button>
+                      </div>
+                    </label>
+                  </div>
                 </div>
 
-                <div className="mw-item-list">
-                  {itemRows.map((item, idx) => {
-                    const rowLocInfo = resolveWithdrawalLocation(item.lokasi, masterPaddocks)
-                    const woMatches = monthlyPlansByWo.get(normalizeKeyText(item.nomorWo)) || []
-                    const qtyReq = Math.max(0, toFiniteNumber(item.qtyRequest, 0))
-                    const qtyTak = Math.max(0, toFiniteNumber(item.qtyDiambil, 0))
-                    const kekurangan = calculateKekuranganRequest(qtyReq, qtyTak)
-                    const liveQc = reconcileWithdrawalWithQc(
-                      {
-                        tanggal: headerForm.tanggal,
-                        namaMaterial: item.namaMaterial,
-                        nomorWo: item.nomorWo,
-                        lokasi: rowLocInfo.lokasi,
-                        kodePaddock: rowLocInfo.kodePaddock,
-                        luarPaddock: rowLocInfo.luarPaddock,
-                      },
-                      qcRecords,
-                    )
-                    const liveReturn = calculateReturnQty(qtyTak, liveQc.pemakaianMaterial)
+                {/* Auto-Copy Sticky Checkboxes + Quick Multi-PID Expand */}
+                <div className="mw-sticky-bar">
+                  <div className="mw-sticky-group" role="group" aria-label="Auto-salin saat tambah baris">
+                    <span className="mw-sticky-label">Auto-salin saat tambah baris:</span>
+                    <label className={`mw-sticky-chip${stickyFlags.tanggal ? ' is-checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(stickyFlags.tanggal)}
+                        onChange={e => setStickyFlags(prev => ({ ...prev, tanggal: e.target.checked }))}
+                      />
+                      <span>Tanggal</span>
+                    </label>
+                    <label className={`mw-sticky-chip${stickyFlags.noYonyouReqF1 ? ' is-checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(stickyFlags.noYonyouReqF1)}
+                        onChange={e => setStickyFlags(prev => ({ ...prev, noYonyouReqF1: e.target.checked }))}
+                      />
+                      <span>No. Yonyou</span>
+                    </label>
+                    <label className={`mw-sticky-chip${stickyFlags.nomorWo ? ' is-checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(stickyFlags.nomorWo)}
+                        onChange={e => setStickyFlags(prev => ({ ...prev, nomorWo: e.target.checked }))}
+                      />
+                      <span>No. WO</span>
+                    </label>
+                    <label className={`mw-sticky-chip${stickyFlags.namaMaterial ? ' is-checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(stickyFlags.namaMaterial)}
+                        onChange={e => setStickyFlags(prev => ({ ...prev, namaMaterial: e.target.checked }))}
+                      />
+                      <span>Nama Material</span>
+                    </label>
+                  </div>
 
-                    return (
-                      <article key={item.id || `new-${idx}`} className="mw-item-card">
-                        <div className="mw-item-card-head">
-                          <div className="mw-item-title-wrap">
-                            <strong>Baris #{idx + 1}</strong>
-                            {item.nomorWo && <span className="mw-mini-tag">WO {item.nomorWo}</span>}
-                            {rowLocInfo.lokasi && (
-                              <span className={`mw-mini-tag${rowLocInfo.luarPaddock ? ' is-warn' : ''}`}>
-                                {rowLocInfo.lokasi}{rowLocInfo.luarPaddock ? ' (Luar Paddock)' : ''}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mw-item-head-actions">
-                            <button
-                              type="button"
-                              className="secondary mw-btn-sm"
-                              onClick={() => cloneRowForOtherPid(idx)}
-                              title="Gandakan baris ini untuk PID lain pada WO & Material yang sama"
-                            >
-                              + PID lain (WO sama)
-                            </button>
-                            <button
-                              type="button"
-                              className="secondary mw-btn-sm"
-                              onClick={() => cloneRowForOtherMaterial(idx)}
-                              title="Gandakan baris ini untuk Material lain pada WO & PID yang sama"
-                            >
-                              + Material lain (PID sama)
-                            </button>
-                            {itemRows.length > 1 && (
-                              <button
-                                type="button"
-                                className="danger mw-btn-sm"
-                                onClick={() => removeItemRow(idx)}
-                              >
-                                Hapus
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Sub-row A: WO, Lokasi/PID, Aktivitas, Luas Plan, Status */}
-                        <div className="mw-work-grid">
-                          <label>
-                            <span>Nomor WO (Monthly Plan)</span>
-                            <input
-                              type="text"
-                              list="mw-wo-list"
-                              placeholder="Pilih / ketik Nomor WO…"
-                              value={item.nomorWo}
-                              onChange={e => handleRowWoChange(idx, e.target.value)}
-                            />
-                          </label>
-
-                          <label>
-                            <span>
-                              Lokasi (PID / Ketik Manual)
-                              {rowLocInfo.luarPaddock && <em className="mw-inline-tag"> · Luar Paddock</em>}
-                            </span>
-                            <input
-                              type="text"
-                              list="mw-paddock-list"
-                              placeholder="Pilih PID paddock / ketik manual…"
-                              value={item.lokasi}
-                              onChange={e => updateItemRow(idx, { lokasi: e.target.value })}
-                            />
-                          </label>
-
-                          <label>
-                            <span>Aktivitas (Master Activity)</span>
-                            <input
-                              type="text"
-                              list="mw-activity-list"
-                              placeholder="Pilih aktivitas…"
-                              value={item.aktivitas}
-                              onChange={e => updateItemRow(idx, { aktivitas: e.target.value })}
-                            />
-                          </label>
-
-                          <label>
-                            <span>Luas Plan (Ha)</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              placeholder="0.00"
-                              value={item.luasPlan}
-                              onChange={e => updateItemRow(idx, { luasPlan: e.target.value })}
-                            />
-                          </label>
-
-                          <label>
-                            <span>Status Baris</span>
-                            <select
-                              value={item.status || headerForm.status}
-                              onChange={e => updateItemRow(idx, { status: normalizeWithdrawalStatus(e.target.value) })}
-                            >
-                              {MATERIAL_WITHDRAWAL_STATUSES.map(st => (
-                                <option key={st} value={st}>{st}</option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-
-                        {/* Multi-PID WO helper strip when 1 WO covers >= 2 PIDs in Monthly Plan */}
-                        {woMatches.length > 1 && (
-                          <div className="mw-wo-pids-bar">
-                            <span className="mw-wo-pids-label">
-                              WO <strong>{item.nomorWo}</strong> punya {woMatches.length} PID:
-                            </span>
-                            <div className="mw-wo-pids-chips">
-                              {woMatches.map(mp => {
-                                const selected = normalizeKeyText(item.lokasi) === normalizeKeyText(mp.pid)
-                                return (
-                                  <button
-                                    key={mp.id}
-                                    type="button"
-                                    className={`mw-pid-chip${selected ? ' is-selected' : ''}`}
-                                    onClick={() => applyWoPidToRow(idx, mp)}
-                                  >
-                                    {mp.pid}{mp.targetAreaHa > 0 ? ` (${formatQty(mp.targetAreaHa)} Ha)` : ''}
-                                  </button>
-                                )
-                              })}
-                              <button
-                                type="button"
-                                className="mw-pid-chip is-expand-all"
-                                onClick={() => expandAllPidsForRowWo(idx)}
-                              >
-                                + Buat baris untuk semua PID WO ini
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Sub-row B: Material, UoM, Kemasan, Qty Request, Qty Diambil, Catatan */}
-                        <div className="mw-item-grid">
-                          <label className="mw-col-mat">
-                            <span>Nama Material (Master Bahan) *</span>
-                            <input
-                              type="text"
-                              list="mw-material-list"
-                              required
-                              placeholder="Pilih material dari Master Bahan…"
-                              value={item.namaMaterial}
-                              onChange={e => updateItemRow(idx, { namaMaterial: e.target.value })}
-                            />
-                          </label>
-
-                          <label>
-                            <span>UoM (Otomatis)</span>
-                            <input
-                              type="text"
-                              placeholder="Otomatis dari Master Bahan"
-                              value={item.uom}
-                              onChange={e => updateItemRow(idx, { uom: e.target.value })}
-                            />
-                          </label>
-
-                          <label>
-                            <span>Kemasan (Manual)</span>
-                            <input
-                              type="text"
-                              placeholder="Jerigen 20L / Zak 50kg…"
-                              value={item.kemasan}
-                              onChange={e => updateItemRow(idx, { kemasan: e.target.value })}
-                            />
-                          </label>
-
-                          <label>
-                            <span>Qty Request *</span>
-                            <input
-                              type="number"
-                              step="0.001"
-                              min="0"
-                              required
-                              placeholder="0"
-                              value={item.qtyRequest}
-                              onChange={e => updateItemRow(idx, { qtyRequest: e.target.value })}
-                            />
-                          </label>
-
-                          <label>
-                            <span>Qty Diambil</span>
-                            <input
-                              type="number"
-                              step="0.001"
-                              min="0"
-                              placeholder="0"
-                              value={item.qtyDiambil}
-                              onChange={e => updateItemRow(idx, { qtyDiambil: e.target.value })}
-                            />
-                          </label>
-
-                          <label className="mw-col-note">
-                            <span>Keterangan Baris (Opsional)</span>
-                            <input
-                              type="text"
-                              placeholder="Kosongkan untuk ikut keterangan umum"
-                              value={item.keterangan || ''}
-                              onChange={e => updateItemRow(idx, { keterangan: e.target.value })}
-                            />
-                          </label>
-                        </div>
-
-                        {/* Live Auto Calculation Preview */}
-                        <div className="mw-live-calc-strip">
-                          <div className={`mw-calc-chip${kekurangan > 0 ? ' is-warn' : ''}`}>
-                            <span>Kekurangan Request</span>
-                            <strong>{formatQty(kekurangan)} {item.uom}</strong>
-                          </div>
-                          <div className="mw-calc-chip is-qc">
-                            <span>Pemakaian QC ({liveQc.matchedQcCount} lap.)</span>
-                            <strong>{formatQty(liveQc.pemakaianMaterial)} {item.uom}</strong>
-                          </div>
-                          <div className={`mw-calc-chip${liveReturn < 0 ? ' is-danger' : ' is-positive'}`}>
-                            <span>Return (Diambil − Pakai)</span>
-                            <strong>{formatQty(liveReturn)} {item.uom}</strong>
-                          </div>
-                          <div className="mw-calc-chip">
-                            <span>Luas Hasil QC</span>
-                            <strong>{formatQty(liveQc.luasHasil)} Ha</strong>
-                          </div>
-                          <div className="mw-calc-chip">
-                            <span>PIC Form QC</span>
-                            <strong>{liveQc.pic || '—'}</strong>
-                          </div>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
-
-                <div className="mw-add-bottom-wrap">
-                  <button type="button" className="secondary ux-bounce-glass mw-add-bottom-btn" onClick={addItemRow}>
-                    + Tambah Baris Baru (WO / PID / Material Lain)
-                  </button>
+                  <div className="mw-sticky-actions">
+                    {(monthlyPlansByWo.get(normalizeKeyText(quickWo))?.length || 0) > 1 && (
+                      <button
+                        type="button"
+                        className="mw-pid-chip is-expand-all"
+                        onClick={expandQuickWoAllPids}
+                      >
+                        + Buat baris semua PID ({monthlyPlansByWo.get(normalizeKeyText(quickWo))?.length}) WO {quickWo}
+                      </button>
+                    )}
+                    <button type="button" className="secondary mw-btn-sm" onClick={() => addMultipleRows(1)}>
+                      +1 Baris
+                    </button>
+                    <button type="button" className="secondary mw-btn-sm" onClick={() => addMultipleRows(5)}>
+                      +5 Baris
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div className="form-actions mw-form-actions">
-                <button type="button" className="secondary" disabled={busy} onClick={() => resetForm(false)}>
-                  Reset Form
-                </button>
-                <button type="submit" className="primary ux-bounce-glass" disabled={busy}>
-                  {busy
-                    ? 'Menyimpan…'
-                    : editingRowId
-                      ? 'Simpan Perubahan'
-                      : `Simpan ${itemRows.length} Baris Pengambilan Material`}
-                </button>
+              {/* Excel-Style Spreadsheet Input Table */}
+              <div className="mw-sheet-wrap">
+                <table className="mw-sheet-table">
+                  <thead>
+                    <tr>
+                      <th className="mw-col-idx">#</th>
+                      <th className="mw-col-date">
+                        <div className="mw-th-fill">
+                          <span>TANGGAL *</span>
+                          <button
+                            type="button"
+                            className="mw-th-fill-btn"
+                            title="Samakan Tanggal dari baris di atas (Fill Down)"
+                            onClick={() => handleFillDownColumn('tanggal')}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                      </th>
+                      <th className="mw-col-yonyou">
+                        <div className="mw-th-fill">
+                          <span>NO. YONYOU F1</span>
+                          <button
+                            type="button"
+                            className="mw-th-fill-btn"
+                            title="Samakan No. Yonyou Req F1 dari baris di atas (Fill Down)"
+                            onClick={() => handleFillDownColumn('noYonyouReqF1')}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                      </th>
+                      <th className="mw-col-wo">
+                        <div className="mw-th-fill">
+                          <span>NOMOR WO</span>
+                          <button
+                            type="button"
+                            className="mw-th-fill-btn"
+                            title="Samakan Nomor WO dari baris di atas (Fill Down)"
+                            onClick={() => handleFillDownColumn('nomorWo')}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                      </th>
+                      <th className="mw-col-loc">LOKASI (PID / Manual)</th>
+                      <th className="mw-col-act">AKTIVITAS</th>
+                      <th className="mw-col-num">LUAS PLAN</th>
+                      <th className="mw-col-mat">
+                        <div className="mw-th-fill">
+                          <span>NAMA MATERIAL *</span>
+                          <button
+                            type="button"
+                            className="mw-th-fill-btn"
+                            title="Samakan Nama Material & UoM dari baris di atas (Fill Down)"
+                            onClick={() => handleFillDownColumn('namaMaterial')}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                      </th>
+                      <th className="mw-col-uom">UOM</th>
+                      <th className="mw-col-pack">KEMASAN</th>
+                      <th className="mw-col-num">QTY REQ *</th>
+                      <th className="mw-col-num">QTY DIAMBIL</th>
+                      <th className="mw-col-ro num">KURANG</th>
+                      <th className="mw-col-ro num">PAKAI QC</th>
+                      <th className="mw-col-ro num">RETURN</th>
+                      <th className="mw-col-ro num">LUAS HASIL</th>
+                      <th className="mw-col-ro">PIC QC</th>
+                      <th className="mw-col-status">STATUS</th>
+                      <th className="mw-col-note">KETERANGAN</th>
+                      <th className="mw-col-act-btns">AKSI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {itemRows.map((item, idx) => {
+                      const rowDate = item.tanggal || quickDate || headerForm.tanggal
+                      const rowLocInfo = resolveWithdrawalLocation(item.lokasi, masterPaddocks)
+                      const woMatches = monthlyPlansByWo.get(normalizeKeyText(item.nomorWo)) || []
+                      const qtyReq = Math.max(0, toFiniteNumber(item.qtyRequest, 0))
+                      const qtyTak = Math.max(0, toFiniteNumber(item.qtyDiambil, 0))
+                      const kekurangan = calculateKekuranganRequest(qtyReq, qtyTak)
+                      const liveQc = reconcileWithdrawalWithQc(
+                        {
+                          tanggal: rowDate,
+                          namaMaterial: item.namaMaterial,
+                          nomorWo: item.nomorWo,
+                          lokasi: rowLocInfo.lokasi,
+                          kodePaddock: rowLocInfo.kodePaddock,
+                          luarPaddock: rowLocInfo.luarPaddock,
+                        },
+                        qcRecords,
+                      )
+                      const liveReturn = calculateReturnQty(qtyTak, liveQc.pemakaianMaterial)
+
+                      return (
+                        <Fragment key={item.id || `sheet-${idx}`}>
+                          <tr className={liveReturn < 0 ? 'mw-row-minus' : undefined}>
+                            <td className="mw-cell-idx">{idx + 1}</td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="date"
+                                required
+                                aria-label={`Baris ${idx + 1} Tanggal`}
+                                value={rowDate}
+                                onChange={e => updateItemRow(idx, { tanggal: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'tanggal')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="text"
+                                aria-label={`Baris ${idx + 1} No. Yonyou Req F1`}
+                                placeholder="F1-…"
+                                value={item.noYonyouReqF1 || ''}
+                                onChange={e => updateItemRow(idx, { noYonyouReqF1: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'noYonyouReqF1')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="text"
+                                list="mw-wo-list"
+                                aria-label={`Baris ${idx + 1} Nomor WO`}
+                                placeholder="WO…"
+                                value={item.nomorWo}
+                                onChange={e => handleRowWoChange(idx, e.target.value)}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'nomorWo')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <div className="mw-cell-loc-wrap">
+                                <input
+                                  type="text"
+                                  list="mw-paddock-list"
+                                  aria-label={`Baris ${idx + 1} Lokasi`}
+                                  placeholder="PID / manual…"
+                                  value={item.lokasi}
+                                  onChange={e => updateItemRow(idx, { lokasi: e.target.value })}
+                                  onKeyDown={e => handleCellKeyDown(e, idx, 'lokasi')}
+                                />
+                                {rowLocInfo.luarPaddock && (
+                                  <span className="mw-badge-luar" title="Lokasi manual di luar Master Paddock">Luar</span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="text"
+                                list="mw-activity-list"
+                                aria-label={`Baris ${idx + 1} Aktivitas`}
+                                placeholder="Aktivitas…"
+                                value={item.aktivitas}
+                                onChange={e => updateItemRow(idx, { aktivitas: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'aktivitas')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                className="num"
+                                aria-label={`Baris ${idx + 1} Luas Plan`}
+                                placeholder="0"
+                                value={item.luasPlan}
+                                onChange={e => updateItemRow(idx, { luasPlan: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'luasPlan')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="text"
+                                list="mw-material-list"
+                                required
+                                aria-label={`Baris ${idx + 1} Nama Material`}
+                                placeholder="Pilih bahan…"
+                                value={item.namaMaterial}
+                                onChange={e => updateItemRow(idx, { namaMaterial: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'namaMaterial')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="text"
+                                aria-label={`Baris ${idx + 1} UoM`}
+                                placeholder="Auto"
+                                value={item.uom}
+                                onChange={e => updateItemRow(idx, { uom: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'uom')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="text"
+                                aria-label={`Baris ${idx + 1} Kemasan`}
+                                placeholder="Jerigen…"
+                                value={item.kemasan}
+                                onChange={e => updateItemRow(idx, { kemasan: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'kemasan')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="number"
+                                step="0.001"
+                                min="0"
+                                required
+                                className="num"
+                                aria-label={`Baris ${idx + 1} Qty Request`}
+                                placeholder="0"
+                                value={item.qtyRequest}
+                                onChange={e => updateItemRow(idx, { qtyRequest: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'qtyRequest')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="number"
+                                step="0.001"
+                                min="0"
+                                className="num"
+                                aria-label={`Baris ${idx + 1} Qty Diambil`}
+                                placeholder="0"
+                                value={item.qtyDiambil}
+                                onChange={e => updateItemRow(idx, { qtyDiambil: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'qtyDiambil')}
+                              />
+                            </td>
+
+                            <td className={`mw-cell-ro num${kekurangan > 0 ? ' mw-val-warn' : ''}`}>
+                              {formatQty(kekurangan)}
+                            </td>
+
+                            <td className="mw-cell-ro num" title={`${liveQc.matchedQcCount} laporan QC tertaut`}>
+                              {formatQty(liveQc.pemakaianMaterial)}
+                              {liveQc.matchedQcCount > 0 && <small className="mw-qc-mini"> ({liveQc.matchedQcCount})</small>}
+                            </td>
+
+                            <td className={`mw-cell-ro num ${liveReturn < 0 ? 'mw-val-minus' : liveReturn > 0 ? 'mw-val-pos' : ''}`}>
+                              <strong>{formatQty(liveReturn)}</strong>
+                            </td>
+
+                            <td className="mw-cell-ro num">
+                              {liveQc.luasHasil ? `${formatQty(liveQc.luasHasil)}` : '0'}
+                            </td>
+
+                            <td className="mw-cell-ro">
+                              <span className="mw-pic-trunc" title={liveQc.pic || '-'}>{liveQc.pic || '—'}</span>
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <select
+                                aria-label={`Baris ${idx + 1} Status`}
+                                value={item.status || headerForm.status}
+                                onChange={e => updateItemRow(idx, { status: normalizeWithdrawalStatus(e.target.value) })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'status')}
+                              >
+                                {MATERIAL_WITHDRAWAL_STATUSES.map(st => (
+                                  <option key={st} value={st}>{st}</option>
+                                ))}
+                              </select>
+                            </td>
+
+                            <td className="mw-cell-input">
+                              <input
+                                type="text"
+                                aria-label={`Baris ${idx + 1} Keterangan`}
+                                placeholder="Catatan…"
+                                value={item.keterangan || ''}
+                                onChange={e => updateItemRow(idx, { keterangan: e.target.value })}
+                                onKeyDown={e => handleCellKeyDown(e, idx, 'keterangan')}
+                              />
+                            </td>
+
+                            <td className="mw-cell-actions">
+                              <button
+                                type="button"
+                                className="mw-mini-act"
+                                title="Duplikat baris ini untuk PID lain pada WO & Material yang sama"
+                                onClick={() => cloneRowForOtherPid(idx)}
+                              >
+                                +PID
+                              </button>
+                              <button
+                                type="button"
+                                className="mw-mini-act"
+                                title="Duplikat baris ini untuk Material lain pada WO & PID yang sama"
+                                onClick={() => cloneRowForOtherMaterial(idx)}
+                              >
+                                +Mat
+                              </button>
+                              {itemRows.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="mw-mini-act is-danger"
+                                  title="Hapus baris ini"
+                                  onClick={() => removeItemRow(idx)}
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+
+                          {/* Inline multi-PID helper sub-row when 1 WO covers >= 2 PIDs */}
+                          {woMatches.length > 1 && (
+                            <tr className="mw-sheet-subrow">
+                              <td colSpan={20}>
+                                <div className="mw-wo-pids-bar mw-wo-pids-inline">
+                                  <span className="mw-wo-pids-label">
+                                    Baris #{idx + 1} · WO <strong>{item.nomorWo}</strong> ({woMatches.length} PID):
+                                  </span>
+                                  <div className="mw-wo-pids-chips">
+                                    {woMatches.map(mp => {
+                                      const selected = normalizeKeyText(item.lokasi) === normalizeKeyText(mp.pid)
+                                      return (
+                                        <button
+                                          key={mp.id}
+                                          type="button"
+                                          className={`mw-pid-chip${selected ? ' is-selected' : ''}`}
+                                          onClick={() => applyWoPidToRow(idx, mp)}
+                                        >
+                                          {mp.pid}{mp.targetAreaHa > 0 ? ` (${formatQty(mp.targetAreaHa)} Ha)` : ''}
+                                        </button>
+                                      )
+                                    })}
+                                    <button
+                                      type="button"
+                                      className="mw-pid-chip is-expand-all"
+                                      onClick={() => expandAllPidsForRowWo(idx)}
+                                    >
+                                      + Buat baris semua PID WO ini
+                                    </button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Spreadsheet Bottom Footer */}
+              <div className="mw-sheet-footer">
+                <div className="mw-sheet-footer-left">
+                  <button type="button" className="secondary ux-bounce-glass" onClick={addItemRow}>
+                    + Tambah Baris
+                  </button>
+                  <button type="button" className="secondary ux-bounce-glass" onClick={() => addMultipleRows(5)}>
+                    +5 Baris
+                  </button>
+                  <button type="button" className="secondary" disabled={busy} onClick={() => resetForm(false)}>
+                    Reset
+                  </button>
+                </div>
+                <div className="mw-sheet-footer-right">
+                  <span className="badge">{itemRows.length} baris</span>
+                  <button type="submit" className="primary ux-bounce-glass" disabled={busy}>
+                    {busy
+                      ? 'Menyimpan…'
+                      : editingRowId
+                        ? 'Simpan Perubahan'
+                        : `Simpan ${itemRows.length} Baris`}
+                  </button>
+                </div>
               </div>
             </form>
           )}
