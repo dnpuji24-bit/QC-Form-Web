@@ -373,4 +373,10 @@ test('Permission catalog, Firestore rules, navigation, and portal wiring are com
   assert.match(navSrc, /id: 'material-withdrawal'/)
   assert.match(portalSrc, /MaterialWithdrawalWorkspace/)
   assert.match(offlineSrc, /MaterialWithdrawalWorkspace/)
+
+  const cssSrc = readRepo('src/material-withdrawal-modern.css')
+  assert.match(cssSrc, /\.material-withdrawal-workspace\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  assert.match(cssSrc, /\.mw-panel-stack\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  assert.match(cssSrc, /\.mw-table-panel\s*\{[\s\S]*min-width:\s*0/)
+  assert.match(cssSrc, /\.mw-table-wrap\s*\{[\s\S]*overflow-x:\s*auto/)
 })
