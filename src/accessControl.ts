@@ -30,6 +30,7 @@ export type PermissionKey=
   |'data_unit_dispatch'
   |'data_master_employees'
   |'data_bbm_request'
+  |'data_material_withdrawal'
   |'ubah_rekaman_final'
   |'tindak_lanjut.batalkan'
 
@@ -70,6 +71,7 @@ export const PERMISSION_CATALOG:PermissionItem[]=[
   {key:'data_unit_dispatch',group:'Data UnM',menu:'Unit Management',subMenu:'Unit Dispatch, Breakdown, Maintenance & Import Unit',editable:true},
   {key:'data_master_employees',group:'Data UnM',menu:'Master Karyawan',subMenu:'Daftar & Import Karyawan',editable:true},
   {key:'data_bbm_request',group:'Data UnM',menu:'Permintaan Pengisian BBM',subMenu:'Permintaan & Aktual Pengisian BBM',editable:true},
+  {key:'data_material_withdrawal',group:'Data UnM',menu:'Pengambilan Material',subMenu:'Pengambilan Material & Rekonsiliasi Pemakaian QC',editable:true},
 ]
 
 const NONE:UserPermissions={}
@@ -85,13 +87,13 @@ export function defaultPermissionsForRole(role:Role):UserPermissions{
     data_plan_actual:'edit',data_plan_actual_import:'edit',data_plan_reconciliation:'view',
     data_master_paddock_list:'view',data_master_paddock_import:'edit',
     data_master_activity_list:'edit',data_master_activity_manage:'edit',data_master_activity_resources:'edit',data_master_activity_import:'edit',
-    data_company:'view',data_unit_dispatch:'edit',data_master_employees:'view',data_bbm_request:'edit',
+    data_company:'view',data_unit_dispatch:'edit',data_master_employees:'view',data_bbm_request:'edit',data_material_withdrawal:'edit',
   } as UserPermissions)
-  if(role==='manager')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'view',data_unit_dispatch:'view',data_master_employees:'view',data_bbm_request:'edit'} as UserPermissions)
-  if(role==='admin')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'edit',data_bbm_request:'edit','tindak_lanjut.batalkan':'edit'} as UserPermissions)
-  if(role==='mandor_spraying')return merge(setAll('none'),{qc_dashboard:'view',qc_spraying:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit'} as UserPermissions)
-  if(role==='mandor_fertilizer')return merge(setAll('none'),{qc_dashboard:'view',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit'} as UserPermissions)
-  if(role==='pengunjung')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'view',data_bbm_request:'view'} as UserPermissions)
+  if(role==='manager')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'view',data_unit_dispatch:'view',data_master_employees:'view',data_bbm_request:'edit',data_material_withdrawal:'edit'} as UserPermissions)
+  if(role==='admin')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'edit',qc_logs:'view',qc_settings:'edit',data_bbm_request:'edit',data_material_withdrawal:'edit','tindak_lanjut.batalkan':'edit'} as UserPermissions)
+  if(role==='mandor_spraying')return merge(setAll('none'),{qc_dashboard:'view',qc_spraying:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit',data_material_withdrawal:'edit'} as UserPermissions)
+  if(role==='mandor_fertilizer')return merge(setAll('none'),{qc_dashboard:'view',qc_fertilizer:'edit',qc_cultivator:'edit',qc_records:'view',qc_settings:'view',data_unit_dispatch:'view',data_bbm_request:'edit',data_material_withdrawal:'edit'} as UserPermissions)
+  if(role==='pengunjung')return merge(setAll('none'),{qc_dashboard:'view',qc_records:'view',data_bbm_request:'view',data_material_withdrawal:'view'} as UserPermissions)
   return NONE
 }
 

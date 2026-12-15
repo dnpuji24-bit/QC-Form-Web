@@ -746,6 +746,35 @@ export const SCHEMA_BBM_REQUEST = {
   ],
 }
 
+export const SCHEMA_MATERIAL_WITHDRAWAL = {
+  pageKey: 'pengambilan_material',
+  pageTitle: 'Pengambilan Material',
+  formatVersion: 'v1',
+  sheetName: 'Pengambilan_Material',
+  filePrefix: 'Pengambilan_Material_Standar',
+  columns: [
+    { key: 'tanggal', header: 'TANGGAL', type: 'date_wit', required: true, example: '2026-12-15' },
+    { key: 'nama_material', header: 'NAMA MATERIAL', type: 'string', required: true, example: 'Roundup 486 SL', note: 'Diambil dari Master Bahan' },
+    { key: 'kemasan', header: 'KEMASAN', type: 'string', example: 'Jerigen 20L', note: 'Diisi manual' },
+    { key: 'uom', header: 'UOM', type: 'string', example: 'L', note: 'Otomatis dari Master Bahan' },
+    { key: 'qty_request', header: 'QTY REQUEST', type: 'number', required: true, example: 40 },
+    { key: 'qty_diambil', header: 'QTY DIAMBIL', type: 'number', example: 35 },
+    { key: 'kekurangan_request', header: 'KEKURANGAN REQUEST', type: 'number', example: 5, note: 'Otomatis: max(0, QTY REQUEST - QTY DIAMBIL)' },
+    { key: 'return_qty', header: 'Return', type: 'number', example: 3, note: 'Otomatis: QTY DIAMBIL - PEMAKAIAN MATERIAL (bisa minus)' },
+    { key: 'uom_return', header: 'UOM RETURN', type: 'string', example: 'L', note: 'Mengikuti UOM Master Bahan' },
+    { key: 'luas_plan', header: 'Luas Plan', type: 'number', example: 12.5, note: 'Diisi manual (Ha)' },
+    { key: 'aktivitas', header: 'AKTIVITAS', type: 'string', example: 'SPRAYING HERBISIDA', note: 'Diambil dari Master Activity' },
+    { key: 'lokasi', header: 'LOKASI', type: 'string', example: 'A01', note: 'Master Paddock atau ketik manual' },
+    { key: 'nomor_wo', header: 'NOMOR WO', type: 'string', example: 'WO-2026-1201', note: 'Diambil dari Monthly Plan' },
+    { key: 'no_yonyou_req_f1', header: 'NO. YONYOU REQ F1', type: 'string', example: 'F1-2026-001' },
+    { key: 'status', header: 'STATUS', type: 'choice', choices: ['Belum', 'Selesai', 'Cancel'], required: true, example: 'Belum' },
+    { key: 'pic', header: 'PIC', type: 'string', example: 'mandor_spray', note: 'Otomatis dari pengisi Form QC' },
+    { key: 'keterangan', header: 'KETERANGAN', type: 'string', example: '' },
+    { key: 'pemakaian_material', header: 'PEMAKAIAN MATERIAL', type: 'number', example: 32, note: 'Otomatis dari Form QC' },
+    { key: 'luas_hasil', header: 'Luas Hasil', type: 'number', example: 12.2, note: 'Otomatis dari Form QC (Ha)' },
+  ],
+}
+
 export const ALL_EXCEL_SCHEMAS = [
   SCHEMA_MASTER_PADDOCK,
   SCHEMA_MASTER_ACTIVITY,
@@ -759,4 +788,5 @@ export const ALL_EXCEL_SCHEMAS = [
   SCHEMA_ACTUAL_PLAN,
   SCHEMA_REKONSILIASI,
   SCHEMA_BBM_REQUEST,
+  SCHEMA_MATERIAL_WITHDRAWAL,
 ]

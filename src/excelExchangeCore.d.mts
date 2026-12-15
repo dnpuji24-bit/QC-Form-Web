@@ -121,4 +121,5 @@ export declare const SCHEMA_DAILY_PLAN: ExcelPageSchema
 export declare const SCHEMA_ACTUAL_PLAN: ExcelPageSchema
 export declare const SCHEMA_REKONSILIASI: ExcelPageSchema
 export declare const SCHEMA_BBM_REQUEST: ExcelPageSchema
+export declare const SCHEMA_MATERIAL_WITHDRAWAL: ExcelPageSchema
 export declare const ALL_EXCEL_SCHEMAS: ExcelPageSchema[]

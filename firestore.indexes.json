@@ -90,6 +90,14 @@
       ]
     },
     {
+      "collectionGroup": "material_withdrawals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "tanggal", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "unit_assignments",
       "queryScope": "COLLECTION",
       "fields": [

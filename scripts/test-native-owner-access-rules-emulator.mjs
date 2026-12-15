@@ -14,7 +14,7 @@ const keys=['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs',
  'data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees']
 const fullCatalogKeys=[...keys,
  'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete',
- 'qc_cultivator','ubah_rekaman_final','data_bbm_request','tindak_lanjut.batalkan']
+ 'qc_cultivator','ubah_rekaman_final','data_bbm_request','data_material_withdrawal','tindak_lanjut.batalkan']
 const permissions=Object.fromEntries(keys.map(k=>[k,'view']))
 const fullPermissions=Object.fromEntries(fullCatalogKeys.map(k=>[k,'view']))
 const audit=(actorUid,action,target,before,after)=>({actorUid,action,target,before,after,createdAt:serverTimestamp()})

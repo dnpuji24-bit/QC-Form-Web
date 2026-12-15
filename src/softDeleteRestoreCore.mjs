@@ -6,6 +6,7 @@ export const RESTORABLE_SOFT_DELETE_TABLES = Object.freeze([
   'daily_reports',
   'bbm_requests',
   'record_cultivator',
+  'material_withdrawals',
 ])
 
 const TABLE_SET = new Set(RESTORABLE_SOFT_DELETE_TABLES)
@@ -16,6 +17,7 @@ export const SOFT_DELETE_TABLE_LABELS = Object.freeze({
   daily_reports: 'Actual Plan',
   bbm_requests: 'Permintaan BBM',
   record_cultivator: 'QC Cultivator',
+  material_withdrawals: 'Pengambilan Material',
 })
 
 export function isRestorableSoftDeleteTable(table) {

@@ -19,6 +19,7 @@ import MasterPaddockWorkspace from './MasterPaddockWorkspace'
 import BkmWorkspace from './BkmWorkspace'
 import UnclearWorkWorkspace from './UnclearWorkWorkspace'
 import BbmRequestWorkspace from './BbmRequestWorkspace'
+import MaterialWithdrawalWorkspace from './MaterialWithdrawalWorkspace'
 import PortalHome from './PortalHome'
 import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 import {
@@ -267,6 +268,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
     {current==='company'&&<CompanyMasterPanel user={user}/>}
     {current==='units'&&<UnitDispatchWorkspace user={user}/>}
     {current==='bbm'&&<BbmRequestWorkspace user={user}/>}
+    {current==='material-withdrawal'&&<MaterialWithdrawalWorkspace user={user}/>}
     {current==='nozzle'&&<NozzleCalculatorWorkspace/>}
     {current==='reports'&&canReport&&<ReportsWorkspace user={user} initialTab={reportTab} calendarAnchor={calendarAnchor} onTabChange={setReportTab} onOpenDaily={canViewAccess(user,'data_plan_daily')?openDailyFromCalendar:undefined}/>}
     {current==='users'&&canUsers&&<NativeUsersAccess/>}

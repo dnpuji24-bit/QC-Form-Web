@@ -4,6 +4,7 @@ export type RestorableSoftDeleteTable =
   | 'daily_reports'
   | 'bbm_requests'
   | 'record_cultivator'
+  | 'material_withdrawals'
 
 export interface PendingSoftDeleteItem {
   id: string
