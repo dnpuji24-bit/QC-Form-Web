@@ -132,6 +132,16 @@
   .plan-import-period-bar {
     grid-template-columns: minmax(180px, 240px) minmax(160px, 220px);
   }
+
+  /* Pengambilan Material Desktop Controls (>= 800px) */
+  .material-withdrawal-workspace .mw-filter-grid input,
+  .material-withdrawal-workspace .mw-filter-grid .ux-glass-trigger,
+  .material-withdrawal-workspace .mw-header-grid input,
+  .material-withdrawal-workspace .mw-header-grid .ux-glass-trigger,
+  .material-withdrawal-workspace .mw-item-grid input {
+    min-height: 36px;
+    font-size: 13px;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -150,6 +160,9 @@
   :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action:hover,
   :is(.daily-plan-workspace, .actual-plan-workspace) .plan-primary-cta:hover,
   :is(.daily-plan-workspace, .actual-plan-workspace) .plan-secondary-cta:hover,
+  .material-withdrawal-workspace .prd-page-tab:hover,
+  .material-withdrawal-workspace .mw-kpi-card:hover,
+  .material-withdrawal-workspace .mw-qc-chip:hover,
   .daily-pid-add-bottom:hover,
   .daily-quick-actual-btn:hover {
     will-change: transform;

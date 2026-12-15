@@ -18,6 +18,7 @@ const UnclearWorkWorkspace=lazy(()=>import('./UnclearWorkWorkspace'))
 const ReportsWorkspace=lazy(()=>import('./ReportsWorkspace'))
 const UnitDispatchWorkspace=lazy(()=>import('./UnitDispatchWorkspace'))
 const BbmRequestWorkspace=lazy(()=>import('./BbmRequestWorkspace'))
+const MaterialWithdrawalWorkspace=lazy(()=>import('./MaterialWithdrawalWorkspace'))
 const NozzleCalculatorWorkspace=lazy(()=>import('./NozzleCalculatorWorkspace'))
 const MasterPaddockWorkspace=lazy(()=>import('./MasterPaddockWorkspace'))
 const MasterActivityWorkspace=lazy(()=>import('./MasterActivityWorkspace'))
@@ -37,6 +38,7 @@ const entries=[
  {key:'summary',title:'Laporan (Summary & Calendar)',permissions:['data_plan_summary','data_plan_daily','data_plan_actual']},
  {key:'units',title:'Unit Management',permissions:['data_unit_dispatch']},
  {key:'bbm',title:'Permintaan Pengisian BBM',permissions:['data_bbm_request']},
+ {key:'material-withdrawal',title:'Pengambilan Material',permissions:['data_material_withdrawal']},
  {key:'nozzle',title:'Kalkulator Nozzle',permissions:['data_master_activity_resources','data_master_activity_manage','qc_spraying']},
  {key:'paddock',title:'Master Paddock',permissions:['data_master_paddock_list']},
  {key:'activity',title:'Master Activity',permissions:['data_master_activity_list','data_master_activity_manage','data_master_activity_resources']},
@@ -115,6 +117,8 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
     return <Suspense fallback={<p role="status">Memuat Unit Management…</p>}><UnitDispatchWorkspace user={user}/></Suspense>
    case 'bbm':
     return <Suspense fallback={<p role="status">Memuat Permintaan Pengisian BBM…</p>}><BbmRequestWorkspace user={user}/></Suspense>
+   case 'material-withdrawal':
+    return <Suspense fallback={<p role="status">Memuat Pengambilan Material…</p>}><MaterialWithdrawalWorkspace user={user}/></Suspense>
    case 'nozzle':
     return <Suspense fallback={<p role="status">Memuat Kalkulator Nozzle…</p>}><NozzleCalculatorWorkspace/></Suspense>
    case 'paddock':

@@ -37,6 +37,7 @@ export const DESKTOP_SPOTLIGHT_SELECTOR = [
   '.ua-page-tabs button',
   '.ua-tabs button',
   '.bbm-workspace button',
+  '.material-withdrawal-workspace button',
   '.qc-records-page .qc-refresh-button',
   '.qc-records-kpi-card',
   '.qc-section-jump-pill',

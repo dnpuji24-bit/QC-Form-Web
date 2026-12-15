@@ -313,6 +313,40 @@
   .plan-review-head-actions {
     width: 100%;
   }
+
+  /* Pengambilan Material Smartphone Field Safety (<= 640px / 360px) */
+  .material-withdrawal-workspace .mw-sub-tabs.prd-page-tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .material-withdrawal-workspace .mw-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .material-withdrawal-workspace .mw-filter-grid,
+  .material-withdrawal-workspace .mw-header-grid,
+  .material-withdrawal-workspace .mw-item-grid,
+  .material-withdrawal-workspace .mw-live-calc-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .material-withdrawal-workspace .mw-span-2 {
+    grid-column: auto;
+  }
+
+  .material-withdrawal-workspace .mw-toolbar-actions,
+  .material-withdrawal-workspace .mw-toolbar-right,
+  .material-withdrawal-workspace .mw-heading-actions {
+    width: 100%;
+  }
+
+  .material-withdrawal-workspace .mw-toolbar-right > button,
+  .material-withdrawal-workspace .mw-heading-actions > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 520px) {
@@ -328,5 +362,9 @@
 
   .ux-glass-menu {
     max-width: calc(100vw - 20px);
+  }
+
+  .material-withdrawal-workspace .mw-kpi-grid {
+    grid-template-columns: 1fr;
   }
 }

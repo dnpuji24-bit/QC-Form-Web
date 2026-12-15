@@ -62,6 +62,7 @@ const PERMISSION_KEY_LABELS = {
   data_unit_dispatch: 'Unit Management',
   data_master_employees: 'Master Karyawan',
   data_bbm_request: 'Permintaan BBM',
+  data_material_withdrawal: 'Pengambilan Material',
 }
 
 const FIELD_LABELS = {

@@ -899,6 +899,7 @@ function enhanceBounceGlassDropdowns() {
     '.monthly-plan-workspace select',
     '.daily-plan-workspace select',
     '.actual-plan-workspace select',
+    '.material-withdrawal-workspace select',
   ].join(', ')
 
   document.querySelectorAll<HTMLSelectElement>(selector).forEach(sel => {
@@ -1129,6 +1130,7 @@ const CLICK_BOUNCE_SELECTOR = [
   '.ua-page-tabs button',
   '.ua-tabs button',
   '.bbm-workspace button',
+  '.material-withdrawal-workspace button',
   '.qc-records-page .qc-refresh-button',
   '.qc-records-kpi-card',
   '.qc-section-jump-pill',

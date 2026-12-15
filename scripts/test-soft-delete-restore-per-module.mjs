@@ -23,10 +23,10 @@ test('canOwnerRestoreSoftDelete allows only Owner and rejects every other role',
   assert.equal(canOwnerRestoreSoftDelete(null), false)
 })
 
-test('isRestorableSoftDeleteTable allows exactly the 5 soft-delete operational tables and never audit/user collections', () => {
+test('isRestorableSoftDeleteTable allows exactly the 6 soft-delete operational tables and never audit/user collections', () => {
   assert.deepEqual(
     [...RESTORABLE_SOFT_DELETE_TABLES],
-    ['monthly_plans', 'daily_plans', 'daily_reports', 'bbm_requests', 'record_cultivator'],
+    ['monthly_plans', 'daily_plans', 'daily_reports', 'bbm_requests', 'record_cultivator', 'material_withdrawals'],
   )
   for (const t of RESTORABLE_SOFT_DELETE_TABLES) {
     assert.equal(isRestorableSoftDeleteTable(t), true)
@@ -96,13 +96,14 @@ test('formatSoftDeleteSnapshotSummary and restore payload builders match firesto
   assert.equal(audit.tanggal_wit, '2026-12-10')
 })
 
-test('Option B mounts SoftDeleteRestorePanel in all 5 owning data modules and NEVER in ActivityLogs', () => {
+test('Option B mounts SoftDeleteRestorePanel in all 6 owning data modules and NEVER in ActivityLogs', () => {
   const expectedMounts = [
     ['src/MonthlyPlanListPanel.tsx', 'monthly_plans'],
     ['src/DailyPlanListPanel.tsx', 'daily_plans'],
     ['src/ActualPlanListPanel.tsx', 'daily_reports'],
     ['src/BbmRequestWorkspace.tsx', 'bbm_requests'],
     ['src/CultivatorForm.tsx', 'record_cultivator'],
+    ['src/MaterialWithdrawalWorkspace.tsx', 'material_withdrawals'],
   ]
   for (const [file, table] of expectedMounts) {
     const src = readRepo(file)

@@ -174,7 +174,7 @@ service cloud.firestore {
         && next.role == roleId && modes is map
         && modes.keys().hasOnly(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees',
           'qc_spray_report_edit','qc_spray_report_delete','qc_fertilizer_report_edit','qc_fertilizer_report_delete','qc_cultivator',
-          'ubah_rekaman_final','data_bbm_request','tindak_lanjut.batalkan'])
+          'ubah_rekaman_final','data_bbm_request','data_material_withdrawal','tindak_lanjut.batalkan'])
         && modes.keys().hasAll(['qc_dashboard','qc_spraying','qc_fertilizer','qc_records','qc_logs','qc_settings','data_plan_summary','data_plan_monthly','data_plan_monthly_import','data_plan_daily','data_plan_daily_import','data_plan_actual','data_plan_actual_import','data_plan_reconciliation','data_master_paddock_list','data_master_paddock_import','data_master_activity_list','data_master_activity_manage','data_master_activity_resources','data_master_activity_import','data_company','data_unit_dispatch','data_master_employees'])
         && modes.values().hasOnly(['none','view','edit'])
         && (!(roleId in ['mandor_spraying','mandor_fertilizer'])
@@ -1387,6 +1387,29 @@ service cloud.firestore {
         && (resource.data.status != 'final'
           || role() == 'owner'
           || permission('ubah_rekaman_final') == 'edit');
+      allow delete: if false;
+    }
+
+    // Material withdrawal records (Pengambilan Material): role-based edit via `data_material_withdrawal`, soft-delete only.
+    match /material_withdrawals/{docId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && canEditKey('data_material_withdrawal',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.tanggal is string
+        && request.resource.data.tanggal.size() == 10
+        && request.resource.data.namaMaterial is string
+        && request.resource.data.namaMaterial.size() > 0
+        && request.resource.data.qtyRequest is number
+        && request.resource.data.qtyRequest >= 0
+        && request.resource.data.qtyDiambil is number
+        && request.resource.data.qtyDiambil >= 0
+        && request.resource.data.status in ['Belum','Selesai','Cancel'];
+      allow update: if activeUser()
+        && (canEditKey('data_material_withdrawal',['owner','asisten','manager','admin','mandor_spraying','mandor_fertilizer'])
+          || (role() == 'owner' && resource.data.get('deleted', false) == true && request.resource.data.get('deleted', false) == false))
+        && request.resource.data.get('ownerUid','') == resource.data.get('ownerUid','')
+        && request.resource.data.status in ['Belum','Selesai','Cancel'];
       allow delete: if false;
     }
 
