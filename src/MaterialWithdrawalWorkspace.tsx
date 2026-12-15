@@ -89,14 +89,19 @@ interface MonthlyPlanWoOption {
   monthKey: string
 }
 
-function makeBlankItem(): WithdrawalBatchItemInput {
+function makeBlankItem(defaultStatus: MaterialWithdrawalStatus = 'Belum'): WithdrawalBatchItemInput {
   return {
+    nomorWo: '',
+    lokasi: '',
+    aktivitas: '',
+    luasPlan: '',
     namaMaterial: '',
     materialId: '',
     kemasan: '',
     uom: '',
     qtyRequest: '',
     qtyDiambil: '',
+    status: defaultStatus,
     keterangan: '',
   }
 }
@@ -104,11 +109,7 @@ function makeBlankItem(): WithdrawalBatchItemInput {
 function makeBlankHeader(): WithdrawalBatchHeaderInput {
   return {
     tanggal: witToday(),
-    nomorWo: '',
     noYonyouReqF1: '',
-    aktivitas: '',
-    lokasi: '',
-    luasPlan: '',
     status: 'Belum',
     keterangan: '',
   }
@@ -285,16 +286,36 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     return Array.from(set).sort((a, b) => a.localeCompare(b))
   }, [masterActivities])
 
-  const woByNormNumber = useMemo(() => {
-    const map = new Map<string, MonthlyPlanWoOption>()
+  const monthlyPlansByWo = useMemo(() => {
+    const map = new Map<string, MonthlyPlanWoOption[]>()
     for (const mp of monthlyPlans) {
       const k = normalizeKeyText(mp.woNumber)
-      if (k && !map.has(k)) map.set(k, mp)
+      if (!k) continue
+      const existing = map.get(k) || []
+      if (!existing.some(e => normalizeKeyText(e.pid) === normalizeKeyText(mp.pid) && normalizeKeyText(e.activity) === normalizeKeyText(mp.activity))) {
+        existing.push(mp)
+        map.set(k, existing)
+      }
     }
     return map
   }, [monthlyPlans])
 
-  // Reconcile every withdrawal row live against qc_records (Option A)
+  const distinctWoSuggestions = useMemo(() => {
+    const out: Array<{ woNumber: string; label: string }> = []
+    for (const list of monthlyPlansByWo.values()) {
+      const first = list[0]
+      if (!first) continue
+      const pids = Array.from(new Set(list.map(x => x.pid).filter(Boolean)))
+      const pidText = pids.length > 3 ? `${pids.slice(0, 3).join(', ')} (+${pids.length - 3} PID)` : pids.join(', ')
+      out.push({
+        woNumber: first.woNumber,
+        label: `${first.woNumber} · ${pids.length} PID (${pidText || '-'}) · ${first.activity || first.description || '-'}`,
+      })
+    }
+    return out
+  }, [monthlyPlansByWo])
+
+  // Reconcile every withdrawal row live against qc_records (Option A: WO + PID + Material)
   const computedRows = useMemo<ComputedMaterialWithdrawalRow[]>(() => {
     return withdrawals.map(row => computeWithdrawalRow(row, qcRecords))
   }, [withdrawals, qcRecords])
@@ -339,31 +360,6 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
   const allSchemaRows = useMemo(() => computedRows.map(toSchemaExchangeRow), [computedRows])
   const filteredSchemaRows = useMemo(() => filteredRows.map(toSchemaExchangeRow), [filteredRows])
 
-  // Header location preview
-  const headerLocInfo = useMemo(
-    () => resolveWithdrawalLocation(headerForm.lokasi, masterPaddocks),
-    [headerForm.lokasi, masterPaddocks],
-  )
-
-  function handleWoChange(rawWo: string) {
-    const matchedWo = woByNormNumber.get(normalizeKeyText(rawWo))
-    setHeaderForm(prev => {
-      const next: WithdrawalBatchHeaderInput = { ...prev, nomorWo: rawWo }
-      if (matchedWo) {
-        if (!cleanText(prev.aktivitas) || prev.nomorWo !== rawWo) {
-          next.aktivitas = matchedWo.activity || matchedWo.description || prev.aktivitas
-        }
-        if (!cleanText(prev.lokasi) || prev.nomorWo !== rawWo) {
-          next.lokasi = matchedWo.pid || prev.lokasi
-        }
-        if ((prev.luasPlan === '' || Number(prev.luasPlan) === 0) && matchedWo.targetAreaHa > 0) {
-          next.luasPlan = matchedWo.targetAreaHa
-        }
-      }
-      return next
-    })
-  }
-
   function updateItemRow(index: number, patch: Partial<WithdrawalBatchItemInput>) {
     setItemRows(prev => prev.map((row, i) => {
       if (i !== index) return row
@@ -382,8 +378,146 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     }))
   }
 
+  function handleRowWoChange(index: number, rawWo: string) {
+    const matches = monthlyPlansByWo.get(normalizeKeyText(rawWo)) || []
+    setItemRows(prev => prev.map((row, i) => {
+      if (i !== index) return row
+      const next: WithdrawalBatchItemInput = { ...row, nomorWo: rawWo }
+      if (matches.length === 1) {
+        const mp = matches[0]
+        next.aktivitas = mp.activity || mp.description || row.aktivitas
+        next.lokasi = mp.pid || row.lokasi
+        if ((row.luasPlan === '' || Number(row.luasPlan) === 0 || row.nomorWo !== rawWo) && mp.targetAreaHa > 0) {
+          next.luasPlan = mp.targetAreaHa
+        }
+      } else if (matches.length > 1) {
+        // 1 WO covers multiple PIDs: auto-fill Aktivitas, let user pick PID chip or type manually
+        const firstAct = matches[0].activity || matches[0].description
+        if (firstAct) next.aktivitas = firstAct
+        const currentPidHit = matches.find(m => normalizeKeyText(m.pid) === normalizeKeyText(row.lokasi))
+        if (currentPidHit && currentPidHit.targetAreaHa > 0) {
+          next.luasPlan = currentPidHit.targetAreaHa
+        }
+      }
+      return next
+    }))
+  }
+
+  function applyWoPidToRow(index: number, mp: MonthlyPlanWoOption) {
+    setItemRows(prev => prev.map((row, i) => (
+      i !== index
+        ? row
+        : {
+            ...row,
+            lokasi: mp.pid,
+            aktivitas: mp.activity || mp.description || row.aktivitas,
+            luasPlan: mp.targetAreaHa > 0 ? mp.targetAreaHa : row.luasPlan,
+          }
+    )))
+  }
+
+  function expandAllPidsForRowWo(index: number) {
+    const source = itemRows[index]
+    if (!source) return
+    const matches = monthlyPlansByWo.get(normalizeKeyText(source.nomorWo)) || []
+    if (matches.length < 2) return
+    const existingPidsForSameWoAndMat = new Set(
+      itemRows
+        .filter(r =>
+          normalizeKeyText(r.nomorWo) === normalizeKeyText(source.nomorWo)
+          && normalizeKeyText(r.namaMaterial) === normalizeKeyText(source.namaMaterial),
+        )
+        .map(r => normalizeKeyText(r.lokasi))
+        .filter(Boolean),
+    )
+    const missing = matches.filter(mp => !existingPidsForSameWoAndMat.has(normalizeKeyText(mp.pid)))
+    if (!missing.length) return
+
+    setItemRows(prev => {
+      const next = [...prev]
+      let cursor = index
+      // If current row has empty lokasi, fill the first missing PID into the current row itself
+      const toAppend = [...missing]
+      if (!cleanText(source.lokasi) && toAppend.length > 0) {
+        const firstMp = toAppend.shift()!
+        next[index] = {
+          ...source,
+          lokasi: firstMp.pid,
+          aktivitas: firstMp.activity || firstMp.description || source.aktivitas,
+          luasPlan: firstMp.targetAreaHa > 0 ? firstMp.targetAreaHa : source.luasPlan,
+        }
+      }
+      for (const mp of toAppend) {
+        cursor++
+        next.splice(cursor, 0, {
+          nomorWo: source.nomorWo,
+          lokasi: mp.pid,
+          aktivitas: mp.activity || mp.description || source.aktivitas,
+          luasPlan: mp.targetAreaHa > 0 ? mp.targetAreaHa : '',
+          namaMaterial: source.namaMaterial,
+          materialId: source.materialId,
+          kemasan: source.kemasan,
+          uom: source.uom,
+          qtyRequest: '',
+          qtyDiambil: '',
+          status: source.status || headerForm.status,
+          keterangan: '',
+        })
+      }
+      return next
+    })
+  }
+
+  function cloneRowForOtherPid(index: number) {
+    const src = itemRows[index]
+    if (!src) return
+    const clone: WithdrawalBatchItemInput = {
+      nomorWo: src.nomorWo,
+      lokasi: '',
+      aktivitas: src.aktivitas,
+      luasPlan: '',
+      namaMaterial: src.namaMaterial,
+      materialId: src.materialId,
+      kemasan: src.kemasan,
+      uom: src.uom,
+      qtyRequest: '',
+      qtyDiambil: '',
+      status: src.status || headerForm.status,
+      keterangan: '',
+    }
+    setItemRows(prev => {
+      const next = [...prev]
+      next.splice(index + 1, 0, clone)
+      return next
+    })
+  }
+
+  function cloneRowForOtherMaterial(index: number) {
+    const src = itemRows[index]
+    if (!src) return
+    const clone: WithdrawalBatchItemInput = {
+      nomorWo: src.nomorWo,
+      lokasi: src.lokasi,
+      aktivitas: src.aktivitas,
+      luasPlan: src.luasPlan,
+      namaMaterial: '',
+      materialId: '',
+      kemasan: '',
+      uom: '',
+      qtyRequest: '',
+      qtyDiambil: '',
+      status: src.status || headerForm.status,
+      keterangan: '',
+    }
+    setItemRows(prev => {
+      const next = [...prev]
+      next.splice(index + 1, 0, clone)
+      return next
+    })
+  }
+
   function addItemRow() {
-    setItemRows(prev => [...prev, makeBlankItem()])
+    setItemRows(prev => [...prev, makeBlankItem(normalizeWithdrawalStatus(headerForm.status))])
   }
 
   function removeItemRow(index: number) {
@@ -409,11 +543,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     setHeaderForm({
       batchGroupId: row.batchGroupId || '',
       tanggal: row.tanggal || witToday(),
-      nomorWo: row.nomorWo || '',
       noYonyouReqF1: row.noYonyouReqF1 || '',
-      aktivitas: row.aktivitas || '',
-      lokasi: row.lokasi || '',
-      luasPlan: row.luasPlan || '',
       status: row.status || 'Belum',
       keterangan: row.keterangan || '',
       ownerUid: row.ownerUid || '',
@@ -421,12 +551,19 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     setItemRows([
       {
         id: row.id,
+        tanggal: row.tanggal || witToday(),
+        nomorWo: row.nomorWo || '',
+        lokasi: row.lokasi || '',
+        aktivitas: row.aktivitas || '',
+        luasPlan: row.luasPlan || '',
         namaMaterial: row.namaMaterial,
         materialId: row.materialId || '',
         kemasan: row.kemasan,
         uom: row.uom,
         qtyRequest: row.qtyRequest,
         qtyDiambil: row.qtyDiambil,
+        status: row.status || 'Belum',
+        noYonyouReqF1: row.noYonyouReqF1 || '',
         keterangan: row.keterangan,
         ownerUid: row.ownerUid,
         createdBy: row.createdBy,
@@ -913,7 +1050,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
         </div>
       )}
 
-      {/* ==================== TAB 2: INPUT / EDIT MULTI-MATERIAL ==================== */}
+      {/* ==================== TAB 2: INPUT / EDIT MULTI-BARIS (BANYAK WO, PID & MATERIAL) ==================== */}
       {tab === 'form' && (
         <div className="panel mw-form-panel">
           {!canEdit ? (
@@ -925,7 +1062,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
               <div className="section-head">
                 <div>
                   <div className="eyebrow">
-                    {editingRowId ? 'SUNYING BARIS PENGAMBILAN' : 'INPUT MULTI-MATERIAL (1 WO / 1 YONYOU REQ F1)'}
+                    {editingRowId ? 'SUNTING BARIS PENGAMBILAN' : '1 TANGGAL · 1 YONYOU REQ F1 · BANYAK WO, PID & MATERIAL'}
                   </div>
                   <h3>
                     {editingRowId
@@ -933,8 +1070,9 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                       : 'Formulir Pengambilan Material'}
                   </h3>
                   <p className="muted">
-                    Anda dapat memasukkan beberapa material sekaligus dalam satu Nomor WO / No. Yonyou Req F1.
-                    Saat disimpan, setiap material otomatis tersimpan sebagai baris tersendiri sesuai templat.
+                    Dalam satu tanggal &amp; satu No. Yonyou Req F1, Anda dapat menginput banyak baris dengan
+                    <strong> banyak Nomor WO, banyak PID/Lokasi, dan banyak Material</strong> sekaligus.
+                    Satu Nomor WO juga dapat dipecah ke banyak PID.
                   </p>
                 </div>
                 {editingRowId && (
@@ -944,10 +1082,10 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                 )}
               </div>
 
-              {/* Shared Transaction Header */}
+              {/* Shared Document / Slip Header */}
               <div className="mw-form-section">
-                <h4>1. Informasi Umum Transaksi</h4>
-                <div className="mw-header-grid">
+                <h4>1. Informasi Slip Pengambilan (Berlaku untuk Semua Baris)</h4>
+                <div className="mw-header-grid mw-slip-header-grid">
                   <label>
                     <span>Tanggal *</span>
                     <input
@@ -959,89 +1097,23 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                   </label>
 
                   <label>
-                    <span>Nomor WO (dari Monthly Plan)</span>
-                    <input
-                      type="text"
-                      list="mw-wo-list"
-                      placeholder="Pilih atau ketik Nomor WO…"
-                      value={headerForm.nomorWo}
-                      onChange={e => handleWoChange(e.target.value)}
-                    />
-                    <datalist id="mw-wo-list">
-                      {monthlyPlans.map(mp => (
-                        <option
-                          key={mp.id}
-                          value={mp.woNumber}
-                          label={`${mp.woNumber} · ${mp.pid} · ${mp.activity} (${mp.targetAreaHa} Ha)`}
-                        />
-                      ))}
-                    </datalist>
-                  </label>
-
-                  <label>
                     <span>No. Yonyou Req F1</span>
                     <input
                       type="text"
-                      placeholder="Contoh: F1-2026-0012"
+                      placeholder="Contoh: F1-2026-0012 (bisa untuk banyak WO, PID & Material)"
                       value={headerForm.noYonyouReqF1}
                       onChange={e => setHeaderForm(prev => ({ ...prev, noYonyouReqF1: e.target.value }))}
                     />
                   </label>
 
                   <label>
-                    <span>Aktivitas (dari Master Activity)</span>
-                    <input
-                      type="text"
-                      list="mw-activity-list"
-                      placeholder="Pilih aktivitas…"
-                      value={headerForm.aktivitas}
-                      onChange={e => setHeaderForm(prev => ({ ...prev, aktivitas: e.target.value }))}
-                    />
-                    <datalist id="mw-activity-list">
-                      {uniqueActivityNames.map(act => (
-                        <option key={act} value={act} />
-                      ))}
-                    </datalist>
-                  </label>
-
-                  <label>
-                    <span>
-                      Lokasi (Master Paddock atau Ketik Manual)
-                      {headerLocInfo.luarPaddock && (
-                        <em className="mw-inline-tag"> · Luar Paddock</em>
-                      )}
-                    </span>
-                    <input
-                      type="text"
-                      list="mw-paddock-list"
-                      placeholder="Pilih PID paddock atau ketik manual…"
-                      value={headerForm.lokasi}
-                      onChange={e => setHeaderForm(prev => ({ ...prev, lokasi: e.target.value }))}
-                    />
-                    <datalist id="mw-paddock-list">
-                      {masterPaddocks.map(pid => (
-                        <option key={pid} value={pid} />
-                      ))}
-                    </datalist>
-                  </label>
-
-                  <label>
-                    <span>Luas Plan (Ha · Manual)</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="0.00"
-                      value={headerForm.luasPlan}
-                      onChange={e => setHeaderForm(prev => ({ ...prev, luasPlan: e.target.value }))}
-                    />
-                  </label>
-
-                  <label>
-                    <span>Status *</span>
+                    <span>Status Default *</span>
                     <select
                       value={headerForm.status}
-                      onChange={e => setHeaderForm(prev => ({ ...prev, status: normalizeWithdrawalStatus(e.target.value) }))}
+                      onChange={e => {
+                        const nextStatus = normalizeWithdrawalStatus(e.target.value)
+                        setHeaderForm(prev => ({ ...prev, status: nextStatus }))
+                      }}
                     >
                       {MATERIAL_WITHDRAWAL_STATUSES.map(st => (
                         <option key={st} value={st}>{st}</option>
@@ -1050,10 +1122,10 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                   </label>
 
                   <label className="mw-span-2">
-                    <span>Keterangan Umum</span>
+                    <span>Keterangan Umum (Opsional)</span>
                     <input
                       type="text"
-                      placeholder="Catatan tambahan untuk transaksi ini…"
+                      placeholder="Catatan bersama untuk seluruh baris pada slip ini…"
                       value={headerForm.keterangan}
                       onChange={e => setHeaderForm(prev => ({ ...prev, keterangan: e.target.value }))}
                     />
@@ -1061,32 +1133,51 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                 </div>
               </div>
 
-              {/* Multi-Material Rows */}
+              {/* Shared Master Datalists */}
+              <datalist id="mw-wo-list">
+                {distinctWoSuggestions.map(wo => (
+                  <option key={wo.woNumber} value={wo.woNumber} label={wo.label} />
+                ))}
+              </datalist>
+              <datalist id="mw-activity-list">
+                {uniqueActivityNames.map(act => (
+                  <option key={act} value={act} />
+                ))}
+              </datalist>
+              <datalist id="mw-paddock-list">
+                {masterPaddocks.map(pid => (
+                  <option key={pid} value={pid} />
+                ))}
+              </datalist>
+              <datalist id="mw-material-list">
+                {activeMaterials.map(m => (
+                  <option
+                    key={m.id}
+                    value={m.materialName}
+                    label={`${m.materialName} (${m.unit || '-'}${m.category ? ` · ${m.category}` : ''})`}
+                  />
+                ))}
+              </datalist>
+
+              {/* Multi-WO / Multi-PID / Multi-Material Rows */}
               <div className="mw-form-section">
                 <div className="section-head">
                   <div>
-                    <h4>2. Daftar Material yang Diambil ({itemRows.length} baris)</h4>
+                    <h4>2. Daftar Baris Pengambilan ({itemRows.length} baris)</h4>
                     <p className="muted">
-                      Nama Material diambil dari Master Bahan (UoM otomatis). Pemakaian QC, Luas Hasil, PIC, dan Return dihitung langsung.
+                      Tiap baris bebas memiliki Nomor WO, Lokasi/PID (atau ketik manual), Aktivitas, Luas Plan, dan Material sendiri.
+                      Gunakan tombol <strong>+ PID lain</strong> atau <strong>+ Material lain</strong> untuk mempercepat input.
                     </p>
                   </div>
                   <button type="button" className="secondary ux-bounce-glass" onClick={addItemRow}>
-                    + Tambah Baris Material
+                    + Tambah Baris Kosong
                   </button>
                 </div>
 
-                <datalist id="mw-material-list">
-                  {activeMaterials.map(m => (
-                    <option
-                      key={m.id}
-                      value={m.materialName}
-                      label={`${m.materialName} (${m.unit || '-'}${m.category ? ` · ${m.category}` : ''})`}
-                    />
-                  ))}
-                </datalist>
-
                 <div className="mw-item-list">
                   {itemRows.map((item, idx) => {
+                    const rowLocInfo = resolveWithdrawalLocation(item.lokasi, masterPaddocks)
+                    const woMatches = monthlyPlansByWo.get(normalizeKeyText(item.nomorWo)) || []
                     const qtyReq = Math.max(0, toFiniteNumber(item.qtyRequest, 0))
                     const qtyTak = Math.max(0, toFiniteNumber(item.qtyDiambil, 0))
                     const kekurangan = calculateKekuranganRequest(qtyReq, qtyTak)
@@ -1094,9 +1185,10 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                       {
                         tanggal: headerForm.tanggal,
                         namaMaterial: item.namaMaterial,
-                        nomorWo: headerForm.nomorWo,
-                        lokasi: headerLocInfo.lokasi,
-                        kodePaddock: headerLocInfo.kodePaddock,
+                        nomorWo: item.nomorWo,
+                        lokasi: rowLocInfo.lokasi,
+                        kodePaddock: rowLocInfo.kodePaddock,
+                        luarPaddock: rowLocInfo.luarPaddock,
                       },
                       qcRecords,
                     )
@@ -1105,18 +1197,139 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                     return (
                       <article key={item.id || `new-${idx}`} className="mw-item-card">
                         <div className="mw-item-card-head">
-                          <strong>Material #{idx + 1}</strong>
-                          {itemRows.length > 1 && (
+                          <div className="mw-item-title-wrap">
+                            <strong>Baris #{idx + 1}</strong>
+                            {item.nomorWo && <span className="mw-mini-tag">WO {item.nomorWo}</span>}
+                            {rowLocInfo.lokasi && (
+                              <span className={`mw-mini-tag${rowLocInfo.luarPaddock ? ' is-warn' : ''}`}>
+                                {rowLocInfo.lokasi}{rowLocInfo.luarPaddock ? ' (Luar Paddock)' : ''}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mw-item-head-actions">
                             <button
                               type="button"
-                              className="danger mw-btn-sm"
-                              onClick={() => removeItemRow(idx)}
+                              className="secondary mw-btn-sm"
+                              onClick={() => cloneRowForOtherPid(idx)}
+                              title="Gandakan baris ini untuk PID lain pada WO & Material yang sama"
                             >
-                              Hapus Baris
+                              + PID lain (WO sama)
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              className="secondary mw-btn-sm"
+                              onClick={() => cloneRowForOtherMaterial(idx)}
+                              title="Gandakan baris ini untuk Material lain pada WO & PID yang sama"
+                            >
+                              + Material lain (PID sama)
+                            </button>
+                            {itemRows.length > 1 && (
+                              <button
+                                type="button"
+                                className="danger mw-btn-sm"
+                                onClick={() => removeItemRow(idx)}
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
                         </div>
 
+                        {/* Sub-row A: WO, Lokasi/PID, Aktivitas, Luas Plan, Status */}
+                        <div className="mw-work-grid">
+                          <label>
+                            <span>Nomor WO (Monthly Plan)</span>
+                            <input
+                              type="text"
+                              list="mw-wo-list"
+                              placeholder="Pilih / ketik Nomor WO…"
+                              value={item.nomorWo}
+                              onChange={e => handleRowWoChange(idx, e.target.value)}
+                            />
+                          </label>
+
+                          <label>
+                            <span>
+                              Lokasi (PID / Ketik Manual)
+                              {rowLocInfo.luarPaddock && <em className="mw-inline-tag"> · Luar Paddock</em>}
+                            </span>
+                            <input
+                              type="text"
+                              list="mw-paddock-list"
+                              placeholder="Pilih PID paddock / ketik manual…"
+                              value={item.lokasi}
+                              onChange={e => updateItemRow(idx, { lokasi: e.target.value })}
+                            />
+                          </label>
+
+                          <label>
+                            <span>Aktivitas (Master Activity)</span>
+                            <input
+                              type="text"
+                              list="mw-activity-list"
+                              placeholder="Pilih aktivitas…"
+                              value={item.aktivitas}
+                              onChange={e => updateItemRow(idx, { aktivitas: e.target.value })}
+                            />
+                          </label>
+
+                          <label>
+                            <span>Luas Plan (Ha)</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              placeholder="0.00"
+                              value={item.luasPlan}
+                              onChange={e => updateItemRow(idx, { luasPlan: e.target.value })}
+                            />
+                          </label>
+
+                          <label>
+                            <span>Status Baris</span>
+                            <select
+                              value={item.status || headerForm.status}
+                              onChange={e => updateItemRow(idx, { status: normalizeWithdrawalStatus(e.target.value) })}
+                            >
+                              {MATERIAL_WITHDRAWAL_STATUSES.map(st => (
+                                <option key={st} value={st}>{st}</option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+
+                        {/* Multi-PID WO helper strip when 1 WO covers >= 2 PIDs in Monthly Plan */}
+                        {woMatches.length > 1 && (
+                          <div className="mw-wo-pids-bar">
+                            <span className="mw-wo-pids-label">
+                              WO <strong>{item.nomorWo}</strong> punya {woMatches.length} PID:
+                            </span>
+                            <div className="mw-wo-pids-chips">
+                              {woMatches.map(mp => {
+                                const selected = normalizeKeyText(item.lokasi) === normalizeKeyText(mp.pid)
+                                return (
+                                  <button
+                                    key={mp.id}
+                                    type="button"
+                                    className={`mw-pid-chip${selected ? ' is-selected' : ''}`}
+                                    onClick={() => applyWoPidToRow(idx, mp)}
+                                  >
+                                    {mp.pid}{mp.targetAreaHa > 0 ? ` (${formatQty(mp.targetAreaHa)} Ha)` : ''}
+                                  </button>
+                                )
+                              })}
+                              <button
+                                type="button"
+                                className="mw-pid-chip is-expand-all"
+                                onClick={() => expandAllPidsForRowWo(idx)}
+                              >
+                                + Buat baris untuk semua PID WO ini
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Sub-row B: Material, UoM, Kemasan, Qty Request, Qty Diambil, Catatan */}
                         <div className="mw-item-grid">
                           <label className="mw-col-mat">
                             <span>Nama Material (Master Bahan) *</span>
@@ -1176,7 +1389,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                           </label>
 
                           <label className="mw-col-note">
-                            <span>Catatan Khusus Baris (Opsional)</span>
+                            <span>Keterangan Baris (Opsional)</span>
                             <input
                               type="text"
                               placeholder="Kosongkan untuk ikut keterangan umum"
@@ -1212,6 +1425,12 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                       </article>
                     )
                   })}
+                </div>
+
+                <div className="mw-add-bottom-wrap">
+                  <button type="button" className="secondary ux-bounce-glass mw-add-bottom-btn" onClick={addItemRow}>
+                    + Tambah Baris Baru (WO / PID / Material Lain)
+                  </button>
                 </div>
               </div>
 
@@ -1387,11 +1606,13 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                 <div className="mw-calc-chip">
                   <span>Dasar Pencocokan</span>
                   <strong>
-                    {qcModalRow.qcLink.matchBasis === 'wo'
-                      ? 'Nomor WO + Material (Opsi A)'
-                      : qcModalRow.qcLink.matchBasis === 'date_location'
-                        ? 'Tanggal + Lokasi + Material (Fallback)'
-                        : 'WO & Lokasi belum diisi'}
+                    {qcModalRow.qcLink.matchBasis === 'wo_pid'
+                      ? 'Nomor WO + PID + Material (Opsi A · Lintas Tanggal)'
+                      : qcModalRow.qcLink.matchBasis === 'wo'
+                        ? 'Nomor WO + Material (Opsi A · Lintas Tanggal)'
+                        : qcModalRow.qcLink.matchBasis === 'date_location'
+                          ? 'Tanggal + Lokasi + Material (Fallback)'
+                          : 'WO & Lokasi belum diisi'}
                   </strong>
                 </div>
                 <div className="mw-calc-chip">

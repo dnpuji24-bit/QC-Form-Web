@@ -138,6 +138,8 @@
   .material-withdrawal-workspace .mw-filter-grid .ux-glass-trigger,
   .material-withdrawal-workspace .mw-header-grid input,
   .material-withdrawal-workspace .mw-header-grid .ux-glass-trigger,
+  .material-withdrawal-workspace .mw-work-grid input,
+  .material-withdrawal-workspace .mw-work-grid .ux-glass-trigger,
   .material-withdrawal-workspace .mw-item-grid input {
     min-height: 36px;
     font-size: 13px;

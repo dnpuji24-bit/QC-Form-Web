@@ -51,7 +51,7 @@ export interface QcReconciliationResult {
   pic: string
   matchedQcCount: number
   matchedQcDetails: MatchedQcDetail[]
-  matchBasis: 'wo' | 'date_location' | 'none'
+  matchBasis: 'wo_pid' | 'wo' | 'date_location' | 'none'
 }
 
 export interface ComputedMaterialWithdrawalRow extends MaterialWithdrawalDoc {
@@ -67,24 +67,31 @@ export interface ComputedMaterialWithdrawalRow extends MaterialWithdrawalDoc {
 export interface WithdrawalBatchHeaderInput {
   batchGroupId?: string
   tanggal: string
-  nomorWo: string
   noYonyouReqF1: string
-  aktivitas: string
-  lokasi: string
-  luasPlan: number | string
   status: MaterialWithdrawalStatus | string
   keterangan: string
+  nomorWo?: string
+  aktivitas?: string
+  lokasi?: string
+  luasPlan?: number | string
   ownerUid?: string
 }
 
 export interface WithdrawalBatchItemInput {
   id?: string
+  tanggal?: string
+  nomorWo: string
+  lokasi: string
+  aktivitas: string
+  luasPlan: number | string
   namaMaterial: string
   materialId?: string
   kemasan: string
   uom: string
   qtyRequest: number | string
   qtyDiambil: number | string
+  status?: MaterialWithdrawalStatus | string
+  noYonyouReqF1?: string
   keterangan?: string
   ownerUid?: string
   createdBy?: string
