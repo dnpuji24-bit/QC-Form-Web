@@ -193,9 +193,13 @@ function extractMultiPaddockUsage(work, sources, targetMaterial) {
 }
 
 /**
- * Reconciles a material withdrawal row with live Form QC records using Option A:
- * - Priority 1: NOMOR WO + NAMA MATERIAL (aggregates across dates/units/sessions)
- * - Fallback (only when NOMOR WO is empty): TANGGAL + LOKASI/PADDOCK + NAMA MATERIAL
+ * Reconciles a material withdrawal row with live Form QC records using Option A
+ * (multi-PID & multi-WO aware):
+ * - Priority 1 (`wo_pid`): NOMOR WO + LOKASI/PID + NAMA MATERIAL (lintas tanggal) — mencegah
+ *   dobel hitung ketika 1 Nomor WO mencakup banyak PID.
+ * - Priority 2 (`wo`): NOMOR WO + NAMA MATERIAL (lintas tanggal) — dipakai bila Lokasi kosong,
+ *   atau bila Lokasi manual (Luar Paddock) tidak cocok dengan PID mana pun di QC.
+ * - Priority 3 (`date_location`): TANGGAL + LOKASI/PADDOCK + NAMA MATERIAL — fallback bila Nomor WO kosong.
  */
 export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
   const targetMaterial = normalizeKeyText(row?.namaMaterial)
@@ -213,107 +217,127 @@ export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
   const targetWo = normalizeKeyText(row?.nomorWo)
   const targetDate = cleanText(row?.tanggal)
   const targetLokasi = normalizeKeyText(row?.kodePaddock || row?.lokasi)
+  const isLuarPaddock = Boolean(row?.luarPaddock) && !cleanText(row?.kodePaddock)
   const userDisplayMap = options.userDisplayMap
-  const matchBasis = targetWo ? 'wo' : (targetDate && targetLokasi ? 'date_location' : 'none')
 
-  if (matchBasis === 'none') {
+  function collect(basis) {
+    let totalUsage = 0
+    let totalArea = 0
+    const pics = []
+    const picSeen = new Set()
+    const details = []
+
+    for (const rec of qcRecords || []) {
+      if (!isActiveQcRecord(rec)) continue
+      const recDate = cleanText(rec.date)
+      const pic = resolvePicName(rec, userDisplayMap)
+      const unitLabel = [cleanText(rec.unit), cleanText(rec.noUnit)].filter(Boolean).join(' ')
+      const isMulti = Boolean(rec.multiPaddockMode) && Array.isArray(rec.paddockWorks) && rec.paddockWorks.length > 0
+
+      if (isMulti) {
+        for (const work of rec.paddockWorks) {
+          const workWo = normalizeKeyText(work?.woNumber || rec.woNumber)
+          const workPid = normalizeKeyText(work?.pid)
+          const matchesKey = basis === 'wo_pid'
+            ? Boolean(workWo && workWo === targetWo && workPid && workPid === targetLokasi)
+            : basis === 'wo'
+              ? Boolean(workWo && workWo === targetWo)
+              : Boolean(recDate === targetDate && workPid && workPid === targetLokasi)
+          if (!matchesKey) continue
+
+          const extracted = extractMultiPaddockUsage(work, rec.multiMaterialSources, targetMaterial)
+          if (!extracted.matched) continue
+
+          totalUsage += extracted.qtyUsed
+          totalArea += extracted.areaHa
+          if (pic && !picSeen.has(pic.toLowerCase())) {
+            picSeen.add(pic.toLowerCase())
+            pics.push(pic)
+          }
+          details.push({
+            id: cleanText(rec.id),
+            workId: cleanText(work?.workId),
+            date: recDate,
+            formType: cleanText(rec.formType) || 'spray',
+            woNumber: cleanText(work?.woNumber || rec.woNumber),
+            paddock: cleanText(work?.pid || rec.paddock),
+            unit: unitLabel,
+            pic,
+            qtyUsed: extracted.qtyUsed,
+            areaHa: extracted.areaHa,
+            saveType: cleanText(rec.saveType),
+          })
+        }
+        continue
+      }
+
+      // Single-paddock QC record
+      const recWo = normalizeKeyText(rec.woNumber)
+      const recPid = normalizeKeyText(rec.paddock)
+      const matchesKey = basis === 'wo_pid'
+        ? Boolean(recWo && recWo === targetWo && recPid && recPid === targetLokasi)
+        : basis === 'wo'
+          ? Boolean(recWo && recWo === targetWo)
+          : Boolean(recDate === targetDate && recPid && recPid === targetLokasi)
+      if (!matchesKey) continue
+
+      const extracted = extractSinglePaddockUsage(rec, targetMaterial)
+      if (!extracted.matched) continue
+
+      totalUsage += extracted.qtyUsed
+      totalArea += extracted.areaHa
+      if (pic && !picSeen.has(pic.toLowerCase())) {
+        picSeen.add(pic.toLowerCase())
+        pics.push(pic)
+      }
+      details.push({
+        id: cleanText(rec.id),
+        workId: '',
+        date: recDate,
+        formType: cleanText(rec.formType) || 'spray',
+        woNumber: cleanText(rec.woNumber),
+        paddock: cleanText(rec.paddock),
+        unit: unitLabel,
+        pic,
+        qtyUsed: extracted.qtyUsed,
+        areaHa: extracted.areaHa,
+        saveType: cleanText(rec.saveType),
+      })
+    }
+
     return {
-      pemakaianMaterial: 0,
-      luasHasil: 0,
-      pic: '',
-      matchedQcCount: 0,
-      matchedQcDetails: [],
-      matchBasis: 'none',
+      pemakaianMaterial: roundQty(totalUsage),
+      luasHasil: roundQty(totalArea),
+      pic: pics.join(', '),
+      matchedQcCount: details.length,
+      matchedQcDetails: details,
+      matchBasis: basis,
     }
   }
 
-  let totalUsage = 0
-  let totalArea = 0
-  const pics = []
-  const picSeen = new Set()
-  const details = []
-
-  for (const rec of qcRecords || []) {
-    if (!isActiveQcRecord(rec)) continue
-    const recDate = cleanText(rec.date)
-    const pic = resolvePicName(rec, userDisplayMap)
-    const unitLabel = [cleanText(rec.unit), cleanText(rec.noUnit)].filter(Boolean).join(' ')
-    const isMulti = Boolean(rec.multiPaddockMode) && Array.isArray(rec.paddockWorks) && rec.paddockWorks.length > 0
-
-    if (isMulti) {
-      for (const work of rec.paddockWorks) {
-        const workWo = normalizeKeyText(work?.woNumber || rec.woNumber)
-        const workPid = normalizeKeyText(work?.pid)
-        const matchesKey = matchBasis === 'wo'
-          ? Boolean(workWo && workWo === targetWo)
-          : Boolean(recDate === targetDate && workPid && workPid === targetLokasi)
-        if (!matchesKey) continue
-
-        const extracted = extractMultiPaddockUsage(work, rec.multiMaterialSources, targetMaterial)
-        if (!extracted.matched) continue
-
-        totalUsage += extracted.qtyUsed
-        totalArea += extracted.areaHa
-        if (pic && !picSeen.has(pic.toLowerCase())) {
-          picSeen.add(pic.toLowerCase())
-          pics.push(pic)
-        }
-        details.push({
-          id: cleanText(rec.id),
-          workId: cleanText(work?.workId),
-          date: recDate,
-          formType: cleanText(rec.formType) || 'spray',
-          woNumber: cleanText(work?.woNumber || rec.woNumber),
-          paddock: cleanText(work?.pid || rec.paddock),
-          unit: unitLabel,
-          pic,
-          qtyUsed: extracted.qtyUsed,
-          areaHa: extracted.areaHa,
-          saveType: cleanText(rec.saveType),
-        })
+  if (targetWo) {
+    if (targetLokasi) {
+      const exactWoPid = collect('wo_pid')
+      if (exactWoPid.matchedQcCount > 0 || !isLuarPaddock) {
+        return exactWoPid
       }
-      continue
+      // For manual "Luar Paddock" labels that never appear as a QC PID, fall back to WO + Material
+      return collect('wo')
     }
+    return collect('wo')
+  }
 
-    // Single-paddock QC record
-    const recWo = normalizeKeyText(rec.woNumber)
-    const recPid = normalizeKeyText(rec.paddock)
-    const matchesKey = matchBasis === 'wo'
-      ? Boolean(recWo && recWo === targetWo)
-      : Boolean(recDate === targetDate && recPid && recPid === targetLokasi)
-    if (!matchesKey) continue
-
-    const extracted = extractSinglePaddockUsage(rec, targetMaterial)
-    if (!extracted.matched) continue
-
-    totalUsage += extracted.qtyUsed
-    totalArea += extracted.areaHa
-    if (pic && !picSeen.has(pic.toLowerCase())) {
-      picSeen.add(pic.toLowerCase())
-      pics.push(pic)
-    }
-    details.push({
-      id: cleanText(rec.id),
-      workId: '',
-      date: recDate,
-      formType: cleanText(rec.formType) || 'spray',
-      woNumber: cleanText(rec.woNumber),
-      paddock: cleanText(rec.paddock),
-      unit: unitLabel,
-      pic,
-      qtyUsed: extracted.qtyUsed,
-      areaHa: extracted.areaHa,
-      saveType: cleanText(rec.saveType),
-    })
+  if (targetDate && targetLokasi) {
+    return collect('date_location')
   }
 
   return {
-    pemakaianMaterial: roundQty(totalUsage),
-    luasHasil: roundQty(totalArea),
-    pic: pics.join(', '),
-    matchedQcCount: details.length,
-    matchedQcDetails: details,
-    matchBasis,
+    pemakaianMaterial: 0,
+    luasHasil: 0,
+    pic: '',
+    matchedQcCount: 0,
+    matchedQcDetails: [],
+    matchBasis: 'none',
   }
 }
 
@@ -365,15 +389,18 @@ export function validateWithdrawalBatchInput(header, items) {
   const list = Array.isArray(items) ? items : []
   const filled = list.filter(item =>
     cleanText(item?.namaMaterial)
+    || cleanText(item?.nomorWo)
+    || cleanText(item?.lokasi)
+    || cleanText(item?.aktivitas)
     || cleanText(item?.kemasan)
     || toFiniteNumber(item?.qtyRequest, 0) > 0
     || toFiniteNumber(item?.qtyDiambil, 0) > 0,
   )
   if (filled.length === 0) {
-    errors.push('Isi minimal satu baris material sebelum menyimpan.')
+    errors.push('Isi minimal satu baris pengambilan material sebelum menyimpan.')
   }
   filled.forEach((item, idx) => {
-    const label = `Baris Material ${idx + 1}`
+    const label = `Baris ${idx + 1}`
     if (!cleanText(item?.namaMaterial)) {
       errors.push(`${label}: Nama Material wajib dipilih dari Master Bahan.`)
     }
@@ -390,21 +417,29 @@ export function validateWithdrawalBatchInput(header, items) {
 }
 
 /**
- * Expands a multi-material form (shared header + N material rows) into N flat documents,
- * one per material row, ready to save into Firestore `material_withdrawals`.
+ * Expands a multi-row withdrawal slip (shared Tanggal & No. Yonyou Req F1 + N independent rows,
+ * each able to carry its own Nomor WO, Lokasi/PID, Aktivitas, Luas Plan, Nama Material, Qty, Status)
+ * into N flat documents ready to save into Firestore `material_withdrawals`.
  */
 export function expandWithdrawalBatchInput(header, items, paddockCodes = [], actor = {}) {
   const check = validateWithdrawalBatchInput(header, items)
   if (!check.ok) {
     return { ok: false, errors: check.errors, docs: [] }
   }
-  const loc = resolveWithdrawalLocation(header?.lokasi, paddockCodes)
-  const status = normalizeWithdrawalStatus(header?.status)
-  const luasPlan = roundQty(Math.max(0, toFiniteNumber(header?.luasPlan, 0)))
+  const defaultStatus = normalizeWithdrawalStatus(header?.status)
   const batchGroupId = cleanText(header?.batchGroupId) || `mwgrp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-  const tanggal = cleanText(header?.tanggal) || witToday()
+  const defaultTanggal = cleanText(header?.tanggal) || witToday()
 
   const docs = check.filledItems.map((item, idx) => {
+    const tanggal = cleanText(item.tanggal) || defaultTanggal
+    const rawLokasi = item.lokasi !== undefined ? item.lokasi : header?.lokasi
+    const loc = resolveWithdrawalLocation(rawLokasi, paddockCodes)
+    const rawLuas = item.luasPlan !== undefined && item.luasPlan !== '' ? item.luasPlan : header?.luasPlan
+    const luasPlan = roundQty(Math.max(0, toFiniteNumber(rawLuas, 0)))
+    const nomorWo = cleanText(item.nomorWo !== undefined ? item.nomorWo : header?.nomorWo)
+    const aktivitas = cleanText(item.aktivitas !== undefined ? item.aktivitas : header?.aktivitas)
+    const noYonyouReqF1 = cleanText(item.noYonyouReqF1 !== undefined && cleanText(item.noYonyouReqF1) ? item.noYonyouReqF1 : header?.noYonyouReqF1)
+    const status = item.status ? normalizeWithdrawalStatus(item.status) : defaultStatus
     const qtyRequest = roundQty(Math.max(0, toFiniteNumber(item.qtyRequest, 0)))
     const qtyDiambil = roundQty(Math.max(0, toFiniteNumber(item.qtyDiambil, 0)))
     const uom = cleanText(item.uom)
@@ -421,12 +456,12 @@ export function expandWithdrawalBatchInput(header, items, paddockCodes = [], act
       qtyDiambil,
       kekuranganRequest: calculateKekuranganRequest(qtyRequest, qtyDiambil),
       luasPlan,
-      aktivitas: cleanText(header?.aktivitas),
+      aktivitas,
       lokasi: loc.lokasi,
       kodePaddock: loc.kodePaddock,
       luarPaddock: loc.luarPaddock,
-      nomorWo: cleanText(header?.nomorWo),
-      noYonyouReqF1: cleanText(header?.noYonyouReqF1),
+      nomorWo,
+      noYonyouReqF1,
       status,
       keterangan: cleanText(item.keterangan) || cleanText(header?.keterangan),
       ownerUid: cleanText(item.ownerUid || header?.ownerUid || actor?.uid),

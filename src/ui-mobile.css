@@ -327,6 +327,7 @@
 
   .material-withdrawal-workspace .mw-filter-grid,
   .material-withdrawal-workspace .mw-header-grid,
+  .material-withdrawal-workspace .mw-work-grid,
   .material-withdrawal-workspace .mw-item-grid,
   .material-withdrawal-workspace .mw-live-calc-strip {
     grid-template-columns: 1fr;

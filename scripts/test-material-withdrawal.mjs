@@ -119,15 +119,92 @@ test('Option A QC reconciliation aggregates Spray (pesticide + adjuvant) across 
   assert.equal(roundup.luasHasil, 12)
   assert.equal(roundup.pic, 'budi_mandor, andi_mandor')
   assert.equal(roundup.qcLink.matchedQcCount, 2)
-  assert.equal(roundup.qcLink.matchBasis, 'wo')
+  assert.equal(roundup.qcLink.matchBasis, 'wo_pid')
 
   const adjuvant = reconcileWithdrawalWithQc(
     { tanggal: '2026-12-15', namaMaterial: 'Agristick', nomorWo: 'WO-2026-1201' },
     qcRecords,
   )
+  assert.equal(adjuvant.matchBasis, 'wo')
   assert.equal(adjuvant.pemakaianMaterial, 1.5)
   assert.equal(adjuvant.luasHasil, 6.5)
   assert.equal(adjuvant.pic, 'budi_mandor')
+})
+
+test('1 Nomor WO covering multiple PIDs reconciles per WO + PID without double-counting across PIDs', () => {
+  const qcRecords = [
+    {
+      id: 'qc-a01-d1',
+      formType: 'spray',
+      date: '2026-12-15',
+      woNumber: 'WO-SHARED-01',
+      paddock: 'A01',
+      actualAreaHa: 5,
+      pesticide1: 'Roundup 486 SL',
+      actUsagePesticide1: 10,
+      inputtedBy: 'mandor_1',
+    },
+    {
+      id: 'qc-a01-d2',
+      formType: 'spray',
+      date: '2026-12-16',
+      woNumber: 'WO-SHARED-01',
+      paddock: 'A01',
+      actualAreaHa: 3,
+      pesticide1: 'Roundup 486 SL',
+      actUsagePesticide1: 6,
+      inputtedBy: 'mandor_2',
+    },
+    {
+      id: 'qc-a02-d1',
+      formType: 'spray',
+      date: '2026-12-15',
+      woNumber: 'WO-SHARED-01',
+      paddock: 'A02',
+      actualAreaHa: 7,
+      pesticide1: 'Roundup 486 SL',
+      actUsagePesticide1: 14,
+      inputtedBy: 'mandor_3',
+    },
+  ]
+
+  // A01 gets only A01 across both dates (10 + 6 = 16 L, 5 + 3 = 8 Ha)
+  const rA01 = reconcileWithdrawalWithQc(
+    { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'A01', kodePaddock: 'A01', namaMaterial: 'Roundup 486 SL' },
+    qcRecords,
+  )
+  assert.equal(rA01.matchBasis, 'wo_pid')
+  assert.equal(rA01.pemakaianMaterial, 16)
+  assert.equal(rA01.luasHasil, 8)
+  assert.equal(rA01.pic, 'mandor_1, mandor_2')
+
+  // A02 gets only A02 (14 L, 7 Ha)
+  const rA02 = reconcileWithdrawalWithQc(
+    { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'A02', kodePaddock: 'A02', namaMaterial: 'Roundup 486 SL' },
+    qcRecords,
+  )
+  assert.equal(rA02.matchBasis, 'wo_pid')
+  assert.equal(rA02.pemakaianMaterial, 14)
+  assert.equal(rA02.luasHasil, 7)
+  assert.equal(rA02.pic, 'mandor_3')
+
+  // A03 (specific paddock with no QC yet) stays 0 and NEVER steals A01/A02 usage!
+  const rA03 = reconcileWithdrawalWithQc(
+    { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'A03', kodePaddock: 'A03', luarPaddock: false, namaMaterial: 'Roundup 486 SL' },
+    qcRecords,
+  )
+  assert.equal(rA03.matchBasis, 'wo_pid')
+  assert.equal(rA03.pemakaianMaterial, 0)
+  assert.equal(rA03.luasHasil, 0)
+
+  // Manual "Luar Paddock" label falls back to WO total when no QC PID matches the manual label
+  const rManual = reconcileWithdrawalWithQc(
+    { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'Blok Gabungan', kodePaddock: '', luarPaddock: true, namaMaterial: 'Roundup 486 SL' },
+    qcRecords,
+  )
+  assert.equal(rManual.matchBasis, 'wo')
+  assert.equal(rManual.pemakaianMaterial, 30)
+  assert.equal(rManual.luasHasil, 15)
 })
 
 test('Option A QC reconciliation supports Fertilizer fillings & Multi-Paddock allocations + Date/Location fallback', () => {
@@ -199,35 +276,41 @@ test('Option A QC reconciliation supports Fertilizer fillings & Multi-Paddock al
   assert.equal(fallback.pic, 'mandor_d04')
 })
 
-test('Multi-material batch expands 1 WO / 1 Yonyou Req F1 into N material rows with shared batchGroupId', () => {
+test('1 Tanggal + 1 No. Yonyou Req F1 supports multiple WOs, multiple PIDs (incl. Luar Paddock), and multiple Materials', () => {
   const expanded = expandWithdrawalBatchInput(
     {
       tanggal: '2026-12-15',
-      nomorWo: 'WO-2026-1201',
       noYonyouReqF1: 'F1-2026-088',
-      aktivitas: 'SPRAYING HERBISIDA',
-      lokasi: 'Nursery Timur',
-      luasPlan: 15.5,
       status: 'Belum',
-      keterangan: 'Pengambilan pagi',
+      keterangan: 'Slip pagi gabungan',
     },
     [
-      { namaMaterial: 'Roundup 486 SL', kemasan: 'Jerigen 20L', uom: 'L', qtyRequest: 40, qtyDiambil: 40 },
-      { namaMaterial: 'Agristick', kemasan: 'Botol 1L', uom: 'L', qtyRequest: 5, qtyDiambil: 3 },
-      { namaMaterial: 'Ally 20 WDG', kemasan: 'Sachet 50g', uom: 'kg', qtyRequest: 1.5, qtyDiambil: 1.5, keterangan: 'Khusus blok utara' },
+      // WO-1 on PID A01 (Material 1)
+      { nomorWo: 'WO-2026-1201', lokasi: 'A01', aktivitas: 'SPRAYING HERBISIDA', luasPlan: 8, namaMaterial: 'Roundup 486 SL', kemasan: 'Jerigen 20L', uom: 'L', qtyRequest: 20, qtyDiambil: 20 },
+      // Same WO-1 on PID A02 (1 WO -> banyak PID)
+      { nomorWo: 'WO-2026-1201', lokasi: 'A02', aktivitas: 'SPRAYING HERBISIDA', luasPlan: 7.5, namaMaterial: 'Roundup 486 SL', kemasan: 'Jerigen 20L', uom: 'L', qtyRequest: 18, qtyDiambil: 15 },
+      // Different WO-2 on manual Luar Paddock with different Material & Status
+      { nomorWo: 'WO-2026-1299', lokasi: 'Nursery Timur', aktivitas: 'FERTILIZING', luasPlan: 4, namaMaterial: 'Urea', kemasan: 'Zak 50kg', uom: 'kg', qtyRequest: 200, qtyDiambil: 200, status: 'Selesai', keterangan: 'Khusus pembibitan' },
     ],
-    ['A01', 'B02'],
+    ['A01', 'A02', 'B02'],
     { uid: 'uid-1', username: 'asisten_1' },
   )
 
   assert.equal(expanded.ok, true)
   assert.equal(expanded.docs.length, 3)
   assert.equal(new Set(expanded.docs.map(d => d.batchGroupId)).size, 1)
-  assert.equal(expanded.docs[0].luarPaddock, true)
-  assert.equal(expanded.docs[0].lokasi, 'Nursery Timur')
-  assert.equal(expanded.docs[0].noYonyouReqF1, 'F1-2026-088')
-  assert.equal(expanded.docs[1].kekuranganRequest, 2)
-  assert.equal(expanded.docs[2].keterangan, 'Khusus blok utara')
+  assert.equal(new Set(expanded.docs.map(d => d.noYonyouReqF1)).size, 1)
+  assert.equal(expanded.docs[0].nomorWo, 'WO-2026-1201')
+  assert.equal(expanded.docs[0].lokasi, 'A01')
+  assert.equal(expanded.docs[0].luarPaddock, false)
+  assert.equal(expanded.docs[1].nomorWo, 'WO-2026-1201')
+  assert.equal(expanded.docs[1].lokasi, 'A02')
+  assert.equal(expanded.docs[1].kekuranganRequest, 3)
+  assert.equal(expanded.docs[2].nomorWo, 'WO-2026-1299')
+  assert.equal(expanded.docs[2].lokasi, 'Nursery Timur')
+  assert.equal(expanded.docs[2].luarPaddock, true)
+  assert.equal(expanded.docs[2].status, 'Selesai')
+  assert.equal(expanded.docs[2].keterangan, 'Khusus pembibitan')
 })
 
 test('19-column template headers, schema round-trip, summary, and WhatsApp formatter are valid', () => {
