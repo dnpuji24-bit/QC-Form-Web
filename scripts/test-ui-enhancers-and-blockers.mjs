@@ -389,6 +389,7 @@ test('Rekap BKM modern UI/UX layer preserves Desktop/Smartphone isolation, Liqui
   assert.match(desktopCss, /\.bkm-workspace \.bkm-kpi-strip/)
   assert.match(mobileCss, /\.bkm-workspace \.bkm-header-fields/)
   assert.match(mobileCss, /\.bkm-workspace \.bkm-kpi-strip/)
+  assert.match(mobileCss, /\.bkm-workspace \.bkm-sub-tabs\.prd-page-tabs/)
   assert.match(mobileCss, /\.bkm-workspace input\[type="checkbox"\]/)
 
   const bkmWs = readFileSync(new URL('../src/BkmWorkspace.tsx', import.meta.url), 'utf8')
@@ -397,6 +398,7 @@ test('Rekap BKM modern UI/UX layer preserves Desktop/Smartphone isolation, Liqui
   assert.match(bkmWs, /bkm-kpi-strip/)
   assert.match(bkmWs, /className="ua-info-btn ux-bounce-glass"/)
   assert.match(bkmWs, /aria-label="Petunjuk Rekap BKM"/)
+  assert.match(bkmWs, /Preview PDF/)
   assert.match(bkmWs, /className="bkm-data-panel"/)
   assert.match(bkmWs, /className="bkm-pdf-check-pill"/)
   assert.doesNotMatch(bkmWs, /<Checkbox\b/)

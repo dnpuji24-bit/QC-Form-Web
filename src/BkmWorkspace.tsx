@@ -862,8 +862,9 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     <span>{busy&&view==='data'?'Memuat…':'Data Rekap'}</span>
     {saved.length>0&&<span className="prd-page-tab-badge">{saved.length}</span>}
    </button>
-   <button type="button" role="tab" aria-selected={view==='preview'} className={'prd-page-tab ux-bounce-glass'+(view==='preview'?' is-active':'')} onClick={()=>setView('preview')}>
-    <span>Preview &amp; Tata Letak PDF</span>
+   <button type="button" role="tab" aria-label="Preview &amp; Tata Letak PDF" aria-selected={view==='preview'} className={'prd-page-tab ux-bounce-glass'+(view==='preview'?' is-active':'')} onClick={()=>setView('preview')}>
+    <span className="bkm-desktop-label">Preview &amp; Tata Letak PDF</span>
+    <span className="bkm-mobile-label">Preview PDF</span>
    </button>
   </div>
   {error&&<Alert type="error" title={error} showIcon closable onClose={()=>setError('')}/>}
