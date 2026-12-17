@@ -4,7 +4,7 @@ import { monthDays } from './planWeek'
 import './plan-input-scene.css'
 
 export type PlanShiftFilter = 'all' | '1' | '2'
-export type PlanStatusFilter = 'all' | 'empty' | 'manual' | 'qc' | 'cancelled'
+export type PlanStatusFilter = 'all' | 'empty' | 'manual' | 'bkm' | 'qc' | 'cancelled'
 
 const dateFormat = new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'})
 const monthFormat = new Intl.DateTimeFormat('id-ID',{month:'long',year:'numeric'})
@@ -80,7 +80,8 @@ export default function PlanInputScene({kind,date,shift,status,onDate,onShift,on
           <option value="all">Semua status</option>
           {showRealization&&kind==='daily'&&<option value="empty">Belum diisi</option>}
           {showRealization&&<option value="manual">Tercatat manual</option>}
-          {showRealization&&<option value="qc">Dari QC</option>}
+          {showRealization&&<option value="bkm">Dari Rekap BKM</option>}
+          {showRealization&&<option value="qc">Dari QC (historis)</option>}
           <option value="cancelled">Dibatalkan</option>
         </select>
       </label>

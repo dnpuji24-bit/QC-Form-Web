@@ -46,3 +46,31 @@ test('only actual allocated source quantities enter material; no QC/manual dose 
  assert.equal(r.material.length,1);assert.equal(r.material[0].hi,100);assert.equal(r.material[0].shi,200)
  assert.ok(r.warnings.some(w=>w.includes('material')))
 })
+test('excludeBkmDocId prevents self-counting loop, soft-deleted rows are ignored, and link fields propagate',()=>{
+ const ownBkm=a('bkmactual_bkm1__r1',{sourceOrigin:'BKM',bkmDocId:'bkm1',bkmRowKey:'r1',actualAreaHa:9,manpower:5,shift:'2'})
+ const deletedRow=a('bkmactual_old__r1',{sourceOrigin:'BKM',bkmDocId:'old',bkmRowKey:'r1',deleted:true,actualAreaHa:50})
+ const priorActual=a('A0',{date:past,actualAreaHa:4,manpower:2})
+ const [cand]=buildBkmCandidates({
+  date,
+  daily:[daily[0]],
+  actual:[ownBkm,deletedRow],
+  history:[priorActual,ownBkm,deletedRow],
+  monthly,
+  paddocks,
+  excludeBkmDocId:'bkm1',
+ })
+ assert.equal(cand.hi,0)
+ assert.equal(cand.shi,4)
+ assert.equal(cand.monthlyPlanLineId,'P1')
+ assert.equal(cand.dailyPlanId,'D1')
+ assert.equal(cand.shift,'1')
+
+ const conflictRows=buildBkmCandidates({
+  date,
+  daily:[daily[0]],
+  actual:[a('manual'),{...ownBkm,shift:'1'}],
+  monthly,
+  paddocks,
+ })
+ assert.equal(conflictRows[0].conflict,true)
+})

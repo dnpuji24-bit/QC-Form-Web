@@ -900,6 +900,7 @@ function enhanceBounceGlassDropdowns() {
     '.daily-plan-workspace select',
     '.actual-plan-workspace select',
     '.material-withdrawal-workspace select',
+    '.bkm-workspace select',
   ].join(', ')
 
   document.querySelectorAll<HTMLSelectElement>(selector).forEach(sel => {
@@ -997,6 +998,7 @@ function enhanceGlassDatalistInputs() {
     '.monthly-plan-workspace input[list]',
     '.daily-plan-workspace input[list]',
     '.actual-plan-workspace input[list]',
+    '.bkm-workspace input[list]',
   ].join(', ')
 
   document.querySelectorAll<HTMLInputElement>(selector).forEach(input => {
@@ -1131,6 +1133,12 @@ const CLICK_BOUNCE_SELECTOR = [
   '.ua-tabs button',
   '.bbm-workspace button',
   '.material-withdrawal-workspace button',
+  '.bkm-workspace .prd-page-tab',
+  '.bkm-workspace .bkm-kpi-card',
+  '.bkm-workspace .bkm-primary-cta',
+  '.bkm-workspace .bkm-secondary-cta',
+  '.bkm-workspace .bkm-sync-actual-btn',
+  '.bkm-workspace .bkm-icon-button',
   '.qc-records-page .qc-refresh-button',
   '.qc-records-kpi-card',
   '.qc-section-jump-pill',

@@ -365,6 +365,56 @@ test('Daily Plan and Actual Plan modern UI/UX layer provides 4 sub-menus, Shift 
   assert.match(enhancers, /is-dark-scene/)
 })
 
+test('Rekap BKM modern UI/UX layer preserves Desktop/Smartphone isolation, Liquid Glass controls, compact checkboxes, (i) popover, and Actual badge', () => {
+  const mainTsx = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+  const mwModIdx = mainTsx.indexOf("import './material-withdrawal-modern.css'")
+  const bkmModIdx = mainTsx.indexOf("import './bkm-modern.css'")
+  const desktopIdx = mainTsx.indexOf("import './ui-desktop.css'")
+  const mobileIdx = mainTsx.indexOf("import './ui-mobile.css'")
+  assert.ok(
+    bkmModIdx > mwModIdx && bkmModIdx < desktopIdx && desktopIdx < mobileIdx,
+    'bkm-modern.css must sit after material-withdrawal-modern.css and strictly before ui-desktop.css/ui-mobile.css',
+  )
+
+  const bkmCss = readFileSync(new URL('../src/bkm-modern.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(bkmCss, /@media\s*\(\s*max-width:/, 'bkm-modern.css must keep smartphone breakpoints in ui-mobile.css')
+  assert.match(bkmCss, /html\[data-contrast="high"\]\s+\.bkm-modern-head/)
+  assert.match(bkmCss, /\.bkm-workspace input\[type="checkbox"\][\s\S]*width:\s*15px\s*!important/)
+  assert.match(bkmCss, /\.bkm-workspace \.bkm-sub-tabs\.prd-page-tabs/)
+  assert.match(bkmCss, /\.bkm-kpi-strip\b/)
+
+  const desktopCss = readFileSync(new URL('../src/ui-desktop.css', import.meta.url), 'utf8')
+  const mobileCss = readFileSync(new URL('../src/ui-mobile.css', import.meta.url), 'utf8')
+  assert.match(desktopCss, /\.bkm-workspace \.bkm-header-fields/)
+  assert.match(desktopCss, /\.bkm-workspace \.bkm-kpi-strip/)
+  assert.match(mobileCss, /\.bkm-workspace \.bkm-header-fields/)
+  assert.match(mobileCss, /\.bkm-workspace \.bkm-kpi-strip/)
+  assert.match(mobileCss, /\.bkm-workspace input\[type="checkbox"\]/)
+
+  const bkmWs = readFileSync(new URL('../src/BkmWorkspace.tsx', import.meta.url), 'utf8')
+  assert.match(bkmWs, /bkm-modern-head/)
+  assert.match(bkmWs, /bkm-sub-tabs prd-page-tabs/)
+  assert.match(bkmWs, /bkm-kpi-strip/)
+  assert.match(bkmWs, /className="ua-info-btn ux-bounce-glass"/)
+  assert.match(bkmWs, /aria-label="Petunjuk Rekap BKM"/)
+  assert.match(bkmWs, /className="bkm-data-panel"/)
+  assert.match(bkmWs, /className="bkm-pdf-check-pill"/)
+  assert.doesNotMatch(bkmWs, /<Checkbox\b/)
+
+  const enhancers = readFileSync(new URL('../src/UiEnhancers.tsx', import.meta.url), 'utf8')
+  const desktopTs = readFileSync(new URL('../src/uiEnhancersDesktop.ts', import.meta.url), 'utf8')
+  assert.match(enhancers, /\.bkm-workspace select/)
+  assert.match(enhancers, /\.bkm-workspace input\[list\]/)
+  assert.match(enhancers, /\.bkm-workspace \.prd-page-tab/)
+  assert.match(desktopTs, /\.bkm-workspace \.prd-page-tab/)
+  assert.match(desktopTs, /\.bkm-workspace \.bkm-kpi-card/)
+
+  const actualList = readFileSync(new URL('../src/ActualPlanListPanel.tsx', import.meta.url), 'utf8')
+  const dailyCss = readFileSync(new URL('../src/daily-actual-plan-modern.css', import.meta.url), 'utf8')
+  assert.match(actualList, /plan-status--bkm/)
+  assert.match(dailyCss, /\.plan-status\.plan-status--bkm/)
+})
+
 
 
 

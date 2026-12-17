@@ -727,3 +727,29 @@ html[data-contrast="high"] .ux-glass-menu.is-dark-scene {
   border: 2px solid #ffffff !important;
   color: #ffffff !important;
 }
+
+/* --- Actual Plan Source Badges (.plan-status--bkm) --- */
+.plan-status.plan-status--bkm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: linear-gradient(135deg, #d1fae5, #ccfbf1);
+  color: #0f766e;
+  border: 1px solid rgba(15, 118, 110, 0.34);
+}
+
+.plan-scene[data-plan-scene="2"] .plan-status.plan-status--bkm {
+  background: rgba(20, 83, 65, 0.88);
+  color: #a7f3d0;
+  border-color: rgba(110, 231, 183, 0.45);
+}
+
+html[data-contrast="high"] .plan-status.plan-status--bkm {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}

@@ -216,6 +216,62 @@
     min-height: 34px;
     padding: 5px 11px;
   }
+
+  /* Rekap BKM Smartphone Controls (<= 799px) */
+  .bkm-workspace .bkm-header-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .bkm-workspace .bkm-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bkm-workspace .bkm-pdf-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bkm-workspace .bkm-sync-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bkm-workspace input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  .bkm-workspace .bkm-pdf-controls .ux-glass-trigger,
+  .bkm-workspace .bkm-header-fields input[type="date"],
+  .bkm-workspace .bkm-data-toolbar input[type="date"],
+  .bkm-workspace .bkm-primary-cta,
+  .bkm-workspace .bkm-secondary-cta,
+  .bkm-workspace .bkm-sync-actual-btn {
+    min-height: 40px !important;
+    font-size: 13px !important;
+  }
+
+  .bkm-workspace button.bkm-icon-button,
+  .bkm-workspace .ant-btn.bkm-icon-button {
+    width: 40px !important;
+    min-width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+  }
+
+  .bkm-desktop-label {
+    display: none;
+  }
+
+  .bkm-mobile-label {
+    display: inline;
+  }
+
+  .bkm-toolbar-status {
+    margin-left: 0;
+    width: 100%;
+  }
 }
 
 /* 360px - 640px Smartphone Field Safety (PRD Fase 5) */
@@ -349,6 +405,25 @@
     flex: 1 1 auto;
     min-height: 44px;
   }
+
+  /* Rekap BKM 360px - 640px Smartphone Field Safety */
+  .bkm-workspace .bkm-pdf-controls-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bkm-workspace .bkm-input-actions {
+    width: 100%;
+  }
+
+  .bkm-workspace .bkm-input-actions > .bkm-sync-actual-btn {
+    flex: 1 1 100%;
+  }
+
+  .bkm-workspace .bkm-pdf-action-buttons {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
 }
 
 @media (max-width: 520px) {
@@ -367,6 +442,10 @@
   }
 
   .material-withdrawal-workspace .mw-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bkm-workspace .bkm-kpi-strip {
     grid-template-columns: 1fr;
   }
 }

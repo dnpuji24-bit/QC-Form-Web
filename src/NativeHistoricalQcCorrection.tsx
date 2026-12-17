@@ -115,9 +115,9 @@ export function NativeHistoricalQcCorrection({record,user,onClose,onSaved,operat
  async function save(){
   if(lock.current||!review||!uid||saved||!allowed)return
   if(!navigator.onLine){setMessage('Koneksi internet diperlukan untuk menyimpan koreksi.');return}
-  if(!attempted&&!window.confirm('Simpan perubahan yang telah diperiksa pada QC dan Actual Plan?'))return
+  if(!attempted&&!window.confirm(review.actualCount?'Simpan perubahan yang telah diperiksa pada QC dan Actual Plan?':'Simpan perubahan koreksi QC?'))return
   lock.current=true;setBusy(true);setAttempted(true);setMessage('')
-  try{await send(review.payload,uid);setSaved(true);setMessage('Koreksi terkonfirmasi. Periksa hasil di Data QC, Dashboard dan Actual Plan.');onSaved()}
+  try{await send(review.payload,uid);setSaved(true);setMessage(review.actualCount?'Koreksi terkonfirmasi. Periksa hasil di Data QC, Dashboard dan Actual Plan.':'Koreksi QC terkonfirmasi. Periksa hasil di Data QC dan Dashboard.');onSaved()}
   catch(e){setMessage(errorText(e)+' Status belum terkonfirmasi; retry memakai ID transaksi yang sama. Jika konflik, tutup dan periksa data terbaru.')}
   finally{lock.current=false;setBusy(false)}
  }
@@ -148,7 +148,7 @@ export function NativeHistoricalQcCorrection({record,user,onClose,onSaved,operat
   {review&&<div><h4>Preview QC</h4><Diff before={review.before} after={review.after}/><h4>Actual Plan</h4>
    {review.actual?<Diff {...review.actual}/>:review.actualRows.length?review.actualRows.map(row=><section key={row.workId}>
     <h5>{[row.pid,row.dailyPlanId].filter(Boolean).join(' · ')}</h5><Diff before={row.before} after={row.after}/>
-   </section>):<p>{review.actualCount?review.actualCount+' baris Actual Plan akan diperbarui.':'Tidak ada perubahan di Actual Plan.'}</p>}<p>Alasan: {reason}</p>
+   </section>):<p>{review.actualCount?review.actualCount+' baris Actual Plan akan diperbarui.':'Tidak ada dokumen Actual Plan terkait (QC baru tidak otomatis mengisi Actual Plan).'}</p>}<p>Alasan: {reason}</p>
    {!saved&&<div className="row-actions"><button type="button" disabled={busy||attempted} onClick={()=>{setReview(null);setMessage('')}}>Ubah kembali</button><button type="button" className="primary" disabled={busy} onClick={()=>void save()}>{attempted?'Retry transaksi yang sama':'Konfirmasi koreksi'}</button></div>}
   </div>}
  </section>

@@ -1,0 +1,758 @@
+/* ==========================================================================
+ * QC Form Web — Rekap BKM Modern UI/UX Stylesheet (Shared Base)
+ *
+ * Matches the Emerald Liquid Glass / Bounce / Bento design system while
+ * preserving the authentic BKM sheet colors (#002060 navy table headers,
+ * Aptos Narrow / Arial Narrow print grid) and @media print cleanliness.
+ * Desktop-only (>= 800px) rules live in src/ui-desktop.css.
+ * Smartphone-only (<= 799px) rules live in src/ui-mobile.css.
+ * ========================================================================== */
+
+.bkm-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding-bottom: 28px;
+  box-sizing: border-box;
+  font-family: var(--font-sans, 'Inter', ui-sans-serif, system-ui, sans-serif);
+}
+
+.bkm-workspace > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* --- Top Header & Eyebrow Badges --- */
+.bkm-modern-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(246, 245, 241, 0.9));
+  box-shadow: 0 6px 20px rgba(0, 31, 31, 0.045);
+}
+
+.bkm-heading-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.bkm-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.bkm-eyebrow-pill {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary, #046645);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.bkm-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--color-text-muted, #455252);
+  border: 1px solid rgba(4, 102, 69, 0.2);
+  font-variant-numeric: tabular-nums;
+}
+
+.bkm-output-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+/* --- Sub-Menu Pill Bar (.bkm-sub-tabs.prd-page-tabs) --- */
+.bkm-workspace .bkm-sub-tabs.prd-page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 0;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(246, 245, 241, 0.88));
+  box-shadow: 0 4px 14px rgba(0, 31, 31, 0.04);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.bkm-workspace .bkm-sub-tabs .prd-page-tab {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted, #455252);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.bkm-workspace .bkm-sub-tabs .prd-page-tab:hover:not(:disabled) {
+  background: #eefaf3;
+  border-color: rgba(4, 102, 69, 0.22);
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.bkm-workspace .bkm-sub-tabs .prd-page-tab.is-active {
+  background: var(--color-positive-soft, #c4f5db);
+  border-color: rgba(4, 102, 69, 0.36);
+  color: var(--color-primary, #046645);
+  box-shadow: 0 4px 12px rgba(4, 102, 69, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.bkm-workspace .bkm-sub-tabs .prd-page-tab:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bkm-workspace .bkm-sub-tabs .prd-page-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(4, 102, 69, 0.12);
+  color: var(--color-primary, #046645);
+  font-variant-numeric: tabular-nums;
+}
+
+.bkm-workspace .bkm-sub-tabs .prd-page-tab.is-active .prd-page-tab-badge {
+  background: var(--color-primary, #046645);
+  color: #ffffff;
+}
+
+/* --- Bento Live KPI Strip --- */
+.bkm-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.bkm-kpi-card {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(249, 248, 245, 0.92));
+  box-shadow: 0 5px 16px rgba(0, 31, 31, 0.04);
+  min-width: 0;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.bkm-kpi-card > span {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted, #5c6b6b);
+}
+
+.bkm-kpi-card > strong {
+  font-size: 1.18rem;
+  line-height: 1.15;
+  font-weight: 800;
+  color: var(--color-text, #001f1f);
+  font-variant-numeric: tabular-nums;
+}
+
+.bkm-kpi-card > small {
+  font-size: 11px;
+  color: var(--color-text-muted, #5c6b6b);
+  line-height: 1.3;
+}
+
+.bkm-kpi-card.is-positive {
+  border-color: rgba(4, 102, 69, 0.3);
+  background: linear-gradient(180deg, #f2fcf7, #ffffff);
+}
+.bkm-kpi-card.is-positive > strong { color: #046645; }
+
+.bkm-kpi-card.is-warn {
+  border-color: rgba(217, 119, 6, 0.35);
+  background: linear-gradient(180deg, #fffbeb, #ffffff);
+}
+.bkm-kpi-card.is-warn > strong { color: #b45309; }
+
+.bkm-kpi-card.is-accent {
+  border-color: rgba(15, 118, 110, 0.32);
+  background: linear-gradient(180deg, #f0fdfa, #ffffff);
+}
+.bkm-kpi-card.is-accent > strong { color: #0f766e; }
+
+/* --- Editable Sheet Title + Header Meta Fields --- */
+@media screen {
+  .bkm-workspace .bkm-sheet-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 2px 0;
+  }
+
+  .bkm-format-global-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--color-primary, #046645);
+    background: rgba(196, 245, 219, 0.55);
+    border: 1px solid rgba(4, 102, 69, 0.22);
+  }
+
+  .bkm-workspace .bkm-header-fields {
+    border-radius: 16px !important;
+    border: 1px solid var(--color-border-subtle, #ebe7e1) !important;
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(246, 245, 241, 0.9)) !important;
+    box-shadow: 0 6px 20px rgba(0, 31, 31, 0.04) !important;
+    padding: 13px 14px !important;
+    font-family: var(--font-sans, 'Inter', sans-serif);
+  }
+
+  .bkm-workspace .bkm-header-fields > label {
+    color: var(--color-text-muted, #455252);
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    gap: 5px;
+  }
+
+  .bkm-workspace .bkm-header-fields input[type="date"],
+  .bkm-workspace .bkm-header-fields .ant-input,
+  .bkm-workspace .bkm-header-fields .ant-select .ant-select-selector {
+    border-radius: 11px !important;
+    border: 1px solid rgba(4, 102, 69, 0.24) !important;
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.95), rgba(245, 249, 247, 0.88)) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 6px rgba(4, 102, 69, 0.05) !important;
+    color: var(--color-text, #001f1f) !important;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* --- Input & Table Footer Action Bars --- */
+  .bkm-workspace .bkm-input-toolbar,
+  .bkm-workspace .bkm-table-footer-bar {
+    padding: 9px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--color-border-subtle, #ebe7e1);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(246, 245, 241, 0.88));
+    box-shadow: 0 4px 14px rgba(0, 31, 31, 0.035);
+    font-family: var(--font-sans, 'Inter', sans-serif);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .bkm-workspace .bkm-table-footer-bar .ant-input {
+    border-radius: 10px !important;
+    border-color: rgba(4, 102, 69, 0.24) !important;
+    background: #ffffff !important;
+  }
+}
+
+/* --- Unified Liquid Glass Action Buttons --- */
+.bkm-workspace button.bkm-primary-cta,
+.bkm-workspace .ant-btn.bkm-primary-cta,
+.bkm-workspace button.bkm-sync-actual-btn,
+.bkm-workspace .ant-btn.bkm-sync-actual-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 10px !important;
+  border: 1px solid var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, var(--color-primary, #046645) 0%, #0b8058 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(4, 102, 69, 0.22);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+.bkm-workspace button.bkm-sync-actual-btn:not(:disabled),
+.bkm-workspace .ant-btn.bkm-sync-actual-btn:not(:disabled) {
+  background: linear-gradient(135deg, #0f766e 0%, #046645 100%) !important;
+  border-color: #0f766e !important;
+}
+
+.bkm-workspace :is(.bkm-primary-cta, .bkm-sync-actual-btn):hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 20px rgba(4, 102, 69, 0.28);
+  filter: brightness(1.04);
+}
+
+.bkm-workspace button.bkm-secondary-cta,
+.bkm-workspace .ant-btn.bkm-secondary-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px !important;
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(246, 245, 241, 0.86)) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 31, 31, 0.04);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background 160ms ease;
+}
+
+.bkm-workspace .bkm-secondary-cta:hover:not(:disabled) {
+  border-color: var(--color-primary, #046645) !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.bkm-workspace button.bkm-icon-button,
+.bkm-workspace .ant-btn.bkm-icon-button {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 10px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+.bkm-workspace .ant-btn.bkm-save-button:not(:disabled) {
+  background: linear-gradient(135deg, var(--color-primary, #046645) 0%, #0b8058 100%) !important;
+  border-color: var(--color-primary, #046645) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 14px rgba(4, 102, 69, 0.24);
+}
+
+.bkm-workspace .ant-btn.bkm-save-button.bkm-save-confirmed:not(:disabled) {
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%) !important;
+  border-color: #15803d !important;
+  color: #ffffff !important;
+}
+
+.bkm-workspace .ant-btn.bkm-excel-button:not(:disabled) {
+  background: linear-gradient(135deg, #1e7f4b 0%, #166534 100%) !important;
+  border-color: #166534 !important;
+  color: #ffffff !important;
+  box-shadow: 0 5px 12px rgba(22, 101, 52, 0.22);
+}
+
+.bkm-workspace .ant-btn.bkm-print-button:not(:disabled) {
+  background: linear-gradient(135deg, #ffffff 0%, #f1f5f9 100%) !important;
+  border: 1px solid rgba(4, 102, 69, 0.26) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  box-shadow: 0 3px 10px rgba(0, 31, 31, 0.06);
+}
+
+.bkm-workspace .ant-btn.bkm-print-button:hover:not(:disabled) {
+  border-color: var(--color-primary, #046645) !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.bkm-workspace :is(.bkm-icon-button, .bkm-sync-actual-btn, .bkm-primary-cta, .bkm-secondary-cta):disabled {
+  background: #e5e7eb !important;
+  border-color: #d1d5db !important;
+  color: #6b7280 !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+}
+
+/* --- Circular (i) Info Popover --- */
+.bkm-workspace .ua-info-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.bkm-workspace button.ua-info-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(4, 102, 69, 0.28);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(196, 245, 219, 0.6));
+  color: var(--color-primary, #046645);
+  font-size: 14px;
+  font-weight: 800;
+  font-style: italic;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.bkm-workspace .ua-info-wrap.is-open button.ua-info-btn,
+.bkm-workspace button.ua-info-btn:hover {
+  background: var(--color-primary, #046645);
+  color: #cdface;
+  border-color: var(--color-primary, #046645);
+}
+
+.bkm-workspace .ua-info-popover {
+  z-index: 95;
+  width: min(410px, 86vw);
+  visibility: hidden;
+}
+
+.bkm-workspace .ua-info-wrap:hover .ua-info-popover,
+.bkm-workspace .ua-info-wrap.is-open .ua-info-popover {
+  visibility: visible;
+}
+
+/* --- Official BKM Grid Chrome Polish (Preserve #002060 & Compact Row Height) --- */
+.bkm-workspace .bkm-grid-scroll {
+  border-radius: 14px;
+  border: 1px solid rgba(4, 102, 69, 0.2);
+  box-shadow: 0 8px 24px rgba(0, 31, 31, 0.05);
+}
+
+.bkm-workspace .bkm-entry-grid tbody td:focus-within {
+  outline: 2px solid var(--color-primary, #046645);
+  outline-offset: -2px;
+}
+
+/* Prevent UxEnhancers glass datalist styles from bloating compact 20px sheet cells */
+.bkm-workspace .bkm-entry-grid input.ux-glass-input {
+  height: 20px !important;
+  min-height: 20px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font: inherit !important;
+  color: inherit !important;
+}
+
+.bkm-workspace .bkm-sheet-grid {
+  font: 400 11pt/1.15 'Aptos Narrow', 'Arial Narrow', Arial, sans-serif;
+}
+
+.bkm-workspace .bkm-sync-badge.synced {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.bkm-workspace .bkm-sync-badge.pending {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+/* --- Data Rekap Panel (Modern Table Card) --- */
+.bkm-data-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 249, 0.92));
+  box-shadow: 0 8px 24px rgba(0, 31, 31, 0.045);
+}
+
+.bkm-data-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bkm-data-toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.bkm-data-toolbar-controls > label {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted, #455252);
+}
+
+.bkm-data-toolbar-controls input[type="date"] {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.24);
+  background: #ffffff;
+  color: var(--color-text, #001f1f);
+  font-weight: 600;
+}
+
+.bkm-data-table-wrap {
+  overflow: auto;
+  border-radius: 13px;
+  border: 1px solid rgba(4, 102, 69, 0.18);
+  background: #ffffff;
+}
+
+.bkm-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 680px;
+  font-size: 13px;
+  color: var(--color-text, #0f172a);
+}
+
+.bkm-data-table thead th {
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-primary-active, #0f4d38);
+  background: linear-gradient(180deg, #eefaf3, #e6f6ed);
+  border-bottom: 1px solid rgba(4, 102, 69, 0.2);
+  white-space: nowrap;
+}
+
+.bkm-data-table tbody td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #eef2f0;
+  vertical-align: middle;
+}
+
+.bkm-data-table tbody tr:hover td {
+  background: #f7fcf9;
+}
+
+.bkm-empty-state {
+  margin: 0;
+  padding: 20px 14px;
+  text-align: center;
+  border-radius: 12px;
+  border: 1px dashed rgba(4, 102, 69, 0.25);
+  background: rgba(238, 250, 243, 0.45);
+  color: var(--color-text-muted, #455252);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* --- Preview & Tata Letak PDF Studio --- */
+.bkm-workspace .bkm-pdf-controls {
+  border-radius: 16px;
+  border: 1px solid rgba(4, 102, 69, 0.18);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.97), rgba(246, 245, 241, 0.92));
+  box-shadow: 0 8px 24px rgba(0, 31, 31, 0.05);
+  padding: 14px;
+  gap: 12px;
+}
+
+.bkm-pdf-controls-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bkm-workspace .bkm-pdf-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.bkm-workspace .bkm-pdf-controls-grid > label {
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted, #455252);
+  min-width: 0;
+}
+
+.bkm-pdf-scale-box,
+.bkm-pdf-toggles {
+  display: grid;
+  gap: 6px;
+  align-content: center;
+}
+
+.bkm-pdf-check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text, #0f172a);
+  cursor: pointer;
+}
+
+/* Compact checkboxes in Rekap BKM matching Form QC / Monthly / Daily */
+.bkm-workspace input[type="checkbox"] {
+  flex: 0 0 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  min-height: 15px !important;
+  margin: 0 !important;
+  accent-color: var(--color-primary, #046645);
+  cursor: pointer;
+}
+
+.bkm-pdf-slider-row input[type="range"] {
+  accent-color: var(--color-primary, #046645);
+}
+
+.bkm-workspace .bkm-paper {
+  background: #e5ece8;
+  border: 1px solid rgba(4, 102, 69, 0.22);
+  border-radius: 14px;
+  padding: 18px;
+}
+
+/* --- Sync Confirmation Modal Bento Summary --- */
+.bkm-sync-summary-grid > div.is-positive {
+  border-color: rgba(4, 102, 69, 0.32);
+  background: #f2fcf7;
+}
+.bkm-sync-summary-grid > div.is-positive strong { color: #046645; }
+
+.bkm-sync-summary-grid > div.is-accent {
+  border-color: rgba(15, 118, 110, 0.3);
+  background: #f0fdfa;
+}
+.bkm-sync-summary-grid > div.is-accent strong { color: #0f766e; }
+
+.bkm-sync-summary-grid > div.is-warn {
+  border-color: rgba(217, 119, 6, 0.34);
+  background: #fffbeb;
+}
+.bkm-sync-summary-grid > div.is-warn strong { color: #b45309; }
+
+.bkm-sync-summary-grid > div.is-muted {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+/* --- High Contrast Accessibility Mode (PRD Fase 4) --- */
+html[data-contrast="high"] .bkm-modern-head,
+html[data-contrast="high"] .bkm-workspace .bkm-sub-tabs.prd-page-tabs,
+html[data-contrast="high"] .bkm-kpi-card,
+html[data-contrast="high"] .bkm-workspace .bkm-header-fields,
+html[data-contrast="high"] .bkm-workspace .bkm-input-toolbar,
+html[data-contrast="high"] .bkm-workspace .bkm-table-footer-bar,
+html[data-contrast="high"] .bkm-data-panel,
+html[data-contrast="high"] .bkm-workspace .bkm-pdf-controls,
+html[data-contrast="high"] .bkm-workspace .ua-info-popover {
+  background: #ffffff !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+  color: #000000 !important;
+}
+
+html[data-contrast="high"] .bkm-workspace .bkm-sub-tabs .prd-page-tab.is-active,
+html[data-contrast="high"] .bkm-workspace .bkm-primary-cta,
+html[data-contrast="high"] .bkm-workspace .bkm-sync-actual-btn,
+html[data-contrast="high"] .bkm-workspace .ant-btn.bkm-save-button:not(:disabled) {
+  background: #000000 !important;
+  border: 2px solid #000000 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .bkm-workspace .bkm-secondary-cta,
+html[data-contrast="high"] .bkm-workspace .ant-btn.bkm-print-button:not(:disabled),
+html[data-contrast="high"] .bkm-workspace button.ua-info-btn {
+  background: #ffffff !important;
+  border: 2px solid #000000 !important;
+  color: #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .bkm-kpi-card > strong,
+html[data-contrast="high"] .bkm-eyebrow-pill,
+html[data-contrast="high"] .bkm-count-badge {
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
+
+/* --- Print Isolation (Keep Physical Paper Authentic) --- */
+@media print {
+  body.qc-bkm-print .bkm-modern-head,
+  body.qc-bkm-print .bkm-sub-tabs,
+  body.qc-bkm-print .bkm-kpi-strip,
+  body.qc-bkm-print .bkm-pdf-controls {
+    display: none !important;
+  }
+
+  body.qc-bkm-print .bkm-workspace {
+    padding-bottom: 0 !important;
+  }
+
+  body.qc-bkm-print .bkm-paper-page {
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+}

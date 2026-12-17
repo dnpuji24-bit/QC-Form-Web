@@ -116,8 +116,8 @@ jobs:
       - name: Verify offline menu lease and QC retry backoff
         run: node --test scripts/test-qc-offline-verified-menu.mjs
 
-      - name: Verify Rekap BKM source aggregation
-        run: node --test scripts/test-bkm-aggregation.mjs scripts/test-bkm-realization.mjs scripts/test-bkm-template-workbook.mjs
+      - name: Verify Rekap BKM source aggregation and Actual Plan sync
+        run: node --test scripts/test-bkm-aggregation.mjs scripts/test-bkm-realization.mjs scripts/test-bkm-template-workbook.mjs scripts/test-bkm-actual-sync.mjs
 
       - name: Verify BKM report access in demo Firestore
         run: |

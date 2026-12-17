@@ -8,21 +8,27 @@ const pid=r=>key(r.pid||r.paddockRaw)
 const line=r=>text(r.monthlyPlanLineId||r.planLineId||r.planCode)
 const label=r=>key(r.operationCode)||key(r.description||r.activity)
 const company=r=>key(r.companyCode)
-const qc=r=>key(r.sourceOrigin)==='QC'||!!r.qcRecordId
-const cancelled=r=>r.cancelled===true||key(r.status).includes('CANCEL')
-const actualKey=r=>text(r.qcRecordId)?'qc:'+text(r.qcRecordId)+'|'+text(r.qcWorkId||'single'):'actual:'+text(r.actualReportId||r.id)
+const qc=r=>key(r.sourceOrigin)==='QC'||!!text(r.qcRecordId)
+const isBkm=r=>key(r.sourceOrigin)==='BKM'||!!text(r.bkmDocId)
+const sourceCategory=r=>qc(r)?'QC':isBkm(r)?'BKM':'MANUAL'
+const cancelled=r=>r.deleted===true||r.cancelled===true||key(r.status).includes('CANCEL')
+const actualKey=r=>text(r.qcRecordId)?'qc:'+text(r.qcRecordId)+'|'+text(r.qcWorkId||'single'):(text(r.bkmDocId)&&text(r.bkmRowKey))?'bkm:'+text(r.bkmDocId)+'|'+text(r.bkmRowKey):'actual:'+text(r.actualReportId||r.id)
 const identity=r=>JSON.stringify([company(r),pid(r),line(r)?'monthly:'+line(r):'daily:'+text(r.dailyPlanId||r.id),label(r)])
-export function buildBkmCandidates({date,daily=[],actual=[],history=[],monthly=[],paddocks=[],materials=[]}){
+export function buildBkmCandidates({date,daily=[],actual=[],history=[],monthly=[],paddocks=[],materials=[],excludeBkmDocId=''}){
+ const excludedBkm=text(excludeBkmDocId)
+ const fromExcludedBkm=r=>!!excludedBkm&&text(r.bkmDocId)===excludedBkm
  const dailyById=new Map(daily.map(r=>[text(r.dailyPlanId||r.id),r]))
  const enrich=r=>{
   const d=dailyById.get(text(r.dailyPlanId))
   const linked=d&&pid(d)===pid(r)?d:null
   const master=paddocks.filter(p=>pid(p)===pid(r))
-  return {...r,companyCode:r.companyCode||linked?.companyCode||(master.length===1?master[0].companyCode:''),operationCode:r.operationCode||linked?.operationCode,
-   description:r.description||linked?.description,woNumber:r.woNumber||linked?.woNumber,monthlyPlanLineId:r.monthlyPlanLineId||linked?.monthlyPlanLineId}
+  return {...r,companyCode:r.companyCode||linked?.companyCode||(master.length===1?master[0].companyCode:''),farm:r.farm||linked?.farm||(master.length===1?master[0].farm:''),operationCode:r.operationCode||linked?.operationCode,
+   description:r.description||linked?.description,activity:r.activity||linked?.activity||r.description||linked?.description,woNumber:r.woNumber||linked?.woNumber,monthlyPlanLineId:r.monthlyPlanLineId||linked?.monthlyPlanLineId,
+   coaCode:r.coaCode||linked?.coaCode,department:r.department||linked?.department,shift:r.shift||r.dailyShift||linked?.shift,plannedShift:r.plannedShift||linked?.plannedShift,foreman:r.foreman||linked?.foreman,
+   plannedDailyAreaHa:r.areaHa??r.plannedDailyAreaHa??linked?.areaHa}
  }
- const today=unique(actual).map(enrich).filter(r=>r.date===date&&!cancelled(r)&&pid(r)&&label(r))
- const all=unique([...history,...actual]).map(enrich).filter(r=>r.date&&r.date<=date&&!cancelled(r))
+ const today=unique(actual).map(enrich).filter(r=>r.date===date&&!cancelled(r)&&!fromExcludedBkm(r)&&pid(r)&&label(r))
+ const all=unique([...history,...actual]).map(enrich).filter(r=>r.date&&r.date<=date&&!cancelled(r)&&!fromExcludedBkm(r))
  const groups=new Map()
  for(const row of [...daily.map(enrich).filter(r=>r.date===date&&!cancelled(r)),...today]){
   if(!pid(row)||!label(row)||!company(row))continue
@@ -46,9 +52,9 @@ export function buildBkmCandidates({date,daily=[],actual=[],history=[],monthly=[
    for(const r of rows){
     if(!text(r.dailyPlanId))continue
     const k=JSON.stringify([r.dailyPlanId,r.date,r.shift||r.dailyShift||''])
-    const prev=seen.get(k)
-    if(prev!==undefined&&prev!==qc(r))return true
-    seen.set(k,qc(r))
+    const prev=seen.get(k),category=sourceCategory(r)
+    if(prev!==undefined&&prev!==category)return true
+    seen.set(k,category)
    }
    return false
   }
@@ -80,13 +86,19 @@ export function buildBkmCandidates({date,daily=[],actual=[],history=[],monthly=[
    }
   }
   const warnings=[]
-  if(conflict)warnings.push('QC dan Actual manual tumpang tindih; rekonsiliasi dahulu')
+  if(conflict)warnings.push('Sumber Actual (QC/BKM/manual) tumpang tindih; rekonsiliasi dahulu')
   if(!line(source))warnings.push('Tidak ada identitas Monthly Plan; SHI tidak dihitung')
   if(line(source)&&!target)warnings.push('Target Monthly Plan tidak ditemukan atau ambigu')
   if(hk===null&&hiRows.length)warnings.push('HK aktual tidak lengkap (QC otomatis tidak mencatat HK)')
-  if(shiRows.some(r=>Array.isArray(r.materials)&&r.materials.some(m=>!qc(r)||!text(m.sourceFillingId))))warnings.push('Sebagian material masih berbasis dosis; tidak dihitung sebagai penggunaan terverifikasi')
+  if(shiRows.some(r=>Array.isArray(r.materials)&&r.materials.some(m=>qc(r)&&!text(m.sourceFillingId))))warnings.push('Sebagian material masih berbasis dosis; tidak dihitung sebagai penggunaan terverifikasi')
   if(master.length!==1)warnings.push('Luas Master Paddock tidak ditemukan atau ambigu')
-  out.push({id,company:company(source),pid:pid(source),wo:text(source.woNumber||target?.woNumber),operationCode:text(source.operationCode||target?.operationCode),description:text(source.description||source.activity||target?.description),area,hk,uom:'Ha',target:targetHa,hi,shi,progress:shi!==null&&targetHa!==null&&targetHa>0?shi/targetHa*100:null,notes:notes.join(' · '),warnings,conflict,actualIds:hiRows.map(r=>r.id),material:[...mMap.values()]})
+  const monthlyLineId=line(source)
+  out.push({id,company:company(source),pid:pid(source),wo:text(source.woNumber||target?.woNumber),operationCode:text(source.operationCode||target?.operationCode),description:text(source.description||source.activity||target?.description),area,hk,uom:'Ha',target:targetHa,hi,shi,progress:shi!==null&&targetHa!==null&&targetHa>0?shi/targetHa*100:null,notes:notes.join(' · '),warnings,conflict,actualIds:hiRows.map(r=>r.id),material:[...mMap.values()],
+   monthlyPlanLineId:monthlyLineId,dailyPlanId:text(source.dailyPlanId),plannedDailyAreaHa:n(source.plannedDailyAreaHa??source.areaHa),
+   farm:text(source.farm||(master.length===1?master[0].farm:'')),coaCode:text(source.coaCode||target?.coaCode),department:text(source.department||target?.department),
+   shift:text(source.shift||source.dailyShift),plannedShift:text(source.plannedShift||target?.plannedShift),foreman:text(source.foreman),
+   activity:text(source.activity||source.description||target?.activity||target?.description),
+   sourceType:text(source.sourceType)||(monthlyLineId?'MONTHLY':'ADHOC')})
  }
  return out.sort((a,b)=>a.pid.localeCompare(b.pid,undefined,{numeric:true})||a.description.localeCompare(b.description))
 }

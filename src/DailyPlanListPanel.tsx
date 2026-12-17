@@ -13,7 +13,7 @@ import { getPlanDocsWithCache, planOfflineMessage } from './planOfflineReads'
 import DailyPlanCancellationDialog, { DailyCancellationNote } from './DailyPlanCancellationDialog'
 import { dailyPlanCancellation, type DailyCancellationTarget } from './dailyPlanCancellation'
 import type { PlanShiftFilter, PlanStatusFilter } from './PlanInputScene'
-import { isQcActual } from './planActualStatus'
+import { isQcActual, isBkmActual } from './planActualStatus'
 import { SoftDeleteRestorePanel } from './components/SoftDeleteRestorePanel'
 import { canModifyFinalRecord, logFinalRecordChanges, recordSoftDelete } from './finalRecordGovernance'
 
@@ -55,7 +55,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
   const[moveDate,setMoveDate]=useState(selectedDate||new Date().toISOString().slice(0,10)),[moveShift,setMoveShift]=useState('KEEP')
   const[copyGroupKey,setCopyGroupKey]=useState(''),[groupCopyDate,setGroupCopyDate]=useState(new Date().toISOString().slice(0,10))
   const [cancelTarget, setCancelTarget] = useState<DailyCancellationTarget | null>(null)
-  const [realizations,setRealizations]=useState<Map<string,{area:number;qc:boolean;manual:boolean}>|null>(null)
+  const [realizations,setRealizations]=useState<Map<string,{area:number;qc:boolean;bkm:boolean;manual:boolean}>|null>(null)
   const [dispatchMap,setDispatchMap]=useState<Map<string,DispatchUnitForWA[]>>(()=>new Map())
   const [waPreviewText,setWaPreviewText]=useState('')
   const [waPreviewTitle,setWaPreviewTitle]=useState('Preview & Share Daily Plan ke WhatsApp')
@@ -75,13 +75,13 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
         getPlanDocsWithCache(fsQuery(collection(firestoreDb,'unit_assignments'),where('date','==',dateFilter))).catch(()=>null),
       ])
       if(actualSnap){
-        const map=new Map<string,{area:number;qc:boolean;manual:boolean}>()
+        const map=new Map<string,{area:number;qc:boolean;bkm:boolean;manual:boolean}>()
         for(const item of actualSnap.docs){
           const row=item.data(),id=text(row.dailyPlanId)
-          if(!id)continue
-          const previous=map.get(id)??{area:0,qc:false,manual:false}
-          const qc=isQcActual(row)
-          map.set(id,{area:previous.area+num(row.actualAreaHa),qc:previous.qc||qc,manual:previous.manual||!qc})
+          if(row.deleted===true||!id)continue
+          const previous=map.get(id)??{area:0,qc:false,bkm:false,manual:false}
+          const qc=isQcActual(row),bkm=isBkmActual(row)
+          map.set(id,{area:previous.area+num(row.actualAreaHa),qc:previous.qc||qc,bkm:previous.bkm||bkm,manual:previous.manual||(!qc&&!bkm)})
         }
         setRealizations(map)
       }else if(showActual)setActualReadFailed(true)
@@ -497,7 +497,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
       <div className="plan-status"><span>{group.rows.map(row=>row.pid+(row.woNumber?' · WO '+row.woNumber:'')).join(' / ')}</span>
         {!cancellation&&realizations&&<strong>{group.rows.some(row=>realizations.has(row.dailyPlanId))?
           'Aktual '+formatHa(group.rows.reduce((sum,row)=>sum+(realizations.get(row.dailyPlanId)?.area||0),0))+
-          (group.rows.some(row=>realizations.get(row.dailyPlanId)?.qc)?' · Dari QC':' · Tercatat manual'):'Belum diisi'}</strong>}
+          (group.rows.some(row=>realizations.get(row.dailyPlanId)?.bkm)?' · Dari Rekap BKM':group.rows.some(row=>realizations.get(row.dailyPlanId)?.qc)?' · Dari QC':' · Tercatat manual'):'Belum diisi'}</strong>}
       </div>
       {cancellation&&<DailyCancellationNote cancellation={cancellation}/>}
       {!readOnly&&copyGroupKey===group.groupKey&&<div className="daily-card-copy-date"><label><span>Salin ke tanggal</span><input type="date" value={groupCopyDate} onChange={e=>setGroupCopyDate(e.target.value)}/></label><button type="button" onClick={()=>setCopyGroupKey('')}>Batal</button><button type="button" className="primary" onClick={()=>void copyGroupsToDate([group],groupCopyDate)}>Salin</button></div>}

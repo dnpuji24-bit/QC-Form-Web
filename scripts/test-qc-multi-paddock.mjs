@@ -122,19 +122,13 @@ test('UI has sequential work-complete, further WO entry, allocation, and review'
   assert.match(s,/validateQcMultiPaddock/)
  }
 })
-test('Firestore rules verify each child Actual against transactional QC parent',()=>{
+test('Firestore rules enforce BKM_ONLY QC isolation and operational QC decouples daily_reports writes',()=>{
  const rules=read('firestore.rules')
- assert.match(rules,/function validQcMultiActualWrite\(qc\)/)
- assert.match(rules,/request\.resource\.data\.actualReportId ==/)
- assert.match(rules,/work\.get\('dailyPlanId',''\)/)
- assert.match(rules,/work\.get\('areaHa',-1\)/)
- assert.match(rules,/validQcMultiActualWrite\(qc\)/)
- const firestore=read('src/firestoreStore.ts')
- assert.match(firestore,/function buildQcMultiActualPayloads|export function buildQcMultiActualPayloads/)
- assert.match(firestore,/qcActualWorkId\(record\.id,work\.workId\)/)
- assert.match(firestore,/sharedUnitSecondary:index>0/)
+ assert.match(rules,/request\.resource\.data\.get\('sourceOrigin',''\) != 'QC'/)
+ assert.match(rules,/old\.get\('actualSyncMode',''\) == 'BKM_ONLY'/)
+ assert.match(rules,/function bkmOwnsActualDoc\(bkmDocId\)/)
  const adapter=read('src/qcAtomicFirestoreAdapter.ts')
- assert.match(adapter,/buildActualItems:.*buildQcMultiActualPayloads\(record\)/)
+ assert.match(adapter,/skipActualSync:true/)
  assert.match(adapter,/transaction:fn=>runTransaction\(db,/)
 })
 

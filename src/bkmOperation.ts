@@ -33,6 +33,7 @@ export function bkmOperationCandidate(row:BkmInputRow,company:string):BkmCandida
   company:company.toUpperCase(),description,pid,wo,uom,operationCode:row.activityFilter||'',
   area:null,hk:null,target:null,hi:null,shi:null,progress:null,notes:'',warnings:[],
   conflict:false,actualIds:[],material:[],
+  monthlyPlanLineId:'',dailyPlanId:'',plannedDailyAreaHa:null,farm:'',coaCode:'',department:'',shift:row.shift||'',plannedShift:'',foreman:'',activity:description,sourceType:'ADHOC',
  }
 }
 

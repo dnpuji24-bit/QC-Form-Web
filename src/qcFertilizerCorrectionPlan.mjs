@@ -90,7 +90,10 @@ export function fertilizerCorrectionForm(row){
 
 export function planFertilizerCorrection(r,rows,changes){
  const patch=fertilizerPatch(r,changes)
- if(r.multiPaddockMode){
+ const bkmOnly=r.actualSyncMode==='BKM_ONLY'
+ if(bkmOnly){
+  if(rows.length)throw Error('QC_ACTUAL_LINK_CONFLICT')
+ }else if(r.multiPaddockMode){
   checkMultiActuals(r,rows)
  }else{
   const a=rows[0]?.data
@@ -99,7 +102,7 @@ export function planFertilizerCorrection(r,rows,changes){
      a.dailyPlanId!==r.dailyPlanId||num(a.actualAreaHa)!==areaOf(r)))throw Error('QC_ACTUAL_LINK_CONFLICT')
   if(!a&&r.saveType!=='draft'&&patch.actualAreaHa>0&&r.dailyPlanId)throw Error('QC_ACTUAL_LINK_CONFLICT')
  }
-  const actualPatches=rows.map(s=>{
+  const actualPatches=bkmOnly?[]:rows.map(s=>{
    const a=s.data,update={}
    const workIndex=r.multiPaddockMode?r.paddockWorks.findIndex(w=>w.workId===a.qcWorkId):-1
    const oldWork=r.paddockWorks?.[workIndex],nextWork=patch.paddockWorks?.[workIndex]

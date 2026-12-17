@@ -1,6 +1,5 @@
 import {doc,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
-import {buildQcActualPayload,buildQcMultiActualPayloads} from './firestoreStore'
 import {commitQcAndActual} from './qcAtomicCommit.mjs'
 import type {QcRecord} from './types'
 
@@ -14,11 +13,10 @@ export async function commitOperationalQc(input:AtomicQcInput){
   const currentUid=async()=>firebaseAuth?.currentUser?.uid??null
   return commitQcAndActual(input,{
     currentUid,
-    buildActual:(record:AtomicRecord)=>buildQcActualPayload(record),
-    buildActualItems:(record:AtomicRecord)=>buildQcMultiActualPayloads(record),
+    skipActualSync:true,
     transaction:fn=>runTransaction(db,async tx=>fn({
       readQc:async id=>{const s=await tx.get(doc(db,'qc_records',id));return s.exists()?s.data():null},
-      readActual:async id=>{const s=await tx.get(doc(db,'daily_reports',id));return s.exists()?s.data():null},
+      readActual:async ()=>null,
       writeQc:(id,row)=>{
         tx.set(doc(db,'qc_records',id),{...row,updatedAt:serverTimestamp()})
         tx.set(doc(db,'qc_operational_audit',id+':'+String(row.clientRevision)),{
@@ -26,7 +24,7 @@ export async function commitOperationalQc(input:AtomicQcInput){
           username:row.inputtedBy,formType:row.formType,saveType:row.saveType,createdAt:serverTimestamp()
         })
       },
-      writeActual:(id,row)=>tx.set(doc(db,'daily_reports',id),row,{merge:true})
+      writeActual:()=>{}
     }))
   })
 }

@@ -537,9 +537,11 @@ service cloud.firestore {
     }
     function qcOwnerWorkNeedsActual(id, old, next, i, notesChanged, work) {
       let workId = work.workId;
-      return (!notesChanged && work == old.paddockWorks[i]
-          && next.paddockWorkById[workId] == old.paddockWorkById[workId])
-        || qcOwnerActualSynced(id,'__' + workId,next,work.areaHa,i);
+      return old.get('actualSyncMode','') == 'BKM_ONLY'
+        ? !exists(qcActualPath('qcactual_' + id + '__' + workId))
+        : ((!notesChanged && work == old.paddockWorks[i]
+            && next.paddockWorkById[workId] == old.paddockWorkById[workId])
+          || qcOwnerActualSynced(id,'__' + workId,next,work.areaHa,i));
     }
     function qcOwnerWorkSynced(id, old, next, i, notesChanged) {
       return next.paddockWorks.size() <= i
@@ -595,6 +597,7 @@ service cloud.firestore {
             && qcOwnerMultiSynced(id,old,next)
           : !next.diff(old).affectedKeys().hasAny(['paddockWorks','paddockWorkById','multiMaterialSources'])
             && (next.saveType == 'draft' || next.get('dailyPlanId','') == '' || old.actualAreaHa <= 0
+              || (old.get('actualSyncMode','') == 'BKM_ONLY' && !exists(qcActualPath('qcactual_' + id)))
               || old.actualAreaHa == next.actualAreaHa && old.get('actualPlanMaterials',[]) == next.get('actualPlanMaterials',[]) && !qcOwnerNotesChanged(old,next)
               || qcOwnerActualSynced(id,'',next,next.actualAreaHa,-1)));
     }
@@ -659,6 +662,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['saveType','uploadState','uploadStateUpdatedAt','unfinalizedBy','unfinalizedReason','updatedAt','updatedBy']))
         || (activeUser() && !qcArchived(recordId) && !historicalQcLocked(recordId)
           && (qcReportPermission(resource.data,'edit') || qcStatusOnlyFinalize())
+          && request.resource.data.get('actualSyncMode','') == resource.data.get('actualSyncMode','')
           && ((!hasOperationalSave(resource.data) && !hasOperationalSave(request.resource.data)) || (hasOperationalSave(request.resource.data) && request.resource.data.ownerUid == resource.data.ownerUid && request.resource.data.formType == resource.data.formType && request.resource.data.inputtedBy == resource.data.inputtedBy && validOperationalAudit(recordId))) && (
         (request.resource.data.formType == 'spray'
           && canEditKey('qc_spraying',['owner','asisten','mandor_spraying'])
@@ -1092,24 +1096,68 @@ service cloud.firestore {
         && (next.actualAreaHa == old.actualAreaHa || next.dailyVarianceHa == old.get('plannedDailyAreaHa',0) - next.actualAreaHa)
         && next.get('materials',[]) is list && next.get('materials',[]).size() <= 100;
     }
+    function roleModes(actorRole) {
+      let path = /databases/$(database)/documents/role_access/$(actorRole);
+      return actorRole is string && actorRole != '' && exists(path)
+        ? get(path).data.get('permissions', {})
+        : {};
+    }
+    function modeCanView(modes, key, actorRole, fallbackRoles) {
+      let m = modes is map ? modes.get(key, '') : '';
+      return m in ['view','edit'] || (m == '' && actorRole in fallbackRoles);
+    }
+    function modeCanEdit(modes, key, actorRole, fallbackRoles) {
+      let m = modes is map ? modes.get(key, '') : '';
+      return m == 'edit' || (m == '' && actorRole in fallbackRoles);
+    }
+    function bkmOwnsActualDoc(bkmDocId) {
+      let path = /databases/$(database)/documents/foreman_work_recaps/$(bkmDocId);
+      return bkmDocId is string && bkmDocId != ''
+        && (role() == 'owner'
+          || (exists(path) && get(path).data.ownerUid == request.auth.uid));
+    }
+    function dailyReportCanCreate(next) {
+      let p = profile().data;
+      let r = p.get('role', '');
+      let modes = r == 'owner' ? {} : roleModes(r);
+      return next.get('sourceOrigin', '') == 'BKM'
+        ? (p.get('status', '') in ['approved','APPROVED']
+            && (r == 'owner' || modeCanEdit(modes, 'data_plan_actual', r, ['asisten']))
+            && bkmOwnsActualDoc(next.get('bkmDocId', '')))
+        : (modeCanEdit(modes, 'data_plan_actual', r, ['owner','asisten'])
+            || modeCanEdit(modes, 'data_plan_actual_import', r, ['owner','asisten']));
+    }
+    function dailyReportCanUpdate(old, next) {
+      let p = profile().data;
+      let r = p.get('role', '');
+      let modes = r == 'owner' ? {} : roleModes(r);
+      let bkmId = old.get('bkmDocId', '');
+      let bkmAuthorized = old.get('sourceOrigin', '') == 'BKM'
+        && next.get('sourceOrigin', '') == 'BKM'
+        && bkmId != ''
+        && next.get('bkmDocId', '') == bkmId
+        && p.get('status', '') in ['approved','APPROVED']
+        && (r == 'owner' || modeCanEdit(modes, 'data_plan_actual', r, ['asisten']))
+        && bkmOwnsActualDoc(bkmId);
+      let manualAuthorized = (modeCanEdit(modes, 'data_plan_actual', r, ['owner','asisten'])
+          || modeCanEdit(modes, 'data_plan_actual_import', r, ['owner','asisten']))
+        && ((old.get('finalized', false) != true && old.get('status', '') != 'final')
+          || r == 'owner'
+          || (modes is map ? modes.get('ubah_rekaman_final', '') : '') == 'edit');
+      return bkmAuthorized || manualAuthorized;
+    }
     match /daily_reports/{reportId} {
       allow read: if activeUser();
       allow create: if activeUser() && request.resource.data.get('qcOwnerCorrectionRevision','') == ''
-        && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, request.resource.data) && (
-        canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
-        || validQcActualWrite()
-      );
+        && request.resource.data.get('sourceOrigin','') != 'QC'
+        && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, request.resource.data)
+        && dailyReportCanCreate(request.resource.data);
       allow update: if request.resource.data.get('qcOwnerCorrectionRevision','') != ''
           && request.resource.data.qcOwnerCorrectionRevision != resource.data.get('qcOwnerCorrectionRevision','')
         ? qcOwnerCorrectionRevision(request.resource.data.qcOwnerCorrectionRevision)
           && validQcOwnerActualUpdate(reportId,resource.data,request.resource.data)
-        : activeUser() && !lockedHistoricalActual(reportId, resource.data) && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, resource.data) && !archivedActual(reportId, request.resource.data) && (
-        (canEditEither('data_plan_actual','data_plan_actual_import',['owner','asisten'])
-          && ((resource.data.get('finalized', false) != true && resource.data.get('status', '') != 'final')
-            || role() == 'owner'
-            || permission('ubah_rekaman_final') == 'edit'))
-        || (resource.data.sourceOrigin == 'QC' && resource.data.qcRecordId == request.resource.data.qcRecordId && validQcActualWrite())
-      );
+        : activeUser() && !lockedHistoricalActual(reportId, resource.data) && !lockedHistoricalActual(reportId, request.resource.data) && !archivedActual(reportId, resource.data) && !archivedActual(reportId, request.resource.data)
+          && dailyReportCanUpdate(resource.data, request.resource.data);
       allow delete: if activeUser() && (resource.data.sourceOrigin == 'QC'
           && resource.data.get('qcRecordId','') != '' && existsAfter(qcArchiveMarkerPath(resource.data.qcRecordId))
         ? qcSparkArchiveMarker(getAfter(qcArchiveMarkerPath(resource.data.qcRecordId)).data)
@@ -1189,18 +1237,40 @@ service cloud.firestore {
       allow update, delete, list: if false;
     }
 
-    // BKM is an independent report snapshot. It cannot authorize or write
-    // daily_reports, qc_records, stock, users, or other operational collections.
+    // BKM can save independent recap snapshots and explicitly post/update Actual Plan
+    // (`daily_reports` rows with sourceOrigin == 'BKM') via Data Plan Actual permission.
+    function bkmActorCanView(p) {
+      let r = p.get('role', '');
+      return p.get('status', '') in ['approved','APPROVED']
+        && (r == 'owner' || modeCanView(roleModes(r), 'data_plan_actual', r, ['asisten']));
+    }
+    function bkmActorCanEdit(p) {
+      let r = p.get('role', '');
+      return p.get('status', '') in ['approved','APPROVED']
+        && (r == 'owner' || modeCanEdit(roleModes(r), 'data_plan_actual', r, ['asisten']));
+    }
     function bkmView() {
-      return activeUser() && profile().data.status in ['approved','APPROVED']
-        && (role() == 'owner' || canViewKey('data_plan_actual',['asisten']));
+      return activeUser() && bkmActorCanView(profile().data);
     }
     function bkmEdit() {
-      return bkmView() && (role() == 'owner' || canEditKey('data_plan_actual',['asisten']));
+      return activeUser() && bkmActorCanEdit(profile().data);
+    }
+    function validBkmColumnList(value) {
+      return value is list && value.size() <= 8;
+    }
+    function validBkmActualSync(value) {
+      return value is map
+        && value.keys().hasOnly(['syncedAt','syncedBy','syncedCount','syncedActualIds','revision'])
+        && value.keys().hasAll(['syncedAt','syncedBy','syncedCount','syncedActualIds','revision'])
+        && value.syncedAt is string && value.syncedAt.size() > 0 && value.syncedAt.size() <= 80
+        && value.syncedBy is string && value.syncedBy.size() <= 120
+        && value.syncedCount is int && value.syncedCount >= 0 && value.syncedCount <= 100
+        && value.syncedActualIds is list && value.syncedActualIds.size() <= 100
+        && value.revision is int && value.revision > 0;
     }
     function validBkmSnapshot() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['schemaVersion','ownerUid','revision','date','company','division','number','rows','materialEntries','materialColumns','operationTotal','createdAt','updatedAt'])
+      return d.keys().hasOnly(['schemaVersion','ownerUid','revision','date','company','division','number','rows','operationColumns','materialEntries','materialColumns','operationTotal','sheetTitle','actualSync','createdAt','updatedAt'])
         && d.keys().hasAll(['schemaVersion','ownerUid','revision','date','company','division','number','rows','createdAt','updatedAt'])
         && d.schemaVersion == 1 && d.ownerUid is string
         && d.revision is int && d.revision > 0
@@ -1209,11 +1279,14 @@ service cloud.firestore {
         && d.division is string && d.division.size() > 0 && d.division.size() <= 120
         && d.number is string && d.number.size() <= 120
         && d.rows is list && d.rows.size() > 0 && d.rows.size() <= 100
+        && (!d.keys().hasAny(['operationColumns']) || validBkmColumnList(d.operationColumns))
         && (!d.keys().hasAny(['materialEntries','materialColumns'])
           || (d.keys().hasAll(['materialEntries','materialColumns'])
             && d.materialEntries is list && d.materialEntries.size() <= 100
-            && d.materialColumns is list && d.materialColumns.size() <= 8))
+            && validBkmColumnList(d.materialColumns)))
         && (!d.keys().hasAny(['operationTotal']) || validBkmTotal(d.operationTotal))
+        && (!d.keys().hasAny(['sheetTitle']) || (d.sheetTitle is string && d.sheetTitle.size() <= 120))
+        && (!d.keys().hasAny(['actualSync']) || validBkmActualSync(d.actualSync))
         && d.updatedAt == request.time;
     }
     function validBkmTotal(value) {
@@ -1222,6 +1295,32 @@ service cloud.firestore {
         && value.uom is string && value.uom.size() > 0 && value.uom.size() <= 24
         && (value.hiOverride == null || (value.hiOverride is number
           && value.hiOverride >= 0 && value.hiOverride - value.hiOverride == 0));
+    }
+    function validBkmPdfLayout(value) {
+      return value is map
+        && value.keys().hasOnly(['paperSize','orientation','marginMm','fitToWidth','scalePercent','fontSizePt','hideEmptyRows','showMaterialTable','showSignature'])
+        && value.keys().hasAll(['paperSize','orientation','marginMm','fitToWidth','scalePercent','fontSizePt','hideEmptyRows','showMaterialTable','showSignature'])
+        && value.paperSize in ['a4','f4','letter']
+        && value.orientation in ['landscape','portrait']
+        && value.marginMm is number && value.marginMm >= 4 && value.marginMm <= 25
+        && value.fitToWidth is bool
+        && value.scalePercent is number && value.scalePercent >= 55 && value.scalePercent <= 115
+        && value.fontSizePt is number && value.fontSizePt >= 7 && value.fontSizePt <= 12
+        && value.hideEmptyRows is bool
+        && value.showMaterialTable is bool
+        && value.showSignature is bool;
+    }
+    function validBkmFormat() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['schemaVersion','sheetTitle','operationColumns','materialColumns','pdfLayout','updatedBy','updatedAt'])
+        && d.keys().hasAll(['schemaVersion','sheetTitle','operationColumns','materialColumns','pdfLayout','updatedBy','updatedAt'])
+        && d.schemaVersion == 1
+        && d.sheetTitle is string && d.sheetTitle.size() <= 120
+        && validBkmColumnList(d.operationColumns)
+        && validBkmColumnList(d.materialColumns)
+        && validBkmPdfLayout(d.pdfLayout)
+        && d.updatedBy is string && d.updatedBy.size() <= 120
+        && d.updatedAt == request.time;
     }
     match /foreman_work_recaps/{reportId} {
       allow get, list: if bkmView() && (role() == 'owner' || resource.data.ownerUid == request.auth.uid);
@@ -1233,6 +1332,11 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if false;
+    }
+    match /foreman_work_recap_formats/{formatId} {
+      allow read: if bkmView();
+      allow create, update: if bkmEdit() && formatId == 'default' && validBkmFormat();
       allow delete: if false;
     }
 

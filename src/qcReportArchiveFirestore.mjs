@@ -2,6 +2,10 @@ import {collection,doc,getDocsFromServer,query,runTransaction,serverTimestamp,wh
 import {checkMultiActuals} from './qcMultiFertilizerCorrection.mjs'
 
 function checkLinkedActuals(row,items){
+ if(row.actualSyncMode==='BKM_ONLY'){
+  if(items.length)throw Error('QC_ACTUAL_LINK_CONFLICT')
+  return
+ }
  if(row.multiPaddockMode){checkMultiActuals(row,items);return}
  const {id,data:a}=items[0]??{}
  const area=Number(row.actualAreaHa??row.area??row.resultArea??0)

@@ -144,6 +144,37 @@
     min-height: 36px;
     font-size: 13px;
   }
+
+  /* Rekap BKM Desktop Grids & Compact Controls (>= 800px) */
+  .bkm-workspace .bkm-header-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .bkm-workspace .bkm-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .bkm-workspace .bkm-pdf-controls-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .bkm-workspace .bkm-pdf-controls .ux-glass-trigger,
+  .bkm-workspace .bkm-header-fields input[type="date"],
+  .bkm-workspace .bkm-data-toolbar input[type="date"] {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+  }
+
+  .bkm-desktop-label {
+    display: inline;
+  }
+
+  .bkm-mobile-label {
+    display: none;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -165,6 +196,12 @@
   .material-withdrawal-workspace .prd-page-tab:hover,
   .material-withdrawal-workspace .mw-kpi-card:hover,
   .material-withdrawal-workspace .mw-qc-chip:hover,
+  .bkm-workspace .prd-page-tab:hover,
+  .bkm-workspace .bkm-kpi-card:hover,
+  .bkm-workspace .bkm-primary-cta:hover,
+  .bkm-workspace .bkm-secondary-cta:hover,
+  .bkm-workspace .bkm-sync-actual-btn:hover,
+  .bkm-workspace .bkm-icon-button:hover,
   .daily-pid-add-bottom:hover,
   .daily-quick-actual-btn:hover {
     will-change: transform;

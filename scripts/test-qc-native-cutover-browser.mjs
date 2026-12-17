@@ -190,7 +190,7 @@ if(mode==='--browser'){
    await page.locator('.ant-select-dropdown:visible').getByText('WO-BKM-1',{exact:true}).click()
    const firstRow=page.locator('.bkm-operation tbody tr').first()
    assert.equal(await page.locator('.bkm-operation').evaluate(el=>getComputedStyle(el).tableLayout),'fixed')
-   assert.equal(await page.locator('.bkm-operation col').count(),15)
+   assert.equal(await page.locator('.bkm-operation col').count(),17)
    assert.ok(await page.locator('.bkm-operation tbody tr').nth(1).evaluate(el=>el.getBoundingClientRect().height)<=34,'Empty row should be compact on desktop')
    const desc=firstRow.getByLabel('Description baris 1',{exact:true})
    const paddock=firstRow.getByLabel('Paddock baris 1',{exact:true})

@@ -227,7 +227,7 @@ export default function App({user,requestedView,onViewChange,externalRecordPrese
     const reason=window.prompt('Alasan pengarsipan QC '+record.paddock+' ('+record.date+')')
     if(reason===null)return
     if(reason.trim().length<5||reason.length>300){setMessage('Alasan harus 5–300 karakter.');return}
-    if(!window.confirm('Hapus laporan ini dari Data QC aktif? Laporan dan Actual Plan terkait akan masuk arsip.'))return
+    if(!window.confirm((record as {actualSyncMode?:string}).actualSyncMode==='BKM_ONLY'?'Hapus laporan ini dari Data QC aktif? Laporan akan dipindahkan ke arsip.':'Hapus laporan ini dari Data QC aktif? Laporan (dan Actual Plan historis jika ada) akan masuk arsip.'))return
     setBusy(true);setMessage('')
     try{await archiveQcFromPortal(user,record,reason.trim());setRecords(old=>old.filter(item=>item.id!==record.id));setEditingSprayRecords(old=>old.filter(item=>item.id!==record.id));setEditingFertilizerRecords(old=>old.filter(item=>item.id!==record.id));setMessage('Laporan QC dipindahkan ke arsip.')}
     catch(error){setMessage(error instanceof Error?error.message:'Pengarsipan gagal. Periksa status sebelum mencoba lagi.')}finally{setBusy(false)}

@@ -8,7 +8,7 @@ import { canEditAccess } from './accessControl'
 import ExcelExportMenu from './components/ExcelExportMenu'
 import PlanPeriodExcelExport from './PlanPeriodExcelExportPanel'
 import { SCHEMA_ACTUAL_PLAN, logExcelExchangeAudit } from './excelExchange'
-import { isQcActual } from './planActualStatus'
+import { isQcActual, isBkmActual } from './planActualStatus'
 import { witToday } from './witTime'
 
 type Props={user:User;selectedDate?:string;canUploadImport?:boolean;onImported?:()=>void}
@@ -160,7 +160,7 @@ function parseWorkbook(buffer:ArrayBuffer,fileName:string,refs:Refs):ParsedFile{
 function importedShape(r:ParsedActual){return{actualReportId:r.actualReportId,identityKey:r.identityKey,dailySourcePlanIdRaw:r.dailySourcePlanIdRaw,monthlyLegacyPlanId:r.monthlyLegacyPlanId,sourceType:r.sourceType,dailyPlanId:r.dailyPlanId,dailyLinkStatus:r.dailyLinkStatus,monthlyPlanLineId:r.monthlyPlanLineId,monthlyLinkStatus:r.monthlyLinkStatus,date:r.date,year:r.year,monthKey:r.monthKey,shift:r.shift,activity:r.activity,paddockRaw:r.paddockRaw,pid:r.pid,actualAreaHa:r.actualAreaHa,areaUnit:r.areaUnit,manpower:r.manpower,unitName:r.unitName,unitReady:r.unitReady,unitStandby:r.unitStandby,unitBreakdown:r.unitBreakdown,foreman:r.foreman,notes:r.notes,materials:r.materials,plannedDailyAreaHa:r.plannedDailyAreaHa,dailyVarianceHa:r.dailyVarianceHa,companyCode:r.companyCode,farm:r.farm,stage:r.stage,masterVariety:r.masterVariety,masterPending:r.masterPending}}
 function existingShape(d:Record<string,unknown>){return{actualReportId:text(d.actualReportId),identityKey:text(d.identityKey),dailySourcePlanIdRaw:text(d.dailySourcePlanIdRaw),monthlyLegacyPlanId:text(d.monthlyLegacyPlanId),sourceType:text(d.sourceType),dailyPlanId:text(d.dailyPlanId),dailyLinkStatus:text(d.dailyLinkStatus),monthlyPlanLineId:text(d.monthlyPlanLineId),monthlyLinkStatus:text(d.monthlyLinkStatus),date:text(d.date),year:num(d.year),monthKey:text(d.monthKey),shift:text(d.shift),activity:text(d.activity),paddockRaw:text(d.paddockRaw),pid:text(d.pid),actualAreaHa:num(d.actualAreaHa),areaUnit:text(d.areaUnit),manpower:num(d.manpower),unitName:text(d.unitName),unitReady:num(d.unitReady),unitStandby:num(d.unitStandby),unitBreakdown:num(d.unitBreakdown),foreman:text(d.foreman),notes:text(d.notes),materials:Array.isArray(d.materials)?d.materials:[],plannedDailyAreaHa:num(d.plannedDailyAreaHa),dailyVarianceHa:num(d.dailyVarianceHa),companyCode:text(d.companyCode),farm:text(d.farm),stage:text(d.stage),masterVariety:text(d.masterVariety),masterPending:d.masterPending===true}}
 function diffKeys(prev:Record<string,unknown>,r:ParsedActual){const a=existingShape(prev),b=importedShape(r),out:string[]=[];Object.keys(b).forEach(k=>{if(!same(a[k as keyof typeof a],b[k as keyof typeof b]))out.push(k)});return out}
-async function compareFirestore(parsed:ParsedFile){if(!firestoreDb)throw new Error('Firestore belum tersedia.');const snap=await getDocs(collection(firestoreDb,'daily_reports')),existing=new Map(snap.docs.map(x=>[x.id,x.data() as Record<string,unknown>]));return parsed.rows.map(r=>{const previous=existing.get(r.docId);if(!previous)return{...r,importStatus:'CREATE' as ImportStatus,changes:[]};const changes=diffKeys(previous,r);if(!changes.length)return{...r,importStatus:'NO_CHANGE' as ImportStatus,changes,previous};if(text(previous.lastModifiedSource).toUpperCase()==='WEB')return{...r,importStatus:'PROTECTED' as ImportStatus,changes,previous};return{...r,importStatus:'UPDATE' as ImportStatus,changes,previous}})}
+async function compareFirestore(parsed:ParsedFile){if(!firestoreDb)throw new Error('Firestore belum tersedia.');const snap=await getDocs(collection(firestoreDb,'daily_reports')),existing=new Map(snap.docs.map(x=>[x.id,x.data() as Record<string,unknown>]));return parsed.rows.map(r=>{const previous=existing.get(r.docId);if(!previous)return{...r,importStatus:'CREATE' as ImportStatus,changes:[]};const changes=diffKeys(previous,r);if(!changes.length)return{...r,importStatus:'NO_CHANGE' as ImportStatus,changes,previous};if(['WEB','BKM'].includes(text(previous.lastModifiedSource).toUpperCase())||text(previous.sourceOrigin).toUpperCase()==='BKM')return{...r,importStatus:'PROTECTED' as ImportStatus,changes,previous};return{...r,importStatus:'UPDATE' as ImportStatus,changes,previous}})}
 function chunks<T>(items:T[],size:number){const out:T[][]=[];for(let i=0;i<items.length;i+=size)out.push(items.slice(i,i+size));return out}
 
 export default function ActualPlanImportPanel({user,selectedDate,canUploadImport=true,onImported}:Props){
@@ -183,14 +183,14 @@ export default function ActualPlanImportPanel({user,selectedDate,canUploadImport
       const next:ExchangeActualRow[]=snap.docs
         .filter(x=>(x.data() as Record<string,unknown>).deleted!==true)
         .map(x=>{
-          const d=x.data() as Record<string,unknown>,fromQc=isQcActual(d),st=text(d.sourceType)
+          const d=x.data() as Record<string,unknown>,fromQc=isQcActual(d),fromBkm=isBkmActual(d),st=text(d.sourceType)
           return{
             actualReportId:text(d.actualReportId||x.id),dailyPlanId:text(d.dailyPlanId),
             date:text(d.date),shift:text(d.shift),companyCode:text(d.companyCode).toUpperCase(),farm:text(d.farm),
             pid:text(d.pid),woNumber:text(d.woNumber),activity:text(d.activity),
             actualAreaHa:num(d.actualAreaHa),plannedDailyAreaHa:num(d.plannedDailyAreaHa),dailyVarianceHa:num(d.dailyVarianceHa),
             manpower:num(d.manpower),unitName:text(d.unitName),foreman:text(d.foreman),
-            sumber:fromQc?'QC':(st==='HISTORICAL'?'impor':'manual'),notes:text(d.notes),
+            sumber:fromBkm?'BKM':fromQc?'QC':(st==='HISTORICAL'?'impor':'manual'),notes:text(d.notes),
           }
         })
         .sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))

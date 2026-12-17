@@ -25,23 +25,28 @@ export async function commitQcAndActual(input,deps){
       const newIds=(next.paddockWorks||[]).map(w=>w.workId+':'+w.dailyPlanId).sort()
       if(JSON.stringify(oldIds)!==JSON.stringify(newIds))throw Error('QC_MULTI_READY_MEMBERSHIP_LOCKED')
     }
-    const actual=multi?null:deps.buildActual(next);
-    const multiple=multi?deps.buildActualItems?.(next):[]
-    if(multi&&!Array.isArray(multiple))throw Error('QC_MULTI_ATOMIC_ADAPTER_REQUIRED')
+    const skipActualSync=deps.skipActualSync===true;
+    if(!current&&skipActualSync)next.actualSyncMode='BKM_ONLY';
+    if(current?.actualSyncMode==='BKM_ONLY')next.actualSyncMode='BKM_ONLY';
+    const actual=skipActualSync||multi?null:deps.buildActual?.(next)??null;
+    const multiple=skipActualSync||!multi?[]:deps.buildActualItems?.(next);
+    if(!skipActualSync&&multi&&!Array.isArray(multiple))throw Error('QC_MULTI_ATOMIC_ADAPTER_REQUIRED')
     const actualIds=new Set()
     for(const item of multiple){
       if(!item?.actualReportId||actualIds.has(item.actualReportId))
         throw Error('QC_MULTI_ACTUAL_DUPLICATE_ID')
       actualIds.add(item.actualReportId)
     }
-    const oldActual=await tx.readActual('qcactual_'+record.id);
-    if(oldActual&&(oldActual.sourceOrigin!=='QC'||oldActual.qcRecordId!==record.id))throw Error('QC_ACTUAL_ID_CONFLICT');
-    if(!actual&&oldActual)throw Error('QC_ACTUAL_REMOVAL_REQUIRES_REVIEW');
-    // Transactional Firestore: read every per-paddock Actual before *any* write.
-    for(const item of multiple){
-      const existing=await tx.readActual(item.actualReportId)
-      if(existing&&(existing.sourceOrigin!=='QC'||existing.qcRecordId!==record.id||
-          existing.qcWorkId!==item.qcWorkId))throw Error('QC_MULTI_ACTUAL_ID_CONFLICT')
+    if(!skipActualSync){
+      const oldActual=await tx.readActual('qcactual_'+record.id);
+      if(oldActual&&(oldActual.sourceOrigin!=='QC'||oldActual.qcRecordId!==record.id))throw Error('QC_ACTUAL_ID_CONFLICT');
+      if(!actual&&oldActual)throw Error('QC_ACTUAL_REMOVAL_REQUIRES_REVIEW');
+      // Transactional Firestore: read every per-paddock Actual before *any* write.
+      for(const item of multiple){
+        const existing=await tx.readActual(item.actualReportId)
+        if(existing&&(existing.sourceOrigin!=='QC'||existing.qcRecordId!==record.id||
+            existing.qcWorkId!==item.qcWorkId))throw Error('QC_MULTI_ACTUAL_ID_CONFLICT')
+      }
     }
     if(await deps.currentUid()!==uploaderUid)throw Error('QC_QUEUE_ACCOUNT_MISMATCH');
     tx.writeQc(record.id,next);

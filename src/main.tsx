@@ -30,6 +30,7 @@ import './qc-form-modern.css'
 import './monthly-plan-modern.css'
 import './daily-actual-plan-modern.css'
 import './material-withdrawal-modern.css'
+import './bkm-modern.css'
 import './ui-desktop.css'
 import './ui-mobile.css'
 

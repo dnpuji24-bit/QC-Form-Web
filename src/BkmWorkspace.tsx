@@ -1,12 +1,14 @@
-import {useEffect,useRef,useState,type ClipboardEvent,type KeyboardEvent,type ReactNode} from 'react'
-import {Alert,AutoComplete,Button,Input,InputNumber,Select,Tooltip,Popover,message as antdMessage} from 'antd'
+import {useEffect,useMemo,useRef,useState,type ClipboardEvent,type KeyboardEvent,type ReactNode} from 'react'
+import {Alert,AutoComplete,Button,Input,InputNumber,Modal,Popover,Select,Tooltip,message as antdMessage} from 'antd'
 import {firebaseAuth} from './firebase'
 import {canEditAccess} from './accessControl'
 import {bkmAvailableCandidates,type BkmCandidate} from './bkmAggregation.mjs'
 import {bkmManualCandidate,type BkmActivity,type BkmPaddock} from './bkmRealization.mjs'
-import {loadBkmCandidates,listBkm,saveBkm,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
+import {loadBkmCandidates,listBkm,saveBkm,loadBkmFormat,saveBkmFormat,syncBkmToActualPlan,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
 import {flushBkmOfflineQueue,queueBkmRecapOffline} from './planAndBkmOfflineSync'
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
+import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmShift} from './bkmActualSync.mjs'
+import {BKM_PAPER_SIZES,DEFAULT_BKM_PDF_LAYOUT,buildBkmPrintPageCss,computeBkmPdfMetrics,normalizeBkmPdfLayout,type BkmPaperSize,type BkmPdfLayoutConfig,type BkmPdfOrientation} from './bkmPdfLayout.mjs'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
 import type {User} from './types'
 import {witToday} from './witTime'
@@ -15,30 +17,64 @@ import {TablePaginationFooter} from './components/TablePaginationFooter'
 import {useProgressiveRows} from './hooks/useProgressiveRows'
 import './bkm.css'
 
-function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'}){
- const paths={save:'M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7',excel:'M5 3h10l4 4v14H5z M15 3v5h4 M8 11l5 7m0-7l-5 7',print:'M7 8V3h10v5M7 17H3V8h18v9h-4M7 13h10v8H7z M17 11h1',info:'M12 11v6m0-10h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',check:'m5 12 4 4L19 6',clear:'M6 6l12 12M18 6L6 18',copy:'M8 8h12v12H8z M4 16V4h12',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'}
+type BkmGlobalFormat={
+ sheetTitle:string
+ operationColumns:string[]
+ materialColumns:string[]
+ pdfLayout:BkmPdfLayoutConfig
+}
+
+function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'|'send'|'pdf'}){
+ const paths={
+  save:'M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7',
+  excel:'M5 3h10l4 4v14H5z M15 3v5h4 M8 11l5 7m0-7l-5 7',
+  print:'M7 8V3h10v5M7 17H3V8h18v9h-4M7 13h10v8H7z M17 11h1',
+  info:'M12 11v6m0-10h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+  check:'m5 12 4 4L19 6',
+  clear:'M6 6l12 12M18 6L6 18',
+  copy:'M8 8h12v12H8z M4 16V4h12',
+  trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  send:'M22 2 11 13 M22 2 15 22 11 13 2 9 22 2',
+  pdf:'M6 2h9l5 5v15H6z M15 2v5h5 M9 13h6 M9 17h4',
+ }
  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }
 const today=()=>witToday()
-const blank=():BkmInputRow=>({filterWo:'',activityFilter:'',candidate:null,bkm:'',note:'',hiManual:true,hiOverride:null,hkOverride:null,operationFields:{}})
-const initial=():BkmDocument=>({id:'',revision:0,date:today(),company:'',division:'UnM',number:'',rows:Array.from({length:10},blank)})
+const makeRowKey=()=>((globalThis.crypto?.randomUUID?.()||'r_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)).replace(/[^A-Za-z0-9_-]/g,'').slice(0,24))
+const blank=(extraCount=0):BkmInputRow=>({rowKey:makeRowKey(),filterWo:'',candidate:null,bkm:'',shift:'',note:'',extra:Array(extraCount).fill(''),hiManual:true,hiOverride:null,hkOverride:null,operationFields:{}})
+const initial=(format?:BkmGlobalFormat):BkmDocument=>{
+ const opCols=format?.operationColumns||[],matCols=format?.materialColumns||[]
+ return {
+  id:'',revision:0,date:today(),company:'',division:'UnM',number:'',
+  sheetTitle:format?.sheetTitle||'REKAP BUKU KERJA MANDOR',
+  rows:Array.from({length:10},()=>blank(opCols.length)),
+  operationColumns:[...opCols],
+  materialColumns:[...matCols],
+  materialEntries:matCols.length?Array.from({length:10},()=>blankMaterial(matCols.length)):undefined,
+ }
+}
 const format=(n:number|null|undefined)=>n===null||n===undefined?'':n.toLocaleString('id-ID',{maximumFractionDigits:4})
 const formatPercent=(n:number|null)=>n===null?'':n.toLocaleString('id-ID',{maximumFractionDigits:0})+'%'
 const operationGrid=(doc:BkmDocument)=>bkmOperationRows(doc.rows,doc.company)
 const actualRows=(doc:BkmDocument)=>operationGrid(doc).filter(row=>row.candidate)
 const autoMaterial=(doc:BkmDocument):BkmMaterialEntry[]=>actualRows(doc).flatMap(r=>r.candidate!.material.map(m=>({pid:r.candidate!.pid,...m,wo:r.candidate!.wo,bkm:r.bkm,note:'Alokasi terukur'+(r.candidate!.warnings.some(w=>w.includes('material'))?' (parsial)':''),extra:Array(doc.materialColumns?.length||0).fill('')})))
 function materialGrid(doc:BkmDocument){
- if(doc.materialEntries?.length)return doc.materialEntries
+ const colCount=doc.materialColumns?.length||0
+ if(doc.materialEntries?.length)return doc.materialEntries.map(m=>({...m,extra:Array.from({length:colCount},(_,j)=>m.extra?.[j]||'')})
+ )
  const automatic=doc.materialEntries??autoMaterial(doc)
- return [...automatic,...Array.from({length:Math.max(0,10-automatic.length)},()=>blankMaterial(doc.materialColumns?.length||0))]
+ const normalized=automatic.map(m=>({...m,extra:Array.from({length:colCount},(_,j)=>m.extra?.[j]||'')}))
+ return [...normalized,...Array.from({length:Math.max(0,10-normalized.length)},()=>blankMaterial(colCount))]
 }
 function qcMaterialGrid(doc:BkmDocument){
+ const colCount=doc.materialColumns?.length||0
  const rows=autoMaterial(doc)
- return [...rows,...Array.from({length:Math.max(0,materialGrid(doc).length-rows.length)},()=>blankMaterial(doc.materialColumns?.length||0))]
+ return [...rows,...Array.from({length:Math.max(0,materialGrid(doc).length-rows.length)},()=>blankMaterial(colCount))]
 }
-const materialValues=(m:BkmMaterialEntry,i:number)=>[i+1,m.pid,m.code,m.name,m.unit,m.hi??'',m.shi??'',m.wo,m.bkm,m.note,...m.extra]
+const materialValues=(m:BkmMaterialEntry,i:number,extraCount=m.extra.length)=>[i+1,m.pid,m.code,m.name,m.unit,m.hi??'',m.shi??'',m.wo,m.bkm,m.note,...Array.from({length:extraCount},(_,j)=>m.extra?.[j]||'')]
 const effective=(r:BkmResolvedRow,field:'hk'|'target'|'hi'|'shi')=>field==='hk'?(r.hkOverride??r.candidate?.hk??null):field==='target'?(r.candidate?.wo?r.candidate.target:null):field==='hi'?r.realization.hi:r.realization.balance
 const notes=(r:BkmInputRow)=>[r.note,...(r.candidate?.warnings||[])].filter(Boolean).join(' · ')
+const effectiveShift=(r:BkmInputRow)=>normalizeBkmShift(r.shift||r.candidate?.shift)
 function operationUnit(rows:BkmInputRow[]){
  const units=new Set(rows.map(row=>row.candidate?.uom.trim()||''))
  return units.size===1?[...units][0]:null
@@ -62,16 +98,30 @@ function operationSummary(rows:BkmResolvedRow[],input?:BkmTotalInput){
  const hi=selected?input?.hiOverride??automatic:automatic
  return {units,unit,hi,hk:total(rows,'hk'),target:total(rows,'target'),shi:total(rows,'shi')}
 }
-const values=(r:BkmResolvedRow,i:number)=>{const c=r.candidate,a=r.realization;return [i+1,c?.operationCode||'',c?.description||'',c?.pid||'',c?.area??'',effective(r,'hk')??'',c?.uom||'',effective(r,'target')??'',a.hi??'',a.balance??'',a.progress!=null?a.progress/100:'',c?.wo||'',r.bkm,notes(r)]}
-const opHeaders=['No','Opr Code','Desc','Paddock / Block','Luas Area','Jml HK','UoM','Luas WO','HI','SHI','%','No WO','No BKM','Keterangan']
+const values=(r:BkmResolvedRow,i:number,extraCount=0)=>{
+ const c=r.candidate,a=r.realization
+ const extra=Array.from({length:extraCount},(_,j)=>r.extra?.[j]||'')
+ return [i+1,c?.operationCode||'',c?.description||'',c?.pid||'',c?.area??'',effective(r,'hk')??'',c?.uom||'',effective(r,'target')??'',a.hi??'',a.balance??'',a.progress!=null?a.progress/100:'',c?.wo||'',r.bkm,effectiveShift(r),notes(r),...extra]
+}
+const opHeaders=['No','Opr Code','Desc','Paddock / Block','Luas Area','Jml HK','UoM','Luas WO','HI','SHI','%','No WO','No BKM','Shift','Keterangan']
 const matHeaders=['No','Block/Paddock','No Material','Nama Material','UoM','Qty HI','Qty SHI','No WO','No BKM','Keterangan']
-async function downloadExcel(report:BkmDocument,user?:User){
+
+async function downloadExcel(report:BkmDocument,user?:User,sheetTitle?:string,pdfLayout?:BkmPdfLayoutConfig){
  const {buildBkmWorkbook}=await import('./bkmTemplateWorkbook.mjs')
  const rows=actualRows(report)
  const summary=operationSummary(rows,report.operationTotal)
- const wb=buildBkmWorkbook({number:report.number,company:report.company,division:report.division,date:report.date,
-  operations:operationGrid(report).map(values),materials:materialGrid(report).map(materialValues),materialColumns:report.materialColumns||[],exactRowCounts:true,
-  totals:['Total','','','','',summary.hk,summary.unit,summary.target,summary.hi,summary.shi]})
+ const opExtra=report.operationColumns||[],matExtra=report.materialColumns||[]
+ const wb=buildBkmWorkbook({
+  number:report.number,company:report.company,division:report.division,date:report.date,
+  sheetTitle:sheetTitle||report.sheetTitle||'REKAP BUKU KERJA MANDOR',
+  operations:operationGrid(report).map((r,i)=>values(r,i,opExtra.length)),
+  operationColumns:opExtra,
+  materials:materialGrid(report).map((m,i)=>materialValues(m,i,matExtra.length)),
+  materialColumns:matExtra,
+  exactRowCounts:true,
+  totals:['Total','','','','',summary.hk,summary.unit,summary.target,summary.hi,summary.shi],
+  pdfLayout,
+ })
  const buffer=await wb.xlsx.writeBuffer()
  const fileName='Rekap-BKM-'+report.date+'.xlsx'
  const bytes=new Uint8Array(buffer)
@@ -82,13 +132,55 @@ async function downloadExcel(report:BkmDocument,user?:User){
  const archived=await archiveExcelToPrivateStorage({direction:'export',pageKey:'rekap_bkm',formatVersion:'v1',fileName,bytes:bytes.buffer})
  await logExcelExchangeAudit({user,modul:'rekap_bkm',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:rows.length,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})
 }
-// Widths in cm from B:Q of the original sheet; merged columns use summed widths.
-const opPaperWidths=[1.710972,2.769305,5.856111,2.081389,2.257778,1.569861,1.075972,2.240139,2.099028,1.781528,1.340556,2.751667,2.345972,2.451806]
+
+async function downloadBkmPdf(element:HTMLElement,reportDate:string,layout:BkmPdfLayoutConfig){
+ const [{default:html2canvas},{jsPDF}]=await Promise.all([import('html2canvas'),import('jspdf')])
+ const metrics=computeBkmPdfMetrics(layout,element.scrollWidth)
+ const canvas=await html2canvas(element,{
+  scale:2,
+  backgroundColor:'#ffffff',
+  useCORS:true,
+  logging:false,
+  width:element.scrollWidth,
+  windowWidth:element.scrollWidth,
+ })
+ const orientation=metrics.layout.orientation==='portrait'?'p':'l'
+ const pdf=new jsPDF({
+  orientation,
+  unit:'mm',
+  format:[metrics.pageWidthMm,metrics.pageHeightMm],
+ })
+ const margin=metrics.layout.marginMm
+ const targetWidth=metrics.printableWidthMm
+ const targetHeightTotal=canvas.height*targetWidth/Math.max(1,canvas.width)
+ const pageContentHeightMm=metrics.printableHeightMm
+ const sliceHeightPx=Math.max(1,Math.floor(canvas.width*(pageContentHeightMm/targetWidth)))
+ if(targetHeightTotal<=pageContentHeightMm+0.5){
+  pdf.addImage(canvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,targetHeightTotal,undefined,'FAST')
+ }else{
+  let offsetY=0,pageIndex=0
+  while(offsetY<canvas.height){
+   const chunkHeight=Math.min(sliceHeightPx,canvas.height-offsetY)
+   const sliceCanvas=document.createElement('canvas')
+   sliceCanvas.width=canvas.width
+   sliceCanvas.height=chunkHeight
+   const ctx=sliceCanvas.getContext('2d')
+   if(ctx)ctx.drawImage(canvas,0,offsetY,canvas.width,chunkHeight,0,0,canvas.width,chunkHeight)
+   if(pageIndex>0)pdf.addPage([metrics.pageWidthMm,metrics.pageHeightMm],orientation)
+   const renderHeightMm=chunkHeight*targetWidth/Math.max(1,canvas.width)
+   pdf.addImage(sliceCanvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,renderHeightMm,undefined,'FAST')
+   offsetY+=chunkHeight
+   pageIndex++
+  }
+ }
+ pdf.save('Rekap-BKM-'+reportDate+'.pdf')
+}
+
+// Widths in cm derived from the BKM template with Shift + Keterangan.
+const opPaperWidths=[1.710972,2.769305,5.856111,2.081389,2.257778,1.569861,1.075972,2.240139,2.099028,1.781528,1.340556,2.751667,2.345972,1.55,2.65]
 const matPaperWidths=[1.710972,2.769305,5.856111,5.909028,1.075972,2.240139,2.099028,1.781528,4.092223,4.797778]
-// Convert the template's physical widths to CSS pixels; actions are web-only.
 const toCssPixels=(cm:number)=>cm*96/2.54
-const opEntryWidths=[...opPaperWidths.map(toCssPixels),56]
-const matEntryWidths=matPaperWidths.map(toCssPixels)
+const baseMatEntryWidths=matPaperWidths.map(toCssPixels)
 const gridWidth=(widths:number[])=>widths.reduce((sum,width)=>sum+width,0)
 function EntryCols({widths}:{widths:number[]}){return <colgroup>{widths.map((w,i)=><col key={i} style={{width:w}}/>)}</colgroup>}
 function PaperCols({widths}:{widths:number[]}){
@@ -101,14 +193,17 @@ function SheetHeading({title,columns,extraColumns=0}:{title:string;columns:numbe
   <tr className="bkm-sheet-gap" aria-hidden="true"><td colSpan={columns+extraColumns}/></tr>
  </>
 }
-function OperationHeader({actions=false}:{actions?:boolean}){
+function OperationHeader({extra=[],actions=false,addColSlot,onRemoveCol}:{extra?:string[];actions?:boolean;addColSlot?:ReactNode;onRemoveCol?:(index:number)=>void}){
+ const extraEndCols=(actions?1:0)+(addColSlot?1:0)
  return <thead>
-  <SheetHeading title="Operation" columns={opHeaders.length} extraColumns={actions?1:0}/>
+  <SheetHeading title="Operation" columns={opHeaders.length+extra.length} extraColumns={extraEndCols}/>
   <tr className="bkm-sheet-header">
    <th scope="col" className="bkm-frozen-no" rowSpan={3}>No</th>
    <th colSpan={2}>Pekerjaan</th><th colSpan={2}>Field</th><th colSpan={6}>Target Kerja</th>
    {opHeaders.slice(11).map(h=><th scope="col" rowSpan={3} key={h}>{h}</th>)}
+   {extra.map((h,idx)=><th scope="col" rowSpan={3} key={h}><span className="bkm-th-extra">{h}{onRemoveCol&&<button type="button" className="bkm-col-remove" title={'Hapus kolom '+h} aria-label={'Hapus kolom Operation '+h} onClick={()=>onRemoveCol(idx)}>×</button>}</span></th>)}
    {actions&&<th scope="col" rowSpan={3}>Aksi</th>}
+   {addColSlot&&<th scope="col" rowSpan={3} className="bkm-add-col-th">{addColSlot}</th>}
   </tr>
   <tr className="bkm-sheet-header">
    {opHeaders.slice(1,8).map(h=><th scope="col" rowSpan={2} key={h}>{h}</th>)}
@@ -117,29 +212,115 @@ function OperationHeader({actions=false}:{actions?:boolean}){
   <tr className="bkm-sheet-header">{opHeaders.slice(8,11).map(h=><th scope="col" key={h}>{h}</th>)}</tr>
  </thead>
 }
-function MaterialHeader({extra,actions=false,addColSlot}:{extra:string[];actions?:boolean;addColSlot?:ReactNode}){
+function MaterialHeader({extra,actions=false,addColSlot,onRemoveCol}:{extra:string[];actions?:boolean;addColSlot?:ReactNode;onRemoveCol?:(index:number)=>void}){
  return <thead>
   <SheetHeading title="Material" columns={matHeaders.length} extraColumns={extra.length+(actions?1:0)+(addColSlot?1:0)}/>
-  <tr className="bkm-sheet-header">{[...matHeaders,...extra,...(actions?['Aksi']:[])].map((h,i)=><th scope="col" className={i===0?'bkm-frozen-no':undefined} key={h}>{h}</th>)}{addColSlot&&<th scope="col" className="bkm-add-col-th">{addColSlot}</th>}</tr>
+  <tr className="bkm-sheet-header">
+   {matHeaders.map((h,i)=><th scope="col" className={i===0?'bkm-frozen-no':undefined} key={h}>{h}</th>)}
+   {extra.map((h,idx)=><th scope="col" key={h}><span className="bkm-th-extra">{h}{onRemoveCol&&<button type="button" className="bkm-col-remove" title={'Hapus kolom '+h} aria-label={'Hapus kolom Material '+h} onClick={()=>onRemoveCol(idx)}>×</button>}</span></th>)}
+   {actions&&<th scope="col">Aksi</th>}
+   {addColSlot&&<th scope="col" className="bkm-add-col-th">{addColSlot}</th>}
+  </tr>
  </thead>
 }
-function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR'}:{report:BkmDocument;onEditMaterial?:()=>void;sheetTitle?:string}){
- const ops=operationGrid(report),mats=materialGrid(report)
- return <div className="bkm-paper"><div className="bkm-paper-content" style={{width:gridWidth(opPaperWidths.map(toCssPixels))}}>
-  <h2 className="bkm-sheet-title">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2>
-  <div className="bkm-print-meta">{[['No',report.number],['PT',report.company],['Divisi',report.division],['Tanggal',report.date]].map(([k,v])=><div key={k}><b>{k}</b><span>: {v}</span></div>)}</div>
-  <table className="bkm-print-table bkm-sheet-grid bkm-operation-sheet"><PaperCols widths={opPaperWidths}/><OperationHeader/>
-   <tbody>{ops.map((row,i)=><tr key={i}>{values(row,i).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{j===10&&typeof v==='number'?formatPercent(v*100):typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
-   <OperationTotal rows={ops.filter(row=>row.candidate)} input={report.operationTotal}/>
-  </table>
-  {onEditMaterial&&<Button className="bkm-paper-material-edit" onClick={onEditMaterial}>Isi Material</Button>}
-  <table className="bkm-print-table bkm-sheet-grid bkm-material-sheet"><PaperCols widths={[...matPaperWidths,...(report.materialColumns||[]).map(()=>2.5)]}/><MaterialHeader extra={report.materialColumns||[]}/>
-   <tbody>{mats.map((m,i)=><tr key={i}>{materialValues(m,i).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
-  </table>
-  <table className="bkm-sign"><thead><tr><th>Disetujui Oleh</th><th>Diverifikasi oleh,</th><th>Dibuat oleh,</th></tr></thead><tbody><tr><td/><td/><td/></tr></tbody><tfoot><tr><th>General Manager</th><th>Manager</th><th>Asisten</th></tr></tfoot></table>
- </div></div>
+function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLayout=DEFAULT_BKM_PDF_LAYOUT,onPdfLayoutChange,onResetLayout,pdfBusy=false,onDownloadPdf,onPrintBrowser}:{
+ report:BkmDocument;onEditMaterial?:()=>void;sheetTitle?:string;pdfLayout?:BkmPdfLayoutConfig;
+ onPdfLayoutChange?:(patch:Partial<BkmPdfLayoutConfig>)=>void;onResetLayout?:()=>void;pdfBusy?:boolean;
+ onDownloadPdf?:(contentEl:HTMLElement)=>void;onPrintBrowser?:()=>void;
+}){
+ const opExtra=report.operationColumns||[],matExtra=report.materialColumns||[]
+ const allOps=operationGrid(report),allMats=materialGrid(report)
+ const ops=pdfLayout.hideEmptyRows?allOps.filter((r,i)=>r.candidate||r.bkm.trim()||r.note.trim()||(r.extra||[]).some(Boolean)||i===0):allOps
+ const mats=pdfLayout.hideEmptyRows?allMats.filter((m,i)=>hasMaterial(m)||i===0):allMats
+ const opWidths=[...opPaperWidths,...opExtra.map(()=>3.2)]
+ const matWidths=[...matPaperWidths,...matExtra.map(()=>3.2)]
+ const opWidthPx=gridWidth(opWidths.map(toCssPixels))
+ const matWidthPx=gridWidth(matWidths.map(toCssPixels))
+ const contentWidthPx=Math.max(opWidthPx,matWidthPx)
+ const metrics=computeBkmPdfMetrics(pdfLayout,contentWidthPx)
+ const contentRef=useRef<HTMLDivElement>(null)
+ const scaleStyle=metrics.effectiveScale!==1?{
+  transform:`scale(${metrics.effectiveScale})`,
+  transformOrigin:'top left',
+  width:contentWidthPx,
+ }:{width:'100%'}
+
+ return <div className="bkm-preview-studio">
+  {onPdfLayoutChange&&<div className="bkm-pdf-controls" aria-label="Pengaturan Tata Letak PDF">
+   <div className="bkm-pdf-controls-head">
+    <div className="bkm-eyebrow-row">
+     <span className="bkm-eyebrow-pill">PREVIEW &amp; TATA LETAK PDF</span>
+     <span className="bkm-format-global-pill">Format tersimpan otomatis semua PT</span>
+    </div>
+   </div>
+   <div className="bkm-pdf-controls-grid">
+    <label>Kertas
+     <select aria-label="Kertas PDF" value={pdfLayout.paperSize} onChange={e=>onPdfLayoutChange({paperSize:e.target.value as BkmPaperSize})}>
+      {(Object.keys(BKM_PAPER_SIZES) as BkmPaperSize[]).map(k=><option key={k} value={k}>{BKM_PAPER_SIZES[k].label}</option>)}
+     </select>
+    </label>
+    <label>Orientasi
+     <select aria-label="Orientasi PDF" value={pdfLayout.orientation} onChange={e=>onPdfLayoutChange({orientation:e.target.value as BkmPdfOrientation})}>
+      <option value="landscape">Landscape (Melebar)</option>
+      <option value="portrait">Portrait (Berdiri)</option>
+     </select>
+    </label>
+    <label>Margin
+     <select aria-label="Margin PDF" value={String(pdfLayout.marginMm)} onChange={e=>onPdfLayoutChange({marginMm:Number(e.target.value)})}>
+      <option value="6">Tipis (6 mm)</option>
+      <option value="10">Normal (10 mm)</option>
+      <option value="15">Lebar (15 mm)</option>
+     </select>
+    </label>
+    <label>Ukuran Font
+     <select aria-label="Ukuran Font PDF" value={String(pdfLayout.fontSizePt)} onChange={e=>onPdfLayoutChange({fontSizePt:Number(e.target.value)})}>
+      <option value="8">Kecil (8 pt)</option>
+      <option value="9.5">Sedang (9,5 pt)</option>
+      <option value="11">Normal (11 pt)</option>
+     </select>
+    </label>
+    <div className="bkm-pdf-scale-box">
+     <label className="bkm-pdf-check-pill"><input type="checkbox" checked={pdfLayout.fitToWidth} onChange={e=>onPdfLayoutChange({fitToWidth:e.target.checked})}/><span>Pas 1 halaman lebar ({metrics.effectivePercent}%)</span></label>
+     {!pdfLayout.fitToWidth&&<div className="bkm-pdf-slider-row"><input type="range" aria-label="Skala Manual PDF" min={55} max={115} value={pdfLayout.scalePercent} onChange={e=>onPdfLayoutChange({scalePercent:Number(e.target.value)})}/><span>{pdfLayout.scalePercent}%</span></div>}
+    </div>
+    <div className="bkm-pdf-toggles">
+     <label className="bkm-pdf-check-pill"><input type="checkbox" checked={pdfLayout.hideEmptyRows} onChange={e=>onPdfLayoutChange({hideEmptyRows:e.target.checked})}/><span>Sembunyikan baris kosong</span></label>
+     <label className="bkm-pdf-check-pill"><input type="checkbox" checked={pdfLayout.showMaterialTable} onChange={e=>onPdfLayoutChange({showMaterialTable:e.target.checked})}/><span>Tabel Material</span></label>
+     <label className="bkm-pdf-check-pill"><input type="checkbox" checked={pdfLayout.showSignature} onChange={e=>onPdfLayoutChange({showSignature:e.target.checked})}/><span>Tanda Tangan</span></label>
+    </div>
+   </div>
+   <div className="bkm-pdf-actions">
+    <span className="bkm-pdf-metric-note">Area cetak: {metrics.printableWidthMm.toFixed(0)} × {metrics.printableHeightMm.toFixed(0)} mm · Skala {metrics.effectivePercent}% · {opExtra.length} kolom Operation + {matExtra.length} kolom Material</span>
+    <div className="bkm-pdf-action-buttons">
+     {onResetLayout&&<button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={onResetLayout}>Reset Tata Letak</button>}
+     {onPrintBrowser&&<button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={onPrintBrowser}><ToolbarIcon name="print"/>Cetak / PDF Browser</button>}
+     {onDownloadPdf&&<button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={pdfBusy} onClick={()=>{if(contentRef.current)onDownloadPdf(contentRef.current)}}><ToolbarIcon name="pdf"/>{pdfBusy?'Membuat PDF…':'Unduh File PDF (.pdf)'}</button>}
+    </div>
+   </div>
+  </div>}
+
+  <div className="bkm-paper">
+   <div className="bkm-paper-page" style={{width:metrics.pageWidthPx,minHeight:metrics.pageHeightPx,padding:`${pdfLayout.marginMm}mm`}}>
+    <div className="bkm-paper-scale-frame" style={{width:Math.round(contentWidthPx*metrics.effectiveScale)}}>
+     <div ref={contentRef} className="bkm-paper-content" style={{...scaleStyle,['--bkm-print-font' as string]:pdfLayout.fontSizePt+'pt'}}>
+      <h2 className="bkm-sheet-title">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2>
+      <div className="bkm-print-meta">{[['No',report.number],['PT',report.company],['Divisi',report.division],['Tanggal',report.date]].map(([k,v])=><div key={k}><b>{k}</b><span>: {v}</span></div>)}</div>
+      <table className="bkm-print-table bkm-sheet-grid bkm-operation-sheet"><PaperCols widths={opWidths}/><OperationHeader extra={opExtra}/>
+       <tbody>{ops.map((row,i)=><tr key={row.rowKey||i}>{values(row,i,opExtra.length).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{j===10&&typeof v==='number'?formatPercent(v*100):typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
+       <OperationTotal rows={allOps.filter(row=>row.candidate)} input={report.operationTotal} extraOpCount={opExtra.length}/>
+      </table>
+      {onEditMaterial&&pdfLayout.showMaterialTable&&<Button className="bkm-paper-material-edit" onClick={onEditMaterial}>Isi Material</Button>}
+      {pdfLayout.showMaterialTable&&<table className="bkm-print-table bkm-sheet-grid bkm-material-sheet"><PaperCols widths={matWidths}/><MaterialHeader extra={matExtra}/>
+       <tbody>{mats.map((m,i)=><tr key={i}>{materialValues(m,i,matExtra.length).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
+      </table>}
+      {pdfLayout.showSignature&&<table className="bkm-sign"><thead><tr><th>Disetujui Oleh</th><th>Diverifikasi oleh,</th><th>Dibuat oleh,</th></tr></thead><tbody><tr><td/><td/><td/></tr></tbody><tfoot><tr><th>General Manager</th><th>Manager</th><th>Asisten</th></tr></tfoot></table>}
+     </div>
+    </div>
+   </div>
+  </div>
+ </div>
 }
-function OperationTotal({rows,input,actions=false,onChange}:{rows:BkmResolvedRow[];input?:BkmTotalInput;actions?:boolean;onChange?:(value:BkmTotalInput)=>void}){
+function OperationTotal({rows,input,actions=false,addColSlot=false,extraOpCount=0,onChange}:{rows:BkmResolvedRow[];input?:BkmTotalInput;actions?:boolean;addColSlot?:boolean;extraOpCount?:number;onChange?:(value:BkmTotalInput)=>void}){
  const {units,unit,hi,hk,target,shi}=operationSummary(rows,input)
  const [search,setSearch]=useState<string|null>(null)
  return <tfoot className="bkm-operation-total"><tr>
@@ -154,7 +335,7 @@ function OperationTotal({rows,input,actions=false,onChange}:{rows:BkmResolvedRow
    aria-label="Total HI" title="Isi angka manual atau kosongkan untuk kembali ke total otomatis" min={0} decimalSeparator=","
    value={hi} disabled={!unit} onChange={value=>onChange({uom:unit,hiOverride:value})}/>:format(hi)}</td>
   <td className="bkm-sheet-numeric">{format(shi)}</td>
-  <td/><td colSpan={3}/>{actions&&<td/>}
+  <td/><td colSpan={4+extraOpCount}/>{actions&&<td/>}{addColSlot&&<td className="bkm-auto bkm-add-col-td"/>}
  </tr></tfoot>
 }
 type OperationOption={value:string;label:string;searchText?:string;detail?:string}
@@ -219,10 +400,46 @@ function OperationCell({field,label,value,disabled,options=[],onChange,onSelect,
   onChange={text=>{if(!text.startsWith('\u0000')){const input=text.slice(0,maxLength);setQuery(input);setOpen(true);onChange(input)}}}
   onSelect={(_,option)=>{setOpen(false);setQuery('');onSelect({...option,value:option.value.slice(1)})}}/></span>
 }
+
+function readLocalFormat(formatKey:string):BkmGlobalFormat{
+ const legacyTitle=(()=>{try{return localStorage.getItem('qc_bkm_sheet_title')||'REKAP BUKU KERJA MANDOR'}catch{return 'REKAP BUKU KERJA MANDOR'}})()
+ try{
+  const raw=JSON.parse(localStorage.getItem(formatKey)||'null')
+  if(raw&&typeof raw==='object'){
+   return {
+    sheetTitle:typeof raw.sheetTitle==='string'&&raw.sheetTitle.trim()?raw.sheetTitle:legacyTitle,
+    operationColumns:Array.isArray(raw.operationColumns)?raw.operationColumns.map(String).filter(Boolean).slice(0,8):[],
+    materialColumns:Array.isArray(raw.materialColumns)?raw.materialColumns.map(String).filter(Boolean).slice(0,8):[],
+    pdfLayout:normalizeBkmPdfLayout(raw.pdfLayout),
+   }
+  }
+ }catch{}
+ return {sheetTitle:legacyTitle,operationColumns:[],materialColumns:[],pdfLayout:DEFAULT_BKM_PDF_LAYOUT}
+}
+
 export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offlineOnly?:boolean}){
  const uid=user.firebaseUid||''
- const draftKey='qc_bkm_draft_v1:'+firebaseAuth?.app.options.projectId+':'+uid
- const [report,setReport]=useState<BkmDocument>(()=>{try{const v=JSON.parse(localStorage.getItem(draftKey)||'null');return v?.date&&Array.isArray(v.rows)?{...v,rows:v.rows.map((r:BkmInputRow)=>!v.id&&r.hiManual===undefined?{...r,hiManual:true,hiOverride:r.hiOverride??null}:r)}:initial()}catch{return initial()}})
+ const projectId=firebaseAuth?.app.options.projectId||'default'
+ const draftKey='qc_bkm_draft_v1:'+projectId+':'+uid
+ const formatKey='qc_bkm_format_v1:'+projectId
+ const [globalFormat,setGlobalFormat]=useState<BkmGlobalFormat>(()=>readLocalFormat(formatKey))
+ const [report,setReport]=useState<BkmDocument>(()=>{
+  const fmt=readLocalFormat(formatKey)
+  try{
+   const v=JSON.parse(localStorage.getItem(draftKey)||'null')
+   if(v?.date&&Array.isArray(v.rows)){
+    const rows=ensureBkmRowKeys(v.rows.map((r:BkmInputRow)=>!v.id&&r.hiManual===undefined?{...r,hiManual:true,hiOverride:r.hiOverride??null}:r))
+    return {
+     ...v,
+     rows,
+     operationColumns:Array.isArray(v.operationColumns)?v.operationColumns:(!v.id?fmt.operationColumns:[]),
+     materialColumns:Array.isArray(v.materialColumns)?v.materialColumns:(!v.id?fmt.materialColumns:undefined),
+     sheetTitle:v.sheetTitle||fmt.sheetTitle,
+    }
+   }
+  }catch{}
+  return initial(fmt)
+ })
  const [candidates,setCandidates]=useState<BkmCandidate[]>([])
  const [masterActivities,setMasterActivities]=useState<BkmActivity[]>([])
  const [masterPaddocks,setMasterPaddocks]=useState<BkmPaddock[]>([])
@@ -231,8 +448,35 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [loadedAt,setLoadedAt]=useState('')
  const [saved,setSaved]=useState<BkmDocument[]>([])
  const [view,setView]=useState<'input'|'data'|'preview'>('input')
- const [sheetTitle,setSheetTitle]=useState(()=>{try{return localStorage.getItem('qc_bkm_sheet_title')||'REKAP BUKU KERJA MANDOR'}catch{return 'REKAP BUKU KERJA MANDOR'}})
+ const [sheetTitle,setSheetTitle]=useState(()=>report.sheetTitle||globalFormat.sheetTitle||'REKAP BUKU KERJA MANDOR')
+ const [pdfLayout,setPdfLayout]=useState<BkmPdfLayoutConfig>(()=>globalFormat.pdfLayout)
+ const [addOpColOpen,setAddOpColOpen]=useState(false)
+ const [newOpColumn,setNewOpColumn]=useState('')
  const [addColOpen,setAddColOpen]=useState(false)
+ const [newColumn,setNewColumn]=useState('')
+ const [syncModalOpen,setSyncModalOpen]=useState(false)
+ const [syncingActual,setSyncingActual]=useState(false)
+ const [dirtySinceSync,setDirtySinceSync]=useState(false)
+ const [pdfBusy,setPdfBusy]=useState(false)
+ const [infoOpen,setInfoOpen]=useState(false)
+ const infoWrapRef=useRef<HTMLDivElement>(null)
+
+ useEffect(()=>{
+  if(!infoOpen)return
+  const onDocClick=(e:MouseEvent)=>{
+   if(infoWrapRef.current&&!infoWrapRef.current.contains(e.target as Node))setInfoOpen(false)
+  }
+  const onKey=(e:globalThis.KeyboardEvent)=>{
+   if(e.key==='Escape')setInfoOpen(false)
+  }
+  document.addEventListener('click',onDocClick)
+  document.addEventListener('keydown',onKey)
+  return()=>{
+   document.removeEventListener('click',onDocClick)
+   document.removeEventListener('keydown',onKey)
+  }
+ },[infoOpen])
+
  useEffect(()=>{try{localStorage.setItem('qc_bkm_sheet_title',sheetTitle)}catch{}},[sheetTitle])
  const materialTable=useRef<HTMLTableElement>(null)
  const focusMaterial=useRef(false)
@@ -250,7 +494,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [saveConfirmed,setSaveConfirmed]=useState(false)
  const saveLock=useRef(false)
  const successTimer=useRef<number|undefined>(undefined)
- const setMessage=(value:string)=>{if(value)void notice.open({type:value.includes('disimpan dan dikonfirmasi')||value.includes('Draft lokal tersimpan')?'success':'info',content:value,duration:4,key:'bkm-feedback'});else notice.destroy('bkm-feedback')}
+ const setMessage=(value:string)=>{if(value)void notice.open({type:value.includes('disimpan dan dikonfirmasi')||value.includes('Draft lokal tersimpan')||value.includes('Format baru')||value.includes('Actual Plan')?'success':'info',content:value,duration:4.5,key:'bkm-feedback'});else notice.destroy('bkm-feedback')}
  useEffect(()=>()=>{if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)},[])
  const [error,setError]=useState('')
  const requestId=useRef(0)
@@ -258,10 +502,59 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [online,setOnline]=useState(()=>navigator.onLine)
  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[])
  const serverAvailable=online&&!offlineOnly
+
+ useEffect(()=>{
+  if(!serverAvailable||!uid)return
+  let active=true
+  void loadBkmFormat().then(remote=>{
+   if(!active||!remote)return
+   const normalized:BkmGlobalFormat={
+    sheetTitle:remote.sheetTitle||'REKAP BUKU KERJA MANDOR',
+    operationColumns:remote.operationColumns||[],
+    materialColumns:remote.materialColumns||[],
+    pdfLayout:normalizeBkmPdfLayout(remote.pdfLayout),
+   }
+   setGlobalFormat(normalized)
+   setPdfLayout(normalized.pdfLayout)
+   try{localStorage.setItem(formatKey,JSON.stringify(normalized))}catch{}
+   setReport(old=>{
+    if(old.id)return old
+    const hasAnyRowContent=old.rows.some(r=>r.candidate||r.bkm.trim()||r.note.trim()||(r.extra||[]).some(Boolean)||Object.values(r.operationFields||{}).some(Boolean))
+    if(hasAnyRowContent||(old.operationColumns?.length||0)>0||(old.materialColumns?.length||0)>0)return old
+    setSheetTitle(normalized.sheetTitle)
+    return {
+     ...old,
+     sheetTitle:normalized.sheetTitle,
+     operationColumns:[...normalized.operationColumns],
+     rows:old.rows.map(r=>({...r,extra:Array(normalized.operationColumns.length).fill('')})),
+     materialColumns:[...normalized.materialColumns],
+     materialEntries:normalized.materialColumns.length?Array.from({length:Math.max(10,old.materialEntries?.length||0)},()=>blankMaterial(normalized.materialColumns.length)):old.materialEntries,
+    }
+   })
+  }).catch(()=>{})
+  return()=>{active=false}
+ },[serverAvailable,uid,formatKey])
+
+ function persistGlobalFormat(next:BkmGlobalFormat,announce=true){
+  setGlobalFormat(next)
+  try{localStorage.setItem(formatKey,JSON.stringify(next))}catch{}
+  if(serverAvailable&&editable){
+   void saveBkmFormat(next).then(()=>{
+    if(announce)setMessage('Format baru BKM tersimpan otomatis untuk semua PT.')
+   }).catch(()=>{})
+  }else if(announce){
+   setMessage('Format baru BKM tersimpan di perangkat ini.')
+  }
+ }
+
  const grid=operationGrid(report)
  const selected=grid.filter(row=>row.candidate)
  const actualIds=selected.flatMap(r=>r.candidate!.actualIds)
  const gridMaterials=materialGrid(report)
+ const operationColumns=report.operationColumns||[]
+ const materialColumns=report.materialColumns||[]
+ const opEntryWidths=[...opPaperWidths.map(toCssPixels),...operationColumns.map(()=>115),56,38]
+ const materialWidths=[...baseMatEntryWidths,...materialColumns.map(()=>110),56,38]
  const operationFields=report.rows.map(bkmOperationFields)
  const materialPaddockOptions=[...new Set(operationFields.map(fields=>fields.pid.trim().toUpperCase()).filter(Boolean))]
   .map(pid=>({value:pid,label:pid}))
@@ -271,24 +564,60 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const incompleteOperation=report.rows.some(row=>bkmOperationIncomplete(row,report.company))
  const valid=!incompleteOperation&&validMaterials&&!!report.company.trim()&&!!report.division.trim()&&selected.length>0&&new Set(actualIds).size===actualIds.length&&!selected.some(r=>r.candidate?.conflict||r.candidate?.company!==report.company.toUpperCase())
  const companies=[...new Set([...candidates.map(c=>c.company),...masterPaddocks.map(p=>p.company)])].sort()
- const materialColumns=report.materialColumns||[]
- const materialWidths=[...matEntryWidths,...materialColumns.map(()=>100),56,38]
- const [newColumn,setNewColumn]=useState('')
  const sourceLoaded=loadedDate===report.date
  const scoped=sourceLoaded?candidates.filter(c=>c.company===report.company.toUpperCase()):[]
  const activitiesByCode=new Map(masterActivities.map(activity=>[activity.operationCode,activity]))
  const paddocksByPid=new Map(masterPaddocks.filter(p=>p.pid&&p.company===report.company.toUpperCase()).map(p=>[p.pid,p]))
  const woOptions=[...new Set(scoped.map(c=>c.wo).filter(Boolean))].sort().map(value=>({value,label:value,searchText:'WO '+value}))
+
+ const syncPreview=useMemo(()=>buildBkmActualPlan({
+  bkmDocId:report.id||'draft',
+  revision:report.revision+1,
+  date:report.date,
+  company:report.company,
+  number:report.number,
+  resolvedRows:grid,
+  materialEntries:report.materialEntries||[],
+  username:user.username||user.fullName||'',
+  existingSyncedIds:report.actualSync?.syncedActualIds||[],
+ }),[report,grid,user.username,user.fullName])
+ const hasPendingSync=!!report.actualSync&&(dirtySinceSync||report.revision!==report.actualSync.revision)
+ const canSyncActual=serverAvailable&&editable&&valid&&!busy&&!saving&&!syncingActual
+ const opSummary=useMemo(()=>operationSummary(selected,report.operationTotal),[selected,report.operationTotal])
+
  useEffect(()=>()=>{requestId.current++},[])
+ function markDirty(){if(report.actualSync)setDirtySinceSync(true)}
  function patchHeader<K extends 'date'|'company'|'division'|'number'>(key:K,value:string){
   if((key==='date'||key==='company')&&(selected.length||incompleteOperation)&&!window.confirm('Mengubah tanggal/PT akan mengosongkan isian pekerjaan. Lanjut?'))return
-  setReport(old=>({...old,[key]:value,...(key==='date'||key==='company'?{id:'',revision:0,rows:Array.from({length:10},blank),materialEntries:undefined,materialColumns:undefined,operationTotal:undefined}:{})}))
+  markDirty()
+  setReport(old=>({
+   ...old,
+   [key]:value,
+   ...(key==='date'||key==='company'?{
+    id:'',revision:0,actualSync:undefined,operationTotal:undefined,
+    rows:Array.from({length:10},()=>blank(globalFormat.operationColumns.length)),
+    operationColumns:[...globalFormat.operationColumns],
+    materialColumns:[...globalFormat.materialColumns],
+    materialEntries:globalFormat.materialColumns.length?Array.from({length:10},()=>blankMaterial(globalFormat.materialColumns.length)):undefined,
+   }:{}),
+  }))
+  if(key==='date'||key==='company')setDirtySinceSync(false)
   if(key==='date'){requestId.current++;setBusy(false);setCandidates([]);setLoadedDate('');setLoadedAt('');setSaved([])}
  }
- function patch(i:number,patch:Partial<BkmInputRow>){setReport(old=>({...old,rows:old.rows.map((r,j)=>i===j?{...r,...patch}:r)}))}
+ function patch(i:number,rowPatch:Partial<BkmInputRow>){
+  markDirty()
+  setReport(old=>({...old,rows:old.rows.map((r,j)=>i===j?{...r,...rowPatch}:r)}))
+ }
  function editOperation(i:number,row:BkmInputRow,field:keyof BkmOperationFields,value:string){
   patch(i,{operationFields:{...row.operationFields,[field]:value},
    ...(field==='description'?{activityFilter:''}:{})})
+ }
+ function editOperationExtra(i:number,colIndex:number,value:string){
+  markDirty()
+  setReport(old=>({
+   ...old,
+   rows:old.rows.map((r,j)=>j===i?{...r,extra:Array.from({length:(old.operationColumns||[]).length},(_,k)=>k===colIndex?value:(r.extra?.[k]||''))}:r),
+  }))
  }
  function moveCell(e:KeyboardEvent<HTMLElement>,i:number,col:'bkm'|'note'){
   if(!['ArrowUp','ArrowDown','Enter'].includes(e.key)||e.shiftKey||e.ctrlKey||e.altKey||e.metaKey)return
@@ -301,11 +630,13 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   if(!raw.includes('\t')&&!raw.includes('\n'))return
   e.preventDefault()
   const rows=raw.replace(/\r/g,'').replace(/\n$/,'').split('\n').slice(0,100-i)
+  markDirty()
   setReport(old=>{
+   const colCount=(old.operationColumns||[]).length
    const next=old.rows.map(r=>({...r}))
    for(let offset=0;offset<rows.length;offset++){
     const at=i+offset
-    while(next.length<=at)next.push(blank())
+    while(next.length<=at)next.push(blank(colCount))
     const fields=rows[offset].split('\t')
     if(col==='bkm'){next[at].bkm=fields[0].slice(0,120);if(fields.length>1)next[at].note=fields[1].slice(0,800)}
     else next[at].note=fields[0].slice(0,800)
@@ -319,7 +650,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   const token=++requestId.current,date=report.date
   setBusy(true);setError('');setMessage('')
   try{
-   const result=await loadBkmCandidates(date)
+   const result=await loadBkmCandidates(date,report.id)
    if(token!==requestId.current||firebaseAuth?.currentUser?.uid!==uid)return
    setCandidates(result.candidates);setMasterActivities(result.masterActivities);setMasterPaddocks(result.masterPaddocks);setMasterMaterials(result.masterMaterials);setLoadedDate(date);setLoadedAt(result.loadedAt)
    const names=new Map(result.masterActivities.map(activity=>[activity.operationCode,activity.description]))
@@ -337,7 +668,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  function localSave(){
   try{
    if(!uid||firebaseAuth?.currentUser?.uid!==uid)throw Error('Akun tidak sesuai.')
-   localStorage.setItem(draftKey,JSON.stringify(report));setMessage('Draft lokal tersimpan pada perangkat ini. Belum dikirim ke Firestore.');setError('')
+   localStorage.setItem(draftKey,JSON.stringify({...report,sheetTitle}));setMessage('Draft lokal tersimpan pada perangkat ini. Belum dikirim ke Firestore.');setError('')
   }catch(e){setError(e instanceof Error?e.message:'Draft lokal tidak dapat disimpan.')}
  }
  useEffect(()=>{
@@ -349,10 +680,11 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
 
  async function save(){
   if(!editable||!valid||busy||saveLock.current)return
+  const payloadDoc:BkmDocument={...report,sheetTitle}
   if(!serverAvailable){
    try{
     localSave()
-    queueBkmRecapOffline(user,report)
+    queueBkmRecapOffline(user,payloadDoc)
     setMessage('Offline: Rekap BKM masuk antrean kirim otomatis dan akan terkirim saat sinyal kembali.')
     setSaveConfirmed(true)
     if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)
@@ -362,9 +694,44 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   }
   saveLock.current=true;setSaving(true);setSaveConfirmed(false)
   setBusy(true);setError('');setMessage('')
-  try{const result=await saveBkm(report);setReport(old=>({...old,...result}));setMessage('Rekap BKM disimpan dan dikonfirmasi oleh Firestore.');setSaveConfirmed(true);if(successTimer.current!==undefined)window.clearTimeout(successTimer.current);successTimer.current=window.setTimeout(()=>setSaveConfirmed(false),2200)}
-  catch(e){setError(e instanceof Error?e.message:'Simpan belum berhasil. Draft tidak dihapus.')}
+  try{
+   const result=await saveBkm(payloadDoc)
+   setReport(old=>({...old,...result,sheetTitle}))
+   setMessage('Rekap BKM disimpan dan dikonfirmasi oleh Firestore. Klik "Kirim ke Actual Plan" bila siap memposting ke Actual.')
+   setSaveConfirmed(true)
+   if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)
+   successTimer.current=window.setTimeout(()=>setSaveConfirmed(false),2200)
+  }catch(e){setError(e instanceof Error?e.message:'Simpan belum berhasil. Draft tidak dihapus.')}
   finally{saveLock.current=false;setSaving(false);setBusy(false)}
+ }
+ function openSyncConfirm(){
+  if(!canSyncActual)return
+  if(!syncPreview.entries.length&&!syncPreview.toSoftDelete.length){
+   setError('Isi nilai HI (> 0) minimal pada 1 baris pekerjaan sebelum mengirim ke Actual Plan.')
+   return
+  }
+  setError('')
+  setSyncModalOpen(true)
+ }
+ async function executeSyncActual(){
+  if(!canSyncActual)return
+  setSyncingActual(true);setBusy(true);setError('');setMessage('')
+  try{
+   const res=await syncBkmToActualPlan({...report,sheetTitle})
+   setReport(old=>({...old,id:res.id,revision:res.revision,rows:res.rows,sheetTitle,actualSync:res.actualSync}))
+   setDirtySinceSync(false)
+   setSyncModalOpen(false)
+   const parts=[
+    res.created?`${res.created} baru`:'',
+    res.updated?`${res.updated} diperbarui`:'',
+    res.removed?`${res.removed} dinonaktifkan`:'',
+   ].filter(Boolean).join(', ')
+   setMessage(`Actual Plan tersinkron (${res.actualSync?.syncedCount??0} aktif${parts?': '+parts:''}).`)
+  }catch(e){
+   setError(e instanceof Error?e.message:'Gagal mengirim Rekap BKM ke Actual Plan.')
+  }finally{
+   setSyncingActual(false);setBusy(false)
+  }
  }
  async function showSaved(){
   if(!serverAvailable){setError('Data Rekap server membutuhkan koneksi.');return}
@@ -374,45 +741,163 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   finally{setBusy(false)}
  }
  function openSaved(doc:BkmDocument){
-  setReport(doc);setView('input')
+  const rows=ensureBkmRowKeys(doc.rows)
+  setReport({...doc,rows})
+  if(doc.sheetTitle)setSheetTitle(doc.sheetTitle)
+  setDirtySinceSync(false)
+  setView('input')
   setCandidates([]);setLoadedDate('');setMessage('Snapshot tersimpan dibuka. Muat sumber bila ingin memperbarui angka.')
  }
  function editMaterial(i:number,patch:Partial<BkmMaterialEntry>){
+  markDirty()
   setReport(old=>({...old,materialEntries:materialGrid(old).map((row,index)=>index===i?{...row,...patch}:row)}))
+ }
+ function addOperationColumn(){
+  const title=newOpColumn.trim()
+  if(!title||title.length>60||[...opHeaders,...operationColumns,'Aksi'].some(v=>v.toLowerCase()===title.toLowerCase())||operationColumns.length>=8)return
+  const nextOpCols=[...operationColumns,title]
+  markDirty()
+  setReport(old=>({
+   ...old,
+   operationColumns:nextOpCols,
+   rows:old.rows.map(r=>({...r,extra:[...Array.from({length:operationColumns.length},(_,j)=>r.extra?.[j]||''),'']})),
+  }))
+  setNewOpColumn('')
+  persistGlobalFormat({sheetTitle,operationColumns:nextOpCols,materialColumns,pdfLayout})
+ }
+ function removeOperationColumn(index:number){
+  const name=operationColumns[index]
+  const hasValues=report.rows.some(r=>(r.extra?.[index]||'').trim())
+  if(hasValues&&!window.confirm(`Hapus kolom "${name}" beserta seluruh isinya di rekap ini dan perbarui format standar?`))return
+  const nextOpCols=operationColumns.filter((_,idx)=>idx!==index)
+  markDirty()
+  setReport(old=>({
+   ...old,
+   operationColumns:nextOpCols,
+   rows:old.rows.map(r=>({...r,extra:(r.extra||[]).filter((_,idx)=>idx!==index)})),
+  }))
+  persistGlobalFormat({sheetTitle,operationColumns:nextOpCols,materialColumns,pdfLayout})
  }
  function addMaterialColumn(){
   const title=newColumn.trim()
   if(!title||title.length>60||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===title.toLowerCase())||materialColumns.length>=8)return
-  setReport(old=>({...old,materialColumns:[...(old.materialColumns||[]),title],materialEntries:materialGrid(old).map(m=>({...m,extra:[...m.extra,'']}))}));setNewColumn('')
+  const nextMatCols=[...materialColumns,title]
+  markDirty()
+  setReport(old=>({...old,materialColumns:nextMatCols,materialEntries:materialGrid(old).map(m=>({...m,extra:[...m.extra,'']}))}))
+  setNewColumn('')
+  persistGlobalFormat({sheetTitle,operationColumns,materialColumns:nextMatCols,pdfLayout})
  }
- function print(){
+ function removeMaterialColumn(index:number){
+  const name=materialColumns[index]
+  const hasValues=gridMaterials.some(m=>(m.extra?.[index]||'').trim())
+  if(hasValues&&!window.confirm(`Hapus kolom "${name}" beserta seluruh isinya di rekap ini dan perbarui format standar?`))return
+  const nextMatCols=materialColumns.filter((_,idx)=>idx!==index)
+  markDirty()
+  setReport(old=>({...old,materialColumns:nextMatCols,materialEntries:materialGrid(old).map(m=>({...m,extra:m.extra.filter((_,idx)=>idx!==index)}))}))
+  persistGlobalFormat({sheetTitle,operationColumns,materialColumns:nextMatCols,pdfLayout})
+ }
+ function updatePdfLayout(patch:Partial<BkmPdfLayoutConfig>){
+  const nextLayout=normalizeBkmPdfLayout({...pdfLayout,...patch})
+  setPdfLayout(nextLayout)
+  persistGlobalFormat({sheetTitle,operationColumns,materialColumns,pdfLayout:nextLayout},false)
+ }
+ function resetPdfLayout(){
+  setPdfLayout(DEFAULT_BKM_PDF_LAYOUT)
+  persistGlobalFormat({sheetTitle,operationColumns,materialColumns,pdfLayout:DEFAULT_BKM_PDF_LAYOUT},false)
+  setMessage('Tata letak PDF dikembalikan ke standar (A4 Landscape, Pas 1 Halaman Lebar).')
+ }
+ function openPdfPreview(){
   setView('preview')
+ }
+ function printBrowserWithLayout(){
+  const styleId='bkm-dynamic-page-style'
+  let styleEl=document.getElementById(styleId) as HTMLStyleElement|null
+  if(!styleEl){
+   styleEl=document.createElement('style')
+   styleEl.id=styleId
+   document.head.appendChild(styleEl)
+  }
+  styleEl.textContent=buildBkmPrintPageCss(pdfLayout)
+  document.body.classList.add('qc-bkm-print')
   window.setTimeout(()=>{
-   document.body.classList.add('qc-bkm-print')
    try{window.print()}finally{document.body.classList.remove('qc-bkm-print')}
-  },100)
+  },80)
+ }
+ async function exportDirectPdf(contentEl:HTMLElement){
+  setPdfBusy(true);setError('')
+  try{
+   await downloadBkmPdf(contentEl,report.date,pdfLayout)
+   setMessage('File PDF Rekap BKM berhasil diunduh ('+BKM_PAPER_SIZES[pdfLayout.paperSize].label+', '+pdfLayout.orientation+').')
+  }catch(e){
+   setError(e instanceof Error?e.message:'Gagal membuat file PDF.')
+  }finally{
+   setPdfBusy(false)
+  }
  }
  const savedPager=useProgressiveRows(saved,{getId:d=>d.id,resetKey:report.date})
  return <section className="bkm-workspace">
   {noticeHolder}
-  {!serverAvailable&&<Alert type="warning" showIcon title="Mode offline · Rekap BKM aktif memakai draft & antrean lokal" description="Draft tetap dapat diedit, diekspor, dicetak, dan disimpan ke antrean kirim otomatis untuk dikirim saat sinyal kembali. Data sumber baru dari server memerlukan koneksi."/>}
-  <div className="bkm-toolbar bkm-top-toolbar">
-   <div className="bkm-tabs">
-    <Button aria-label="Input Rekap BKM" aria-pressed={view==='input'} type={view==='input'?'primary':'default'} onClick={()=>setView('input')}>Input</Button>
-    <Button aria-label="Data Rekap BKM" aria-pressed={view==='data'} disabled={!serverAvailable} type={view==='data'?'primary':'default'} loading={busy&&view==='data'} onClick={()=>void showSaved()}>Data Rekap</Button>
-    <Button aria-pressed={view==='preview'} type={view==='preview'?'primary':'default'} onClick={()=>setView('preview')}>Preview</Button>
+  {!serverAvailable&&<Alert type="warning" showIcon title="Mode offline · Rekap BKM aktif memakai draft & antrean lokal" description="Draft tetap dapat diedit, diekspor, dicetak, dan disimpan ke antrean kirim otomatis untuk dikirim saat sinyal kembali. Pengiriman ke Actual Plan memerlukan koneksi online."/>}
+  <header className="bkm-modern-head">
+   <div className="bkm-heading-copy">
+    <div className="bkm-eyebrow-row">
+     <span className="bkm-eyebrow-pill">DATA UnM · REKAP BKM</span>
+     <span className="bkm-count-badge">{selected.length} pekerjaan · {report.date}</span>
+     {report.actualSync&&<span className={'bkm-sync-badge '+(hasPendingSync?'pending':'synced')}>
+      {hasPendingSync?`Actual (${report.actualSync.syncedCount}) · Belum dikirim`:`Actual tersinkron (${report.actualSync.syncedCount})`}
+     </span>}
+    </div>
    </div>
    <div className="bkm-output-actions">
-    <Tooltip title="Export Excel"><span><Button className="bkm-icon-button bkm-excel-button" aria-label="Export Excel" icon={<ToolbarIcon name="excel"/>} disabled={busy||!valid} onClick={()=>{void downloadExcel(report,user).catch(e=>setError(e instanceof Error?e.message:"Export Excel gagal."))}}/></span></Tooltip>
-    <Tooltip title="Print / PDF"><span><Button className="bkm-icon-button bkm-print-button" aria-label="Print / PDF" icon={<ToolbarIcon name="print"/>} disabled={busy||!valid} onClick={print}/></span></Tooltip>
+    <Tooltip title="Export Excel"><span><Button className="bkm-icon-button bkm-excel-button ux-bounce-glass" aria-label="Export Excel" icon={<ToolbarIcon name="excel"/>} disabled={busy||!valid} onClick={()=>{void downloadExcel(report,user,sheetTitle,pdfLayout).catch(e=>setError(e instanceof Error?e.message:"Export Excel gagal."))}}/></span></Tooltip>
+    <Tooltip title="Atur Tata Letak & Print / PDF"><span><Button className="bkm-icon-button bkm-print-button ux-bounce-glass" aria-label="Print / PDF" icon={<ToolbarIcon name="print"/>} disabled={busy||!valid} onClick={openPdfPreview}/></span></Tooltip>
    </div>
+  </header>
+  <div className="bkm-sub-tabs prd-page-tabs" role="tablist" aria-label="Sub-menu Rekap BKM">
+   <button type="button" role="tab" aria-label="Input Rekap BKM" aria-selected={view==='input'} className={'prd-page-tab ux-bounce-glass'+(view==='input'?' is-active':'')} onClick={()=>setView('input')}>
+    <span>Input</span>
+    {selected.length>0&&<span className="prd-page-tab-badge">{selected.length}</span>}
+   </button>
+   <button type="button" role="tab" aria-label="Data Rekap BKM" aria-selected={view==='data'} disabled={!serverAvailable} className={'prd-page-tab ux-bounce-glass'+(view==='data'?' is-active':'')} onClick={()=>void showSaved()}>
+    <span>{busy&&view==='data'?'Memuat…':'Data Rekap'}</span>
+    {saved.length>0&&<span className="prd-page-tab-badge">{saved.length}</span>}
+   </button>
+   <button type="button" role="tab" aria-selected={view==='preview'} className={'prd-page-tab ux-bounce-glass'+(view==='preview'?' is-active':'')} onClick={()=>setView('preview')}>
+    <span>Preview &amp; Tata Letak PDF</span>
+   </button>
   </div>
   {error&&<Alert type="error" title={error} showIcon closable onClose={()=>setError('')}/>}
-  {view==='data'?<><div className="bkm-toolbar"><label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label><Button onClick={()=>void showSaved()} loading={busy}>Cari rekap</Button></div><div className="bkm-grid-scroll"><table className="bkm-grid"><thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Pekerjaan</th><th>Aksi</th></tr></thead><tbody>{busy&&!saved.length?<TableSkeletonRows columns={6} rows={5}/>:savedPager.visibleRows.map(d=><tr key={d.id}><td>{d.number||'—'}</td><td>{d.company}</td><td>{d.division}</td><td>{d.date}</td><td>{actualRows(d).length}</td><td><Button onClick={()=>openSaved(d)}>Buka</Button></td></tr>)}</tbody></table></div>{!saved.length&&!busy&&<p>Belum ada rekap yang ditampilkan pada tanggal ini.</p>}<TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/></>:view==='preview'?<Paper report={report} sheetTitle={sheetTitle} onEditMaterial={editable&&!busy?()=>{
+  {view==='data'?<div className="bkm-data-panel">
+   <div className="bkm-data-toolbar">
+    <div className="bkm-data-toolbar-controls">
+     <label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label>
+     <button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={busy} onClick={()=>void showSaved()}>{busy?'Memuat…':'Cari rekap'}</button>
+    </div>
+    <span className="bkm-count-badge">{saved.length} rekap ditemukan</span>
+   </div>
+   <div className="bkm-data-table-wrap">
+    <table className="bkm-data-table">
+     <thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Pekerjaan</th><th>Actual Plan</th><th>Aksi</th></tr></thead>
+     <tbody>{busy&&!saved.length?<TableSkeletonRows columns={7} rows={5}/>:savedPager.visibleRows.map(d=><tr key={d.id}><td>{d.number||'—'}</td><td><strong>{d.company}</strong></td><td>{d.division}</td><td>{d.date}</td><td>{actualRows(d).length}</td><td>{d.actualSync?<span className="bkm-sync-badge synced">Terkirim ({d.actualSync.syncedCount})</span>:<span className="bkm-sync-badge">Belum dikirim</span>}</td><td><button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={()=>openSaved(d)}>Buka</button></td></tr>)}</tbody>
+    </table>
+   </div>
+   {!saved.length&&!busy&&<p className="bkm-empty-state">Belum ada rekap yang ditampilkan pada tanggal ini.</p>}
+   <TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/>
+  </div>:view==='preview'?<Paper report={report} sheetTitle={sheetTitle} pdfLayout={pdfLayout} onPdfLayoutChange={updatePdfLayout} onResetLayout={resetPdfLayout} pdfBusy={pdfBusy} onDownloadPdf={el=>void exportDirectPdf(el)} onPrintBrowser={printBrowserWithLayout} onEditMaterial={editable&&!busy?()=>{
    focusMaterial.current=true
    setView('input')
   }:undefined}/>:<>
-   <div className="bkm-sheet-title-wrap"><h2 className="prd-sr-only">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2><Input variant="borderless" className="bkm-sheet-title bkm-sheet-title-input" aria-label="Judul Rekap BKM" disabled={busy||!editable} maxLength={120} value={sheetTitle} onChange={e=>setSheetTitle(e.target.value)} onBlur={()=>{if(!sheetTitle.trim())setSheetTitle('REKAP BUKU KERJA MANDOR')}} placeholder="REKAP BUKU KERJA MANDOR"/></div>
+   <div className="bkm-sheet-title-wrap">
+    <h2 className="prd-sr-only">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2>
+    <Input variant="borderless" className="bkm-sheet-title bkm-sheet-title-input" aria-label="Judul Rekap BKM" disabled={busy||!editable} maxLength={120} value={sheetTitle} onChange={e=>setSheetTitle(e.target.value)} onBlur={()=>{const next=(sheetTitle.trim()||'REKAP BUKU KERJA MANDOR');if(next!==sheetTitle)setSheetTitle(next);if(next!==globalFormat.sheetTitle)persistGlobalFormat({sheetTitle:next,operationColumns,materialColumns,pdfLayout},false)}} placeholder="REKAP BUKU KERJA MANDOR"/>
+    <span className="bkm-format-global-pill">Format global semua PT</span>
+   </div>
+   <div className="bkm-kpi-strip" aria-label="Ringkasan BKM saat ini">
+    <div className="bkm-kpi-card ux-bounce-glass"><span>Pekerjaan Terisi</span><strong>{selected.length} baris</strong><small>{syncPreview.entries.length} siap diposting ke Actual</small></div>
+    <div className="bkm-kpi-card is-accent ux-bounce-glass"><span>Total HK</span><strong>{opSummary.hk!==null?format(opSummary.hk):'—'}</strong><small>Akumulasi tenaga kerja</small></div>
+    <div className="bkm-kpi-card is-positive ux-bounce-glass"><span>Total HI</span><strong>{opSummary.hi!==null?`${format(opSummary.hi)} ${opSummary.unit}`.trim():'—'}</strong><small>{opSummary.unit?`Satuan ${opSummary.unit}`:'Isi HI pada baris pekerjaan'}</small></div>
+    <div className={'bkm-kpi-card ux-bounce-glass '+(report.actualSync?(hasPendingSync?'is-warn':'is-positive'):'')}><span>Status Actual Plan</span><strong>{report.actualSync?(hasPendingSync?'Perlu Kirim Ulang':'Terkirim'):'Belum Dikirim'}</strong><small>{report.actualSync?`${report.actualSync.syncedCount} baris aktif`:'Klik Kirim ke Actual Plan'}</small></div>
+   </div>
    <div className="bkm-header-fields">
     <label>No <Input disabled={busy} value={report.number} maxLength={120} onChange={e=>patchHeader('number',e.target.value)} placeholder="Opsional"/></label>
     <label>PT <Select disabled={busy} showSearch value={report.company||undefined} placeholder="Pilih PT" options={[...new Set([...companies,report.company].filter(Boolean))].map(value=>({value,label:value}))} onChange={v=>patchHeader('company',v)}/></label>
@@ -421,14 +906,39 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    </div>
    <div className="bkm-toolbar bkm-input-toolbar">
     <div className="bkm-input-actions">
-     <Button aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy} loading={busy&&!saving} onClick={()=>void load()}><span className="bkm-desktop-label">Muat sumber tanggal</span><span className="bkm-mobile-label">Muat sumber</span></Button>
-     <Button aria-label="Simpan draft lokal" disabled={busy||!editable} onClick={localSave}><span className="bkm-desktop-label">Simpan draft lokal</span><span className="bkm-mobile-label">Draft lokal</span></Button>
-     <Tooltip title={saving?'Sedang menyimpan':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':!serverAvailable?'Offline: masuk antrean kirim otomatis':'Simpan Rekap'}><span><Button className={'bkm-icon-button bkm-save-button'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
-     <Popover trigger="click" title="Petunjuk Rekap BKM" content={<div className="bkm-help-content">Klik Muat sumber tanggal. Tanpa WO, pilih Desc dari Master Activity dan Paddock dari master PT terkait. Pilih No WO untuk memakai data pekerjaan dari WO tersebut. Jika satu WO berisi beberapa pekerjaan, pilih Desc dan Paddock dari daftar yang tersaring. Anda juga bisa mengetik langsung di sel. Pada baris Total, pilih UoM untuk menjumlahkan HI per satuan. Isi Total HI secara manual atau kosongkan untuk kembali ke hitungan otomatis.</div>}><Button className="bkm-icon-button bkm-info-button" aria-label="Petunjuk Rekap BKM" icon={<ToolbarIcon name="info"/>}/></Popover>
+     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy} loading={busy&&!saving&&!syncingActual} onClick={()=>void load()}><span className="bkm-desktop-label">Muat sumber tanggal</span><span className="bkm-mobile-label">Muat sumber</span></Button>
+     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Simpan draft lokal" disabled={busy||!editable} onClick={localSave}><span className="bkm-desktop-label">Simpan draft lokal</span><span className="bkm-mobile-label">Draft lokal</span></Button>
+     <Tooltip title={saving?'Sedang menyimpan':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':!serverAvailable?'Offline: masuk antrean kirim otomatis':'Simpan Rekap BKM (belum memposting ke Actual Plan)'}><span><Button className={'bkm-icon-button bkm-save-button ux-bounce-glass'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
+     <Button className="bkm-sync-actual-btn ux-bounce-glass" type="primary" icon={<ToolbarIcon name="send"/>} loading={syncingActual} disabled={!canSyncActual} onClick={openSyncConfirm}>
+      {report.actualSync?'Perbarui Actual Plan':'Kirim ke Actual Plan'}
+     </Button>
+     <div ref={infoWrapRef} className={'ua-info-wrap'+(infoOpen?' is-open':'')} onMouseLeave={()=>setInfoOpen(false)}>
+      <button type="button" className="ua-info-btn ux-bounce-glass" aria-label="Petunjuk Rekap BKM" aria-expanded={infoOpen} onClick={e=>{e.stopPropagation();setInfoOpen(v=>!v)}}>i</button>
+      <div className="ua-info-popover" role="tooltip">
+       <strong>Petunjuk Rekap BKM</strong>
+       <div style={{marginTop:4}}>Klik <b>Muat sumber tanggal</b> untuk menarik Daily/Monthly Plan sesuai tanggal &amp; PT. Pilih No WO untuk menautkan rencana kerja, atau tanpa WO pilih Desc dari Master Activity dan Paddock.</div>
+       <div style={{marginTop:6}}>Kolom <b>Shift</b> berada setelah No BKM (otomatis terisi dari Daily Plan bila ada). Tambahan kolom di Operation &amp; Material otomatis tersimpan sebagai format global semua PT.</div>
+       <div style={{marginTop:6}}><b>Simpan Rekap</b> hanya menyimpan BKM; klik <b>Kirim ke Actual Plan</b> untuk memposting baris dengan <b>HI &gt; 0</b> ke Actual Plan.</div>
+      </div>
+     </div>
     </div>
-    {loadedAt&&<small className="bkm-source-time">Sumber: {new Date(loadedAt).toLocaleString('id-ID')}</small>}
+    <div className="bkm-toolbar-status">
+     {report.actualSync&&<span className={'bkm-sync-badge '+(hasPendingSync?'pending':'synced')}>
+      {hasPendingSync?`Actual Plan (${report.actualSync.syncedCount}) · Ada perubahan belum dikirim`:`Terkirim ke Actual Plan (${report.actualSync.syncedCount} baris)`}
+     </span>}
+     {loadedAt&&<small className="bkm-source-time">Sumber: {new Date(loadedAt).toLocaleString('id-ID')}</small>}
+    </div>
    </div>
-   <div className="bkm-grid-scroll"><table className="bkm-grid bkm-operation bkm-sheet-grid bkm-operation-sheet bkm-entry-grid" style={{width:gridWidth(opEntryWidths)}}><EntryCols widths={opEntryWidths}/><OperationHeader actions/><tbody>
+   <div className="bkm-grid-scroll"><table className="bkm-grid bkm-operation bkm-sheet-grid bkm-operation-sheet bkm-entry-grid" style={{width:gridWidth(opEntryWidths)}}><EntryCols widths={opEntryWidths}/><OperationHeader extra={operationColumns} actions onRemoveCol={editable&&!busy?removeOperationColumn:undefined} addColSlot={
+    <Popover trigger="click" open={addOpColOpen} onOpenChange={setAddOpColOpen} placement="bottomRight" title="Tambah Kolom Operation" content={
+     <div style={{display:'flex',gap:8,alignItems:'center'}}>
+      <Input style={{width:180}} value={newOpColumn} onChange={e=>setNewOpColumn(e.target.value)} maxLength={60} placeholder="Judul kolom tambahan" onPressEnter={()=>{if(!busy&&editable&&newOpColumn.trim()&&operationColumns.length<8&&![...opHeaders,...operationColumns,'Aksi'].some(v=>v.toLowerCase()===newOpColumn.trim().toLowerCase())){addOperationColumn();setAddOpColOpen(false)}}}/>
+      <Button type="primary" disabled={busy||!editable||!newOpColumn.trim()||operationColumns.length>=8||[...opHeaders,...operationColumns,'Aksi'].some(v=>v.toLowerCase()===newOpColumn.trim().toLowerCase())} onClick={()=>{addOperationColumn();setAddOpColOpen(false)}}>Tambah</Button>
+     </div>
+    }>
+     <Tooltip title="Tambah kolom Operation (otomatis tersimpan jadi format baru)"><Button size="small" type="text" className="bkm-add-col-btn" aria-label="Tambah kolom Operation" disabled={busy||!editable||operationColumns.length>=8}>+</Button></Tooltip>
+    </Popover>
+   }/><tbody>
     {report.rows.map((r,i)=>{
      const source=r.candidate
      const resolved=grid[i]
@@ -448,7 +958,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
       const master=activitiesByCode.get(found.operationCode)
       const next=master?{...found,description:master.description}:found
       const unit=r.operationFields?.uom
-      patch(i,{candidate:next,filterWo,activityFilter:next.operationCode,operationFields:unit===undefined?{}:{uom:unit},
+      const nextShift=normalizeBkmShift(found.shift)||r.shift||''
+      patch(i,{candidate:next,filterWo,activityFilter:next.operationCode,shift:nextShift,operationFields:unit===undefined?{}:{uom:unit},
        ...(next.id!==source?.id?{hiManual:true,hiOverride:null,hkOverride:null,note:next.notes}: {})})
      }
      const resetWo=(wo:string,filterWo='')=>{
@@ -470,7 +981,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
       const previousWo=source?.wo||r.filterWo
       if(previousWo&&previousWo.toUpperCase()!==fields.wo.trim().toUpperCase())resetWo(fields.wo.trim())
      }
-     return <tr key={i}>
+     return <tr key={r.rowKey||i}>
      <td>{i+1}</td><td className="bkm-auto">{c?.operationCode||activityFilter}</td>
      <td title={fields.description}><OperationCell field="description" label={'Description baris '+(i+1)} value={fields.description} disabled={disabled}
       options={actOptions} onChange={value=>editOperation(i,r,'description',value)}
@@ -501,22 +1012,31 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
       onSelect={option=>chooseWo(option.value)}
       onCommit={commitWo}/></td>
      <td><Input size="small" variant="borderless" id={'bkm-cell-'+i+'-bkm'} onKeyDown={e=>moveCell(e,i,'bkm')} onPaste={e=>pasteCells(e,i,'bkm')} aria-label={'BKM baris '+(i+1)} value={r.bkm} disabled={busy||!editable} maxLength={120} onChange={e=>patch(i,{bkm:e.target.value})}/></td>
+     <td><Select size="small" variant="borderless" aria-label={'Shift baris '+(i+1)} value={r.shift??(c?.shift?normalizeBkmShift(c.shift):'')} disabled={disabled} options={[{value:'',label:'—'},{value:'1',label:'Shift 1'},{value:'2',label:'Shift 2'}]} onChange={v=>patch(i,{shift:v||''})}/></td>
      <td><div className="bkm-note-cell"><Input.TextArea size="small" variant="borderless" id={'bkm-cell-'+i+'-note'} onKeyDown={e=>moveCell(e,i,'note')} onPaste={e=>pasteCells(e,i,'note')} aria-label={'Keterangan baris '+(i+1)} value={r.note} disabled={busy||!editable} maxLength={800} autoSize={{minRows:1,maxRows:3}} onChange={e=>patch(i,{note:e.target.value})}/>{!!c?.warnings.length&&<Popover trigger="click" title="Catatan sumber" content={<div className="bkm-help-content">{c.warnings.map(w=><div key={w}>{w}</div>)}</div>}><Button size="small" type="text" className="bkm-cell-action bkm-warning-icon" aria-label={'Catatan sumber baris '+(i+1)} icon={<ToolbarIcon name="info"/>}/></Popover>}</div></td>
-     <td><div className="bkm-cell-actions"><Tooltip title="Bersihkan"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Bersihkan baris '+(i+1)} icon={<ToolbarIcon name="clear"/>} disabled={disabled} onClick={()=>patch(i,blank())}/></span></Tooltip><Tooltip title="Duplikat isian"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Duplikat isian baris '+(i+1)} icon={<ToolbarIcon name="copy"/>} disabled={disabled||report.rows.length>=100} onClick={()=>setReport(old=>({...old,rows:[...old.rows.slice(0,i+1),{...r,candidate:null,operationFields:{...fields,pid:''},hiManual:true,hiOverride:null,hkOverride:null},...old.rows.slice(i+1)]}))}/></span></Tooltip></div></td>
+     {operationColumns.map((h,j)=><td key={h}><Input size="small" variant="borderless" aria-label={h+' Operation baris '+(i+1)} maxLength={800} value={r.extra?.[j]||''} disabled={disabled} onChange={e=>editOperationExtra(i,j,e.target.value)}/></td>)}
+     <td><div className="bkm-cell-actions"><Tooltip title="Bersihkan"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Bersihkan baris '+(i+1)} icon={<ToolbarIcon name="clear"/>} disabled={disabled} onClick={()=>patch(i,{...blank(operationColumns.length),rowKey:r.rowKey||makeRowKey()})}/></span></Tooltip><Tooltip title="Duplikat isian"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Duplikat isian baris '+(i+1)} icon={<ToolbarIcon name="copy"/>} disabled={disabled||report.rows.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,rows:[...old.rows.slice(0,i+1),{...r,rowKey:makeRowKey(),candidate:null,extra:[...(r.extra||Array(operationColumns.length).fill(''))],operationFields:{...fields,pid:''},hiManual:true,hiOverride:null,hkOverride:null},...old.rows.slice(i+1)]}))}}/></span></Tooltip></div></td>
+     <td className="bkm-auto bkm-add-col-td"/>
     </tr>})}
-   </tbody><OperationTotal rows={selected} input={report.operationTotal} actions
-    onChange={busy||!editable?undefined:operationTotal=>setReport(old=>({...old,operationTotal}))}/></table></div>
+   </tbody><OperationTotal rows={selected} input={report.operationTotal} actions addColSlot extraOpCount={operationColumns.length}
+    onChange={busy||!editable?undefined:operationTotal=>{markDirty();setReport(old=>({...old,operationTotal}))}}/></table></div>
    {incompleteOperation&&<Alert type="warning" title="Lengkapi Desc dan Paddock pada setiap baris Operation yang diisi."/>}
-   <div className="bkm-toolbar"><Button disabled={!editable||report.rows.length>=100} onClick={()=>setReport(old=>({...old,rows:[...old.rows,blank()]}))}>+ Tambah baris</Button><Button disabled={!editable||report.rows.length<=1} onClick={()=>{const last=report.rows.at(-1);if(!last||(!bkmOperationCandidate(last,report.company)&&!bkmOperationIncomplete(last,report.company))||window.confirm('Hapus isian pada baris terakhir?'))setReport(old=>({...old,rows:old.rows.slice(0,-1)}))}}>Hapus baris terakhir</Button><Button disabled={busy||!editable} onClick={()=>{if(window.confirm('Buat rekap baru? Draft lokal yang sudah disimpan tetap ada sampai ditimpa.')){setReport(initial());setCandidates([]);setLoadedDate('');setLoadedAt('')}}}>Rekap baru</Button></div>
+   <div className="bkm-toolbar bkm-table-footer-bar">
+    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={!editable||report.rows.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,rows:[...old.rows,blank(operationColumns.length)]}))}}>+ Tambah baris</Button>
+    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={!editable||report.rows.length<=1} onClick={()=>{const last=report.rows.at(-1);if(!last||(!bkmOperationCandidate(last,report.company)&&!bkmOperationIncomplete(last,report.company))||window.confirm('Hapus isian pada baris terakhir?')){markDirty();setReport(old=>({...old,rows:old.rows.slice(0,-1)}))}}}>Hapus baris terakhir</Button>
+    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Buat rekap baru? Format kolom & draft lokal tetap tersimpan.')){setReport(initial(globalFormat));setDirtySinceSync(false);setCandidates([]);setLoadedDate('');setLoadedAt('')}}}>Rekap baru</Button>
+    <Input style={{width:180}} value={newOpColumn} onChange={e=>setNewOpColumn(e.target.value)} maxLength={60} placeholder="Kolom tambahan Operation"/>
+    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newOpColumn.trim()||operationColumns.length>=8||[...opHeaders,...operationColumns,'Aksi'].some(v=>v.toLowerCase()===newOpColumn.trim().toLowerCase())} onClick={addOperationColumn}>+ Tambah kolom Operation</Button>
+   </div>
    <datalist id="bkm-master-materials">{masterMaterials.map((m,i)=><option key={i} value={m.name}/>)}</datalist>
-   <div className="bkm-grid-scroll"><table ref={materialTable} className="bkm-grid bkm-sheet-grid bkm-material-sheet bkm-entry-grid" style={{width:gridWidth(materialWidths)}}><EntryCols widths={materialWidths}/><MaterialHeader extra={materialColumns} actions addColSlot={
+   <div className="bkm-grid-scroll"><table ref={materialTable} className="bkm-grid bkm-sheet-grid bkm-material-sheet bkm-entry-grid" style={{width:gridWidth(materialWidths)}}><EntryCols widths={materialWidths}/><MaterialHeader extra={materialColumns} actions onRemoveCol={editable&&!busy?removeMaterialColumn:undefined} addColSlot={
     <Popover trigger="click" open={addColOpen} onOpenChange={setAddColOpen} placement="bottomRight" title="Tambah Kolom Material" content={
      <div style={{display:'flex',gap:8,alignItems:'center'}}>
       <Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Judul kolom tambahan" onPressEnter={()=>{if(!busy&&editable&&newColumn.trim()&&materialColumns.length<8&&![...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())){addMaterialColumn();setAddColOpen(false)}}}/>
       <Button type="primary" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={()=>{addMaterialColumn();setAddColOpen(false)}}>Tambah</Button>
      </div>
     }>
-     <Tooltip title="Tambah kolom tambahan"><Button size="small" type="text" className="bkm-add-col-btn" aria-label="Tambah kolom Material" disabled={busy||!editable||materialColumns.length>=8}>+</Button></Tooltip>
+     <Tooltip title="Tambah kolom tambahan Material (otomatis tersimpan jadi format baru)"><Button size="small" type="text" className="bkm-add-col-btn" aria-label="Tambah kolom Material" disabled={busy||!editable||materialColumns.length>=8}>+</Button></Tooltip>
     </Popover>
    }/><tbody onClick={event=>{
     const target=event.target
@@ -540,13 +1060,31 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     {materialColumns.map((h,j)=><td key={h}><Input size="small" variant="borderless" aria-label={h+' Material '+(i+1)} maxLength={800} value={m.extra[j]||''} disabled={busy||!editable} onChange={e=>editMaterial(i,{extra:m.extra.map((v,k)=>k===j?e.target.value:v)})}/></td>)}
     <td><div className="bkm-cell-actions">
      <Tooltip title="Bersihkan isi baris"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Bersihkan Material baris '+(i+1)} icon={<ToolbarIcon name="clear"/>} disabled={busy||!editable||!hasMaterial(m)} onClick={()=>editMaterial(i,blankMaterial(materialColumns.length))}/></span></Tooltip>
-     <Tooltip title="Hapus baris Material"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Hapus Material baris '+(i+1)} icon={<ToolbarIcon name="trash"/>} disabled={busy||!editable||gridMaterials.length<=1} onClick={()=>setReport(old=>({...old,materialEntries:materialGrid(old).filter((_,j)=>j!==i)}))}/></span></Tooltip>
+     <Tooltip title="Hapus baris Material"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Hapus Material baris '+(i+1)} icon={<ToolbarIcon name="trash"/>} disabled={busy||!editable||gridMaterials.length<=1} onClick={()=>{markDirty();setReport(old=>({...old,materialEntries:materialGrid(old).filter((_,j)=>j!==i)}))}}/></span></Tooltip>
     </div></td>
     <td className="bkm-auto bkm-add-col-td"/>
    </tr>)}</tbody></table></div>
-   <div className="bkm-toolbar bkm-material-footer"><Button disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}>+ Tambah baris Material</Button><Button disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan alokasi QC yang terverifikasi?'))setReport(old=>({...old,materialEntries:qcMaterialGrid(old)}))}}>Ambil Material dari QC</Button><Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
+   <div className="bkm-toolbar bkm-table-footer-bar bkm-material-footer"><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}}>+ Tambah baris Material</Button><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan alokasi QC yang terverifikasi?')){markDirty();setReport(old=>({...old,materialEntries:qcMaterialGrid(old)}))}}}>Ambil Material dari QC</Button><Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
    {!validMaterials&&<Alert type="warning" title="Lengkapi Paddock, Nama Material dan UoM pada setiap baris Material yang diisi."/>}
-   <small>Pilihan Paddock, No WO, dan No BKM Material mengikuti isian Operation pada rekap ini. Material bisa diisi manual, termasuk Qty HI dan Qty SHI (akumulasi material). Kolom tambahan disimpan dan ikut dalam Excel serta PDF. Tidak mengubah transaksi stok atau Actual Plan.</small>
   </>}
+  <Modal open={syncModalOpen} title={report.actualSync?'Perbarui Actual Plan dari Rekap BKM':'Kirim Rekap BKM ke Actual Plan'} onCancel={()=>{if(!syncingActual)setSyncModalOpen(false)}} onOk={()=>void executeSyncActual()} okText={syncingActual?'Mengirim…':(report.actualSync?'Perbarui Actual Plan':'Kirim ke Actual Plan')} cancelText="Batal" confirmLoading={syncingActual} okButtonProps={{disabled:!syncPreview.entries.length&&!syncPreview.toSoftDelete.length}}>
+   <div className="bkm-sync-modal-body">
+    <p>Rekap BKM <b>{report.company}</b> · Divisi <b>{report.division}</b> · Tanggal <b>{report.date}</b>{report.number?` · No ${report.number}`:''}</p>
+    <div className="bkm-sync-summary-grid">
+     <div className="is-positive"><span>Baris baru</span><strong>{syncPreview.toCreate.length}</strong></div>
+     <div className="is-accent"><span>Diperbarui</span><strong>{syncPreview.toUpdate.length}</strong></div>
+     <div className="is-warn"><span>Dinonaktifkan</span><strong>{syncPreview.toSoftDelete.length}</strong></div>
+     <div className="is-muted"><span>Dilewati</span><strong>{syncPreview.skipped.length}</strong></div>
+    </div>
+    {syncPreview.entries.length>0&&<div className="bkm-sync-list">
+     <strong>Pekerjaan yang diposting ke Actual Plan:</strong>
+     <ul>{syncPreview.entries.map(item=><li key={item.docId}>{String(item.payload.pid)} · {String(item.payload.description)} · Shift {String(item.payload.shift)} · HI {format(Number(item.payload.actualAreaHa))} Ha · HK {format(Number(item.payload.manpower))}{(Array.isArray(item.payload.materials)&&item.payload.materials.length)?` · ${item.payload.materials.length} material`:''}</li>)}</ul>
+    </div>}
+    {syncPreview.skipped.length>0&&<div className="bkm-sync-skipped">
+     <strong>Dilewati (tidak masuk Actual):</strong>
+     <ul>{syncPreview.skipped.map((s,idx)=><li key={idx}>Baris {s.rowIndex+1} ({s.pid||'—'} · {s.description||'—'}): {s.reason}</li>)}</ul>
+    </div>}
+   </div>
+  </Modal>
  </section>
 }
