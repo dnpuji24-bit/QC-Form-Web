@@ -1,0 +1,446 @@
+.qc-antd-dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 16px;
+}
+
+.qc-dashboard-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.qc-dashboard-heading h3 {
+  margin: 0;
+}
+
+.qc-dashboard-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.qc-dashboard-filters .ant-form-item {
+  margin-bottom: 0;
+}
+
+.qc-dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+}
+
+.qc-antd-dashboard .qc-activity-link.ant-btn {
+  height: auto;
+  padding-inline: 0;
+  white-space: normal;
+  text-align: start;
+}
+
+@media (max-width: 600px) {
+  .qc-dashboard-filters {
+    grid-template-columns: 1fr;
+  }
+}
+
+.qc-entry-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.qc-entry-heading h2.ant-typography {
+  margin: 0;
+  font-size: clamp(19px, 3vw, 28px);
+}
+
+.qc-entry-session,
+.qc-entry-source {
+  margin-bottom: 12px;
+}
+
+.qc-entry-session .session-bar {
+  background: transparent;
+}
+
+.qc-entry-session .session-bar input,
+.qc-entry-session .session-bar select {
+  min-width: 0;
+  border-radius: 8px;
+}
+
+.qc-entry-session .session-bar select {
+  min-height: 40px;
+  padding-block: 6px;
+}
+
+.qc-form-shell .unit-tab {
+  border: 1px solid #d9e2ef;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.qc-form-shell .unit-tab.active {
+  border-color: #1d4ed8;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.qc-form-shell .unit-tab.active span,
+.qc-form-shell .unit-tab.active small {
+  color: #1d4ed8;
+}
+
+.qc-form-shell .unit-tab:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 1px;
+}
+
+.qc-form-shell .active-unit-card {
+  min-width: 0;
+  border-color: #dce5f1;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.qc-form-shell .active-unit-card .unit-card-head {
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 12px;
+}
+
+.qc-form-shell .qc-entry-detail.ant-card {
+  min-width: 0;
+  margin-block: 12px;
+  border-color: #dce5f1;
+}
+
+.qc-form-shell .qc-entry-detail .subpanel {
+  margin: 0;
+  border: 0 !important;
+  border-radius: 8px;
+  background: #fff !important;
+  box-shadow: none;
+}
+
+.qc-form-shell .qc-entry-detail .working-section {
+  box-shadow: inset 3px 0 #93c5fd;
+}
+
+.qc-form-shell .qc-entry-detail :is(.downtime-section, .spray-hold-section) {
+  box-shadow: inset 3px 0 #fbbf24;
+}
+
+.qc-form-shell .qc-entry-feedback {
+  margin-bottom: 12px;
+}
+
+.qc-form-shell .qc-entry-stat {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.qc-form-shell .qc-entry-stat .ant-statistic-content {
+  font-size: clamp(14px, 2vw, 20px);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.qc-form-shell :is(.unit-summary, .session-summary) {
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.qc-form-shell .form-actions .ant-btn {
+  height: auto;
+  min-height: 40px;
+  white-space: normal;
+}
+
+.qc-records-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.qc-records-table {
+  overflow-x: auto;
+  border: 1px solid #dce5f1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.qc-records-table .ant-table-content > table {
+  min-width: 850px;
+}
+
+.qc-records-table .qc-record-cell {
+  overflow-wrap: anywhere;
+}
+
+.qc-records-table .ant-btn {
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+}
+
+@media (max-width: 700px) {
+  .qc-records-table .ant-table,
+  .qc-records-table .ant-table-cell {
+    background: transparent;
+  }
+
+  .qc-records-table .ant-table-placeholder .ant-table-cell::before {
+    content: none;
+  }
+}
+
+.qc-legacy-queue-notice {
+  padding: 6px clamp(12px, 3vw, 32px);
+  color: #754700;
+  background: #fff5df;
+}
+
+.qc-legacy-queue-notice summary,
+.qc-wo-details summary {
+  width: fit-content;
+  max-width: 100%;
+  padding-block: 5px;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.qc-legacy-queue-notice p {
+  margin: 4px 0;
+  font-size: .875rem;
+}
+
+.qc-antd-dashboard .qc-dashboard-title {
+  margin: 0;
+}
+
+.qc-dashboard-title h2.ant-typography {
+  margin: 0;
+  font-size: clamp(20px, 3vw, 28px);
+}
+
+.qc-antd-dashboard .qc-dashboard-filters {
+  margin-top: 0;
+}
+
+.qc-form-shell .qc-entry-source {
+  margin: 0 0 8px;
+  font-size: .875rem;
+  color: #475569;
+}
+
+.qc-form-shell .qc-multi-mode-controls {
+  padding: 4px 0;
+  border: 0;
+}
+
+.qc-form-shell .qc-multi-mode-controls label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.qc-form-shell .qc-multi-mode-controls input[type="checkbox"] {
+  flex: 0 0 18px;
+  width: 18px !important;
+  height: 18px !important;
+  margin: 0;
+}
+
+.qc-wo-details summary {
+  color: #1d4ed8;
+  font-size: .85rem;
+}
+
+.qc-wo-details .qc-wo-summary {
+  padding: 6px 0;
+}
+
+@media (max-width: 700px) {
+  .portal-return-button {
+    padding: 8px 12px;
+    font-size: .75rem;
+  }
+}
+
+.plan-workspace-shell .plan-antd-nav {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 10px;
+}
+
+.plan-workspace-shell .plan-antd-nav .ant-segmented-item {
+  flex-shrink: 0;
+}
+
+.plan-workspace-shell .plan-section-menu {
+  padding: 3px;
+  border: 1px solid #dce2e9;
+  border-radius: 10px;
+  color: #475569;
+  background: #f1f4f8;
+}
+
+.plan-section-menu .ant-segmented-item,
+.plan-section-menu .ant-segmented-thumb {
+  border-radius: 7px;
+}
+
+.plan-section-menu .ant-segmented-item-selected,
+.plan-section-menu .ant-segmented-thumb {
+  color: #172235;
+  background: #fff;
+  box-shadow: 0 0 0 1px #dce2e9, 0 1px 3px #0f172a14;
+}
+
+.plan-section-menu .ant-segmented-item:has(input:focus-visible) {
+  outline: 2px solid #1d4ed8;
+  outline-offset: -2px;
+}
+
+.plan-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.plan-section-menu .ant-segmented-item-selected-text svg {
+  color: #1d4ed8;
+}
+
+.plan-period-controls,
+.plan-browse-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+
+.plan-period-controls label,
+.plan-browse-controls label {
+  display: grid;
+  gap: 4px;
+  font-size: .85rem;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.plan-period-controls select {
+  height: 40px;
+  background: #fff;
+  border: 1px solid #d9d9d9;
+  border-radius: 8px;
+  padding: 0 8px;
+  font: inherit;
+  color: #0f172a;
+}
+
+.plan-period-controls input {
+  width: 90px;
+}
+
+.plan-browse-controls label {
+  max-width: 180px;
+}
+
+.plan-editor,
+.plan-browse-controls {
+  margin-block: 10px;
+}
+
+.plan-activity-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.plan-activity-details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.plan-audit-head h3.ant-typography {
+  margin: 0;
+}
+
+.plan-audit-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .plan-workspace-shell .plan-antd-nav .ant-segmented-item-label {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+
+  .plan-workspace-shell .plan-section-menu {
+    width: 100%;
+  }
+
+  .plan-workspace-shell .plan-section-menu .ant-segmented-item {
+    flex: 1 0 auto;
+  }
+
+  .plan-section-label {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 46px;
+  }
+
+  .plan-section-suffix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .plan-subworkspace .plan-antd-nav .ant-segmented-item-label {
+    display: grid;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .plan-period-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .plan-period-controls input,
+  .plan-period-controls select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .plan-browse-controls label {
+    flex: 1 1 120px;
+  }
+
+  .plan-audit-head {
+    flex-direction: row;
+    align-items: center;
+  }
+}

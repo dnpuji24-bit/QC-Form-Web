@@ -1,0 +1,55 @@
+.qc-home{
+  --home-ink:#15432d;--home-secondary:#3a6050;--home-accent:#146646;--home-glass:#ffffffe3;
+  --home-mint:#a2ebc6;--home-sky:#bddde9;--home-gold:#f0dfaa;--home-edge:#cfdfd4;--home-depth:#bcdbcb;
+  max-width:1500px;margin:0 auto;padding:clamp(12px,2.5vw,28px);color:var(--home-ink);
+  color-scheme:light;border-radius:22px;
+  background:radial-gradient(ellipse at 92% 5%,var(--home-mint),transparent 46%),radial-gradient(ellipse at 10% 65%,var(--home-sky),transparent 52%),#eef5ef;
+}
+.qc-home[data-theme=dark]{
+  --home-ink:#e3f5ea;--home-secondary:#b8d4c2;--home-accent:#98e7bd;--home-glass:#203b31ed;
+  --home-mint:#235d47;--home-sky:#244a50;--home-gold:#4f472c;--home-edge:#486554;--home-depth:#122c21;
+  background:radial-gradient(ellipse at 92% 5%,var(--home-mint),transparent 46%),radial-gradient(ellipse at 10% 65%,var(--home-sky),transparent 52%),#101e19;
+  color-scheme:dark;
+}
+.qc-home :is(h2,h3,h4,p){color:inherit;margin:0}
+.qc-home h2{font-size:clamp(22px,3vw,34px);line-height:1.15}
+.qc-home h4{margin:10px 0 5px}
+.home-heading,.home-card-heading,.home-controls,.home-totals{display:flex;align-items:center;flex-wrap:wrap;gap:10px;justify-content:space-between}
+.home-heading{margin-bottom:18px}
+.qc-home :is(button,select,input){color:var(--home-ink);font:inherit;border:1px solid var(--home-edge);min-height:44px;border-radius:10px;background:var(--home-glass);padding:7px 10px}
+.qc-home button{display:inline-flex;align-items:center;justify-content:space-between;gap:6px;box-shadow:none}
+.qc-home button:hover,.qc-home button[aria-pressed=true]{border-color:var(--home-accent);color:var(--home-accent)}
+.qc-home :is(button,select,input,summary):focus-visible{outline:2px solid var(--home-accent);outline-offset:2px}
+.qc-home button,.qc-home summary{cursor:pointer}
+.home-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:start}
+.home-card{
+  --home-tint:var(--home-mint);min-width:0;display:grid;gap:10px;padding:clamp(12px,2vw,20px);border:1px solid var(--home-edge);
+  border-radius:17px;box-shadow:0 4px 0 var(--home-depth),0 12px 24px #142d211a;backdrop-filter:blur(16px);
+  background:radial-gradient(ellipse at 90% 10%,color-mix(in srgb,var(--home-tint) 65%,transparent),transparent 60%),var(--home-glass);
+}
+.home-card:nth-child(2n){--home-tint:var(--home-sky)}
+.home-card:nth-child(3n){--home-tint:var(--home-gold)}
+.home-week{grid-column:1/-1}.home-menu{margin-top:13px}
+.home-list{display:grid;gap:6px}.home-list button{text-align:start}
+.home-list button:active,.home-theme:active{transform:translateY(1px) scale(.98);background:radial-gradient(ellipse at 50% 40%,var(--home-mint),var(--home-glass) 80%)}
+.home-score strong{font-size:1.5em;margin-right:6px;color:var(--home-accent)}
+.home-line{height:132px;position:relative;color:var(--home-accent);border-bottom:1px solid var(--home-edge)}
+.home-line svg{display:block;width:100%;height:100%;overflow:visible}
+.home-target{stroke:var(--home-secondary);stroke-dasharray:5 5;opacity:.6}
+.home-point{width:8px;height:8px;border-radius:50%;background:currentColor;position:absolute;transform:translate(-50%,-50%)}
+.home-chart-dates{display:grid;text-align:center;font-variant-numeric:tabular-nums;font-size:.8rem}
+.home-numbers{border-collapse:collapse;width:100%;font-size:.85rem}
+.home-numbers :is(th,td){padding:6px 3px;text-align:right;border-bottom:1px solid var(--home-edge)}
+.home-numbers :is(th,td):first-child{text-align:left}
+.home-habit-detail,.home-hold-list{margin-top:9px}
+.home-habit-detail>div{display:grid;grid-template-columns:minmax(100px,1fr) 2fr;gap:7px;padding:6px 0;border-bottom:1px solid var(--home-edge)}
+.home-holds{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.home-holds li{border-left:2px solid var(--home-edge);padding-left:8px;display:grid}
+.home-holds small,.home-heading p{color:var(--home-secondary)}
+.qc-calendar-daily-link{padding:0!important;text-align:left;color:#146646;border:0!important;background:transparent!important;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+@media(max-width:650px){.home-grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){
+  .qc-home button{transition:transform .16s ease,background-color .16s ease,border-color .16s ease}
+  .qc-home .home-card{transition:transform .2s ease,box-shadow .2s ease}
+  .qc-home .home-card:focus-within{transform:translateY(-2px);box-shadow:0 5px 0 var(--home-depth),0 16px 26px #142d2125}
+}
