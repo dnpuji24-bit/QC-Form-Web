@@ -1,0 +1,681 @@
+/* ==========================================================================
+ * QC Form Web — Smartphone Stylesheet (ONLY Mobile <= 799px & Touch Devices)
+ *
+ * All rules in this file are strictly scoped to smartphone/tablet-portrait
+ * viewports (`<= 799px`) or coarse touch pointers so smartphone adjustments
+ * NEVER collide with or break Desktop Web (`src/ui-desktop.css`) layouts.
+ * ========================================================================== */
+
+@media (max-width: 799px) {
+  /* Stack infographic pie layout cleanly on narrow viewports */
+  .rose-pie-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  /* Prevent sticky desktop hover spotlight glow on coarse touch devices */
+  .ux-bounce-glass::before,
+  .ud-kpi-card::before,
+  .ua-stat-card::before {
+    --spot-on: 0;
+  }
+
+  /* Guarantee comfortable 44px+ touch targets for glass dropdowns and info button */
+  .ux-glass-trigger,
+  .ua-workspace button.ux-glass-trigger {
+    min-height: 44px;
+  }
+
+  .ua-info-btn,
+  .ua-workspace button.ua-info-btn {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  /* Keep info popover safely within narrow smartphone viewport */
+  .ua-info-popover {
+    left: auto;
+    right: 0;
+    width: min(320px, calc(100vw - 32px));
+  }
+
+  /* Disable hover-triggered popover on touch; rely on tap (.is-open) */
+  .ua-info-wrap:hover:not(.is-open) .ua-info-popover {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .pid-breakdown-search {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  /* Form QC Smartphone Layouts (<= 799px) */
+  .qc-form-shell .session-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .qc-dashboard-filters {
+    grid-template-columns: 1fr !important;
+  }
+
+  .qc-records-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .qc-form-shell .unit-card.active-unit-card {
+    padding: 14px !important;
+    border-radius: 18px !important;
+  }
+
+  .qc-form-shell .qc-entry-detail .subpanel {
+    padding: 14px !important;
+  }
+
+  .qc-section-jump-pill {
+    min-height: 38px;
+    padding: 5px 12px;
+  }
+
+  /* Compact-yet-touch-friendly Smartphone Form QC Controls */
+  .qc-form-shell .session-bar input:not([type="checkbox"]):not([type="radio"]),
+  .qc-form-shell .session-bar .ant-input,
+  .qc-form-shell .session-bar .ux-glass-trigger,
+  .qc-form-shell .form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .form-grid .ux-glass-trigger,
+  .qc-records-page .qc-record-filters .ux-glass-trigger,
+  .cultivator-form .ux-glass-trigger,
+  .qc-settings-page .ux-glass-trigger {
+    min-height: 40px !important;
+    height: auto !important;
+    padding: 7px 11px !important;
+    border-radius: 10px !important;
+    font-size: 13.5px !important;
+  }
+
+  .qc-form-shell .choice-group button {
+    min-height: 36px !important;
+    padding: 6px 11px !important;
+    font-size: 12.5px !important;
+  }
+
+  .qc-form-shell input[type="checkbox"],
+  .qc-form-shell .qc-multi-mode-controls input[type="checkbox"],
+  .qc-settings-page input[type="checkbox"],
+  .cultivator-form input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  .cultivator-choices button {
+    width: 38px !important;
+    min-height: 38px !important;
+    height: 38px !important;
+  }
+
+  /* Monthly Plan Smartphone Layouts (<= 799px) */
+  .monthly-period-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monthly-period-bar .monthly-period-badge {
+    grid-column: 1 / -1;
+  }
+
+  .monthly-compact-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .monthly-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monthly-period-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monthly-add-work-footer {
+    grid-template-columns: 1fr;
+  }
+
+  .monthly-plan-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  .monthly-plan-workspace .ant-input,
+  .monthly-plan-workspace .ux-glass-trigger,
+  .monthly-plan-workspace input[readonly] {
+    min-height: 40px !important;
+    height: auto !important;
+    padding: 7px 11px !important;
+    font-size: 13.5px !important;
+  }
+
+  .monthly-plan-workspace input[type="checkbox"],
+  .monthly-export-dialog input[type="checkbox"],
+  .monthly-pdf-panel input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  .monthly-icon-action {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+  }
+
+  .excel-export-menu button,
+  .section-head .excel-export-menu button {
+    min-height: 40px !important;
+    padding: 7px 12px !important;
+    font-size: 12.5px !important;
+  }
+
+  /* Daily & Actual Plan Smartphone Controls (<= 799px) */
+  :is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  :is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger,
+  :is(.daily-plan-workspace, .actual-plan-workspace) input[readonly] {
+    min-height: 40px !important;
+    height: auto !important;
+    padding: 7px 11px !important;
+    font-size: 13.5px !important;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+  }
+
+  .plan-scene .daily-draft-summary.actual-saved-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .plan-import-period-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn {
+    min-height: 40px !important;
+    padding: 7px 13px !important;
+    font-size: 13px !important;
+  }
+
+  .daily-shift-wa-btn {
+    min-height: 34px;
+    padding: 5px 11px;
+  }
+
+  /* Rekap BKM Smartphone Controls (<= 799px) — Compact Minimalist Field UI */
+  .bkm-workspace {
+    gap: 6px !important;
+    padding-bottom: 16px !important;
+  }
+
+  .bkm-workspace .bkm-modern-head {
+    padding: 6px 8px !important;
+    border-radius: 12px !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+
+  .bkm-workspace .bkm-heading-copy {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 2px !important;
+  }
+
+  .bkm-workspace .bkm-eyebrow-row {
+    gap: 4px !important;
+  }
+
+  .bkm-workspace .bkm-eyebrow-pill {
+    font-size: 9px !important;
+    padding: 2px 7px !important;
+    letter-spacing: 0.05em !important;
+  }
+
+  .bkm-workspace .bkm-count-badge,
+  .bkm-workspace .bkm-sync-badge {
+    font-size: 9.5px !important;
+    padding: 2px 7px !important;
+  }
+
+  .bkm-workspace .bkm-output-actions {
+    gap: 5px !important;
+    margin-left: 0 !important;
+    flex: 0 0 auto !important;
+  }
+
+  .bkm-workspace .bkm-sub-tabs.prd-page-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    padding: 3px !important;
+    border-radius: 11px !important;
+    overflow: visible !important;
+  }
+
+  .bkm-workspace .bkm-sub-tabs .prd-page-tab {
+    justify-content: center !important;
+    min-height: 36px !important;
+    padding: 4px 5px !important;
+    font-size: 11.5px !important;
+    gap: 4px !important;
+    border-radius: 8px !important;
+  }
+
+  .bkm-workspace .bkm-sub-tabs .prd-page-tab-badge {
+    min-width: 17px !important;
+    height: 17px !important;
+    padding: 0 4px !important;
+    font-size: 9.5px !important;
+  }
+
+  .bkm-workspace .bkm-sheet-title-wrap {
+    margin: 0 !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    padding: 0 2px !important;
+  }
+
+  .bkm-workspace .bkm-sheet-title-input.ant-input {
+    font-size: 0.86rem !important;
+    padding: 2px 6px !important;
+    text-align: left !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    letter-spacing: 0.02em !important;
+  }
+
+  .bkm-workspace .bkm-format-global-pill {
+    font-size: 9px !important;
+    padding: 2px 6px !important;
+    white-space: nowrap !important;
+    flex: 0 0 auto !important;
+  }
+
+  .bkm-workspace .bkm-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+  }
+
+  .bkm-workspace .bkm-kpi-card {
+    padding: 6px 9px !important;
+    border-radius: 10px !important;
+    gap: 1px !important;
+    box-shadow: 0 2px 8px rgba(0, 31, 31, 0.035) !important;
+  }
+
+  .bkm-workspace .bkm-kpi-card > span {
+    font-size: 9px !important;
+    letter-spacing: 0.04em !important;
+    line-height: 1.2 !important;
+  }
+
+  .bkm-workspace .bkm-kpi-card > strong {
+    font-size: 0.95rem !important;
+    line-height: 1.2 !important;
+  }
+
+  .bkm-workspace .bkm-kpi-card > small {
+    display: none !important;
+  }
+
+  .bkm-workspace .bkm-header-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    padding: 7px 8px !important;
+    border-radius: 12px !important;
+  }
+
+  .bkm-workspace .bkm-header-fields > label {
+    font-size: 9.5px !important;
+    gap: 2px !important;
+    line-height: 1.15 !important;
+  }
+
+  .bkm-workspace .bkm-header-fields .ant-input,
+  .bkm-workspace .bkm-header-fields .ant-select,
+  .bkm-workspace .bkm-header-fields .ant-select .ant-select-selector,
+  .bkm-workspace .bkm-header-fields input[type="date"] {
+    height: 36px !important;
+    min-height: 36px !important;
+    font-size: 12.5px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace .bkm-header-fields .ant-input,
+  .bkm-workspace .bkm-header-fields input[type="date"] {
+    padding: 4px 8px !important;
+  }
+
+  .bkm-workspace .bkm-input-toolbar,
+  .bkm-workspace .bkm-table-footer-bar {
+    padding: 6px 8px !important;
+    border-radius: 12px !important;
+    gap: 5px !important;
+  }
+
+  .bkm-workspace .bkm-input-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+    width: 100% !important;
+  }
+
+  .bkm-workspace .bkm-input-actions > .bkm-secondary-cta {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    min-height: 38px !important;
+    height: 38px !important;
+    padding: 4px 8px !important;
+    font-size: 12px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace .bkm-input-actions > .bkm-sync-actual-btn {
+    flex: 1 1 calc(100% - 46px) !important;
+    min-width: 0 !important;
+    min-height: 38px !important;
+    height: 38px !important;
+    padding: 4px 10px !important;
+    font-size: 12.5px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace button.bkm-icon-button,
+  .bkm-workspace .ant-btn.bkm-icon-button {
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace .bkm-input-actions .bkm-save-button {
+    width: 38px !important;
+    min-width: 38px !important;
+    height: 38px !important;
+    min-height: 38px !important;
+  }
+
+  .bkm-workspace button.bkm-icon-button svg,
+  .bkm-workspace .ant-btn.bkm-icon-button svg {
+    width: 17px !important;
+    height: 17px !important;
+  }
+
+  .bkm-workspace button.ua-info-btn {
+    width: 38px !important;
+    min-width: 38px !important;
+    height: 38px !important;
+    min-height: 38px !important;
+  }
+
+  .bkm-workspace .ua-info-popover {
+    left: auto !important;
+    right: 0 !important;
+    width: min(320px, calc(100vw - 24px)) !important;
+  }
+
+  .bkm-workspace .bkm-toolbar-status {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .bkm-workspace .bkm-toolbar-status .bkm-sync-badge {
+    display: none !important;
+  }
+
+  .bkm-workspace .bkm-table-footer-bar .bkm-secondary-cta {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 4px 9px !important;
+    font-size: 11.5px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace .bkm-table-footer-bar .ant-input {
+    height: 36px !important;
+    min-height: 36px !important;
+    flex: 1 1 130px !important;
+    width: auto !important;
+    font-size: 12px !important;
+  }
+
+  .bkm-workspace .bkm-data-panel,
+  .bkm-workspace .bkm-pdf-controls {
+    padding: 9px !important;
+    border-radius: 12px !important;
+    gap: 8px !important;
+  }
+
+  .bkm-workspace .bkm-pdf-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px !important;
+  }
+
+  .bkm-workspace .bkm-pdf-controls .ux-glass-trigger,
+  .bkm-workspace .bkm-data-toolbar input[type="date"],
+  .bkm-workspace .bkm-primary-cta,
+  .bkm-workspace .bkm-data-panel .bkm-secondary-cta {
+    min-height: 38px !important;
+    font-size: 12.5px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace .bkm-paper {
+    padding: 8px !important;
+    border-radius: 10px !important;
+  }
+
+  .bkm-workspace .bkm-sync-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px !important;
+  }
+
+  .bkm-workspace .bkm-sync-summary-grid > div {
+    padding: 7px 8px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace input[type="checkbox"] {
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+  }
+
+  .bkm-desktop-label {
+    display: none;
+  }
+
+  .bkm-mobile-label {
+    display: inline;
+  }
+}
+
+/* 360px - 640px Smartphone Field Safety (PRD Fase 5) */
+@media (max-width: 640px) {
+  .prd-qc-actions-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prd-home-identity {
+    padding: 14px;
+  }
+
+  .prd-home-greeting {
+    font-size: 21px !important;
+  }
+
+  .prd-org-children {
+    margin-left: 6px;
+    padding-left: 8px;
+  }
+
+  .prd-table-footer {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .prd-load-more-btn {
+    width: 100%;
+  }
+
+  .qc-wheel-sheet,
+  .qc-paper-calendar {
+    width: min(360px, calc(100vw - 20px));
+    max-width: calc(100vw - 20px);
+  }
+
+  .qc-form-shell .session-bar {
+    grid-template-columns: 1fr !important;
+  }
+
+  .qc-form-shell .form-actions {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+
+  .qc-form-shell .form-actions .ant-btn {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .qc-form-shell .unit-tab {
+    flex: 0 0 132px !important;
+    padding: 9px 12px !important;
+  }
+
+  .monthly-period-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .monthly-list-head-actions,
+  .monthly-entry-head-actions {
+    width: 100%;
+  }
+
+  .monthly-list-head-actions .monthly-primary-cta {
+    width: 100%;
+  }
+
+  .monthly-summary-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .monthly-save-actions .monthly-secondary-cta {
+    width: 100%;
+  }
+
+  /* Daily & Actual Plan 360px - 640px Smartphone Field Safety */
+  .plan-import-period-bar {
+    grid-template-columns: 1fr;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-single-form-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-single-form-actions button,
+  .plan-review-head-actions button,
+  .plan-draft-jump-footer button {
+    width: 100%;
+  }
+
+  .plan-review-head-actions {
+    width: 100%;
+  }
+
+  /* Pengambilan Material Smartphone Field Safety (<= 640px / 360px) */
+  .material-withdrawal-workspace .mw-sub-tabs.prd-page-tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .material-withdrawal-workspace .mw-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .material-withdrawal-workspace .mw-filter-grid,
+  .material-withdrawal-workspace .mw-quickfill-grid,
+  .material-withdrawal-workspace .mw-header-grid,
+  .material-withdrawal-workspace .mw-work-grid,
+  .material-withdrawal-workspace .mw-item-grid,
+  .material-withdrawal-workspace .mw-live-calc-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .material-withdrawal-workspace .mw-span-2 {
+    grid-column: auto;
+  }
+
+  .material-withdrawal-workspace .mw-toolbar-actions,
+  .material-withdrawal-workspace .mw-toolbar-right,
+  .material-withdrawal-workspace .mw-heading-actions {
+    width: 100%;
+  }
+
+  .material-withdrawal-workspace .mw-toolbar-right > button,
+  .material-withdrawal-workspace .mw-heading-actions > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  /* Rekap BKM 360px - 640px Smartphone Field Safety */
+  .bkm-workspace .bkm-pdf-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bkm-workspace .bkm-pdf-scale-box,
+  .bkm-workspace .bkm-pdf-toggles {
+    grid-column: 1 / -1;
+  }
+
+  .bkm-workspace .bkm-pdf-action-buttons {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    width: 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .mp-metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 390px) {
+  .qc-sidebar-content {
+    padding: 14px 12px 28px;
+  }
+
+  .ux-glass-menu {
+    max-width: calc(100vw - 20px);
+  }
+
+  .material-withdrawal-workspace .mw-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}

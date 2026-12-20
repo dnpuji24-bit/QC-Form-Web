@@ -1,0 +1,263 @@
+// Pure mapping from Rekap BKM rows to Actual Plan (daily_reports) payloads.
+export const BKM_SHIFT_VALUES = ['1', '2']
+
+const text = value => String(value ?? '').trim()
+const key = value => text(value).toUpperCase()
+const num = value => {
+  if (value === null || value === undefined || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+const cleanId = value => text(value).replace(/[^A-Za-z0-9_-]/g, '_')
+const validRowKey = value => /^[A-Za-z0-9_-]{1,64}$/.test(text(value))
+
+export function normalizeBkmShift(value) {
+  const raw = text(value)
+  if (!raw) return ''
+  const upper = raw.toUpperCase().replace(/\s+/g, ' ')
+  if (upper === '1' || upper === 'SHIFT 1' || upper === 'S1') return '1'
+  if (upper === '2' || upper === 'SHIFT 2' || upper === 'S2') return '2'
+  return raw.slice(0, 16)
+}
+
+export function bkmActualDocId(bkmDocId, rowKey) {
+  const docPart = cleanId(bkmDocId) || 'bkm'
+  const rowPart = cleanId(rowKey) || 'row'
+  return `bkmactual_${docPart}__${rowPart}`
+}
+
+export function ensureBkmRowKeys(rows = [], generateKey) {
+  const nextKey = generateKey || (() => {
+    const uuid = globalThis.crypto?.randomUUID?.()
+    if (uuid) return uuid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24)
+    return 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)
+  })
+  const used = new Set()
+  return (Array.isArray(rows) ? rows : []).map(row => {
+    let candidate = validRowKey(row?.rowKey) ? text(row.rowKey) : ''
+    if (!candidate || used.has(candidate)) {
+      do {
+        candidate = cleanId(nextKey()).slice(0, 64) || ('r_' + (used.size + 1))
+      } while (used.has(candidate))
+    }
+    used.add(candidate)
+    return { ...row, rowKey: candidate }
+  })
+}
+
+export function matchBkmMaterialsForRows(eligibleRows = [], materialEntries = []) {
+  const byRowIndex = new Map(eligibleRows.map(item => [item.rowIndex, []]))
+  for (const entry of Array.isArray(materialEntries) ? materialEntries : []) {
+    const pid = key(entry?.pid)
+    const name = text(entry?.name)
+    const unit = text(entry?.unit)
+    const qty = num(entry?.hi)
+    if (!pid || !name || !unit || qty === null || qty <= 0) continue
+
+    const entryWo = key(entry?.wo)
+    const entryBkm = key(entry?.bkm)
+    const pidMatches = eligibleRows.filter(item => key(item.candidate?.pid) === pid)
+    if (!pidMatches.length) continue
+
+    let best = pidMatches[0]
+    let bestScore = -1
+    for (const candidateRow of pidMatches) {
+      const rowWo = key(candidateRow.candidate?.wo)
+      const rowBkm = key(candidateRow.bkm)
+      let score = 0
+      if (entryBkm && rowBkm) {
+        if (entryBkm === rowBkm) score += 4
+        else score -= 2
+      }
+      if (entryWo && rowWo) {
+        if (entryWo === rowWo) score += 2
+        else score -= 1
+      }
+      if (score > bestScore) {
+        bestScore = score
+        best = candidateRow
+      }
+    }
+    byRowIndex.get(best.rowIndex)?.push({
+      code: text(entry?.code),
+      material: name,
+      unit,
+      totalMaterial: qty,
+    })
+  }
+
+  const out = new Map()
+  for (const item of eligibleRows) {
+    const rawList = byRowIndex.get(item.rowIndex) || []
+    const merged = new Map()
+    for (const mat of rawList) {
+      const matKey = JSON.stringify([key(mat.material), key(mat.unit)])
+      const prev = merged.get(matKey)
+      if (prev) {
+        prev.totalMaterial = Number((prev.totalMaterial + mat.totalMaterial).toFixed(4))
+        if (!prev.code && mat.code) prev.code = mat.code
+      } else {
+        merged.set(matKey, { ...mat })
+      }
+    }
+    const areaHa = Number(item.hi || 0)
+    out.set(
+      item.rowIndex,
+      [...merged.values()].map(mat => ({
+        material: mat.material,
+        ...(mat.code ? { code: mat.code } : {}),
+        dosePerHa: areaHa > 0 ? Number((mat.totalMaterial / areaHa).toFixed(4)) : 0,
+        doseUnit: mat.unit,
+        totalMaterial: mat.totalMaterial,
+        unit: mat.unit,
+      })),
+    )
+  }
+  return out
+}
+
+export function buildBkmActualPlan({
+  bkmDocId,
+  revision = 1,
+  date,
+  company = '',
+  number = '',
+  resolvedRows = [],
+  materialEntries = [],
+  username = '',
+  existingSyncedIds = [],
+}) {
+  const docId = text(bkmDocId)
+  const dateStr = text(date)
+  const companyCode = key(company)
+  const headerBkm = text(number)
+  const year = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? Number(dateStr.slice(0, 4)) : 0
+  const monthKey = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr.slice(0, 7) : ''
+
+  const eligible = []
+  const skipped = []
+  const usedRowKeys = new Set()
+
+  for (let rowIndex = 0; rowIndex < resolvedRows.length; rowIndex++) {
+    const row = resolvedRows[rowIndex]
+    const candidate = row?.candidate
+    if (!candidate) continue
+    const pid = key(candidate.pid)
+    const description = text(candidate.description || candidate.activity)
+    if (!pid || !description) {
+      skipped.push({ rowIndex, pid, description, reason: 'Paddock atau deskripsi belum lengkap' })
+      continue
+    }
+    if (candidate.conflict) {
+      skipped.push({ rowIndex, pid, description, reason: 'Sumber Actual tumpang tindih; rekonsiliasi dahulu' })
+      continue
+    }
+    const hi = num(row?.realization?.hi)
+    if (hi === null || hi <= 0) {
+      skipped.push({ rowIndex, pid, description, reason: 'HI kosong atau 0' })
+      continue
+    }
+    let rowKey = validRowKey(row?.rowKey) ? text(row.rowKey) : `row-${rowIndex + 1}`
+    if (usedRowKeys.has(rowKey)) rowKey = `${rowKey}-${rowIndex + 1}`
+    usedRowKeys.add(rowKey)
+
+    eligible.push({
+      rowIndex,
+      rowKey,
+      row,
+      candidate,
+      hi,
+      bkm: text(row?.bkm || headerBkm),
+    })
+  }
+
+  const materialMap = matchBkmMaterialsForRows(eligible, materialEntries)
+  const existingSet = new Set((existingSyncedIds || []).map(text).filter(Boolean))
+
+  const entries = eligible.map(item => {
+    const { rowIndex, rowKey, row, candidate, hi, bkm } = item
+    const actualDocId = bkmActualDocId(docId, rowKey)
+    const dailyPlanId = text(candidate.dailyPlanId)
+    const monthlyPlanLineId = text(candidate.monthlyPlanLineId)
+    const plannedDailyAreaHa = num(candidate.plannedDailyAreaHa) ?? 0
+    const hkRaw = row?.hkOverride !== undefined && row?.hkOverride !== null ? num(row.hkOverride) : num(candidate.hk)
+    const manpower = hkRaw !== null && hkRaw >= 0 ? hkRaw : 0
+    const shiftValue = normalizeBkmShift(row?.shift || candidate.shift) || '1'
+    const dailyVarianceHa = plannedDailyAreaHa > 0 ? Number((plannedDailyAreaHa - hi).toFixed(4)) : 0
+    const notes = [bkm ? `BKM ${bkm}` : '', text(row?.note)].filter(Boolean).join(' · ')
+    const isUpdate = existingSet.has(actualDocId)
+
+    return {
+      docId: actualDocId,
+      rowKey,
+      rowIndex,
+      isUpdate,
+      payload: {
+        actualReportId: actualDocId,
+        workGroupId: `BKM-${cleanId(docId)}`,
+        planningOrder: rowIndex + 1,
+        dailySourcePlanIdRaw: dailyPlanId,
+        sourceType: text(candidate.sourceType) || (monthlyPlanLineId ? 'MONTHLY' : 'ADHOC'),
+        dailyPlanId,
+        dailyLinkStatus: dailyPlanId ? 'LINKED' : 'NOT_FOUND',
+        monthlyPlanLineId,
+        monthlyLinkStatus: monthlyPlanLineId ? 'LINKED' : 'NOT_APPLICABLE',
+        date: dateStr,
+        year,
+        monthKey,
+        shift: shiftValue,
+        dailyShift: text(candidate.shift),
+        plannedShift: text(candidate.plannedShift),
+        woNumber: text(candidate.wo),
+        operationCode: text(candidate.operationCode),
+        coaCode: text(candidate.coaCode),
+        department: text(candidate.department),
+        activity: text(candidate.activity || candidate.description),
+        description: text(candidate.description),
+        paddockRaw: key(candidate.pid),
+        pid: key(candidate.pid),
+        actualAreaHa: hi,
+        areaUnit: text(candidate.uom) || 'Ha',
+        manpower,
+        unitName: '',
+        unitReady: 0,
+        unitStandby: 0,
+        unitBreakdown: 0,
+        foreman: text(candidate.foreman),
+        assistant: '',
+        notes,
+        materials: materialMap.get(rowIndex) || [],
+        plannedDailyAreaHa,
+        dailyVarianceHa,
+        companyCode: companyCode || key(candidate.company),
+        farm: text(candidate.farm),
+        masterPending: false,
+        sourceOrigin: 'BKM',
+        lastModifiedSource: 'BKM',
+        bkmDocId: docId,
+        bkmNumber: bkm,
+        bkmRowKey: rowKey,
+        bkmRevision: Number(revision) || 1,
+        status: 'final',
+        finalized: true,
+        deleted: false,
+        ...(username ? { updatedBy: username } : {}),
+      },
+    }
+  })
+
+  const activeIds = entries.map(entry => entry.docId)
+  const activeSet = new Set(activeIds)
+  const toCreate = entries.filter(entry => !entry.isUpdate)
+  const toUpdate = entries.filter(entry => entry.isUpdate)
+  const toSoftDelete = [...existingSet].filter(id => !activeSet.has(id))
+
+  return {
+    entries,
+    toCreate,
+    toUpdate,
+    toSoftDelete,
+    skipped,
+    activeIds,
+  }
+}

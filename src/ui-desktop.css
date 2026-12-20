@@ -1,0 +1,215 @@
+/* ==========================================================================
+ * QC Form Web — Desktop Web Stylesheet (ONLY Desktop >= 800px & Fine Pointer)
+ *
+ * All rules in this file are strictly scoped to desktop viewports or mouse/
+ * trackpad hover devices so desktop adjustments NEVER collide with or break
+ * Smartphone (`src/ui-mobile.css`) layouts.
+ * ========================================================================== */
+
+@media (min-width: 800px) {
+  .mp-metric-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .rose-pie-layout {
+    grid-template-columns: minmax(270px, 360px) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .qc-sidebar-shell {
+    grid-template-columns: 256px minmax(0, 1fr);
+  }
+
+  /* Form QC Desktop Grids */
+  .qc-form-shell .session-bar {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .qc-dashboard-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .qc-records-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .qc-settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .qc-form-shell .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* Compact, Sleek Desktop Web Controls in Form QC */
+  .qc-form-shell .session-bar input:not([type="checkbox"]):not([type="radio"]),
+  .qc-form-shell .session-bar .ant-input,
+  .qc-form-shell .session-bar .ux-glass-trigger,
+  .qc-form-shell .form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .form-grid .ux-glass-trigger,
+  .qc-form-shell .qc-daily-link-grid .ux-glass-trigger,
+  .qc-form-shell .filling-row input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .filling-row .ux-glass-trigger,
+  .qc-form-shell .material-card input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .hold-row-react input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-form-shell .downtime-row input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-records-page .qc-record-filters input:not([type="checkbox"]):not([type="radio"]),
+  .qc-records-page .qc-record-filters .ux-glass-trigger,
+  .cultivator-form .cultivator-identity input:not([type="checkbox"]):not([type="radio"]),
+  .cultivator-form .ux-glass-trigger,
+  .qc-settings-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .qc-settings-page .ux-glass-trigger {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+  }
+
+  .cultivator-choices button {
+    width: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    height: 34px !important;
+    border-radius: 9px !important;
+    font-size: 0.98rem !important;
+  }
+
+  /* Monthly Plan Desktop Grids & Compact Controls */
+  .monthly-period-bar {
+    grid-template-columns: minmax(180px, 230px) minmax(180px, 230px) minmax(0, 1fr);
+  }
+
+  .monthly-period-bar.monthly-period-bar-pdf {
+    grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) auto;
+  }
+
+  .monthly-period-company-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .monthly-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .monthly-import-kpi-strip {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .monthly-plan-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  .monthly-plan-workspace .ant-input,
+  .monthly-plan-workspace .ux-glass-trigger,
+  .monthly-plan-workspace input[readonly] {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    font-size: 13px !important;
+  }
+
+  .excel-export-menu button,
+  .section-head .excel-export-menu button {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 12px !important;
+    font-size: 13px !important;
+  }
+
+  /* Daily & Actual Plan Desktop Controls (>= 800px) */
+  :is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  :is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger,
+  :is(.daily-plan-workspace, .actual-plan-workspace) input[readonly] {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    font-size: 13px !important;
+  }
+
+  .plan-import-period-bar {
+    grid-template-columns: minmax(180px, 240px) minmax(160px, 220px);
+  }
+
+  /* Pengambilan Material Desktop Controls (>= 800px) */
+  .material-withdrawal-workspace .mw-filter-grid input,
+  .material-withdrawal-workspace .mw-filter-grid .ux-glass-trigger,
+  .material-withdrawal-workspace .mw-header-grid input,
+  .material-withdrawal-workspace .mw-header-grid .ux-glass-trigger,
+  .material-withdrawal-workspace .mw-work-grid input,
+  .material-withdrawal-workspace .mw-work-grid .ux-glass-trigger,
+  .material-withdrawal-workspace .mw-item-grid input {
+    min-height: 36px;
+    font-size: 13px;
+  }
+
+  /* Rekap BKM Desktop Grids & Compact Controls (>= 800px) */
+  .bkm-workspace .bkm-header-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .bkm-workspace .bkm-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .bkm-workspace .bkm-pdf-controls-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .bkm-workspace .bkm-pdf-controls .ux-glass-trigger,
+  .bkm-workspace .bkm-header-fields input[type="date"],
+  .bkm-workspace .bkm-data-toolbar input[type="date"] {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 11px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+  }
+
+  .bkm-desktop-label {
+    display: inline;
+  }
+
+  .bkm-mobile-label {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ux-bounce-glass:hover,
+  .ud-kpi-card:hover,
+  .ua-stat-card:hover,
+  .qc-records-kpi-card:hover,
+  .qc-section-jump-pill:hover,
+  .choice-group button:hover,
+  .excel-export-menu button:hover,
+  .monthly-activity-summary-card:hover,
+  .monthly-icon-action:hover,
+  .monthly-variety-chip:hover,
+  .monthly-add-work-button:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .prd-page-tab:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .plan-primary-cta:hover,
+  :is(.daily-plan-workspace, .actual-plan-workspace) .plan-secondary-cta:hover,
+  .material-withdrawal-workspace .prd-page-tab:hover,
+  .material-withdrawal-workspace .mw-kpi-card:hover,
+  .material-withdrawal-workspace .mw-qc-chip:hover,
+  .bkm-workspace .prd-page-tab:hover,
+  .bkm-workspace .bkm-kpi-card:hover,
+  .bkm-workspace .bkm-primary-cta:hover,
+  .bkm-workspace .bkm-secondary-cta:hover,
+  .bkm-workspace .bkm-sync-actual-btn:hover,
+  .bkm-workspace .bkm-icon-button:hover,
+  .daily-pid-add-bottom:hover,
+  .daily-quick-actual-btn:hover {
+    will-change: transform;
+  }
+
+  .ua-info-wrap:hover .ua-info-popover {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+  }
+}

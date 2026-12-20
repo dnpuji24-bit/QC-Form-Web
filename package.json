@@ -1,7 +1,7 @@
 {
   "name": "qc-form-web",
   "private": true,
-  "version": "48.5.3",
+  "version": "49.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",

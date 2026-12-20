@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   calculationsForNozzle,DROPLET_LABELS,manualPressureCalculation,findNozzleSpec,
   type NozzleSpec,type DropletClass,
@@ -10,6 +10,69 @@ type PressureMode='AUTO'|'MANUAL'
 const CLASSES:(DropletClass|'ANY')[]=['ANY','UC','XC','VC','C','M','F','VF']
 const format=(n:number,digits=2)=>Number.isFinite(n)?new Intl.NumberFormat('id-ID',{maximumFractionDigits:digits,minimumFractionDigits:digits}).format(n):'—'
 const nameFor=(code:DropletClass|null)=>code?DROPLET_LABELS[code]:'Belum terverifikasi'
+
+export function NozzleInfoTip({
+  label,
+  title,
+  compact = false,
+  align = 'left',
+  children,
+}: {
+  label: string
+  title?: string
+  compact?: boolean
+  align?: 'left' | 'right'
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onOutside = (event: MouseEvent | TouchEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onOutside)
+    document.addEventListener('touchstart', onOutside)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onOutside)
+      document.removeEventListener('touchstart', onOutside)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <span
+      ref={wrapRef}
+      className={`ua-info-wrap nozzle-info-wrap${open ? ' is-open' : ''}`}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        className={`ua-info-btn ux-bounce-glass${compact ? ' is-compact' : ''}`}
+        aria-label={label}
+        aria-expanded={open}
+        onClick={event => {
+          event.preventDefault()
+          event.stopPropagation()
+          setOpen(prev => !prev)
+        }}
+      >
+        i
+      </button>
+      <span className={`ua-info-popover nozzle-info-popover${align === 'right' ? ' is-align-right' : ''}`} role="tooltip">
+        {title && <strong className="nozzle-info-title">{title}</strong>}
+        <span className="nozzle-info-body">{children}</span>
+      </span>
+    </span>
+  )
+}
 
 export default function NozzleCalculatorPanel({resources,specs}:Props){
   const[nozzle,setNozzle]=useState('')
@@ -44,26 +107,49 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
   const boomWidth=spacing*count
   const areaPerHour=selected?selected.speedKmh*boomWidth/10:NaN
   const validSource=spec!==undefined
+  const barRangeText=`${Number.isFinite(minBar)?format(minBar,2):'—'}–${Number.isFinite(maxBar)?format(maxBar,2):'—'} bar`
   function selectMaster(name:string){setNozzle(name)}
 
   return <div className="panel nozzle-calc-panel">
-    <div className="section-head"><div><div className="eyebrow">KALKULATOR TRAKTOR SPRAY · MASTER DATA NOZZLE</div><h3>Debit, Droplet & Kecepatan Traktor</h3><p className="muted">Pilih nozzle, target water rate dan kelas droplet. Sistem mencari tekanan yang sesuai dan menghitung kecepatan untuk memenuhi L/ha.</p></div><span className="badge">{specs.reduce((total,item)=>total+item.points.length,0)} titik spesifikasi terunggah</span></div>
+    <div className="section-head">
+      <div>
+        <div className="eyebrow">KALKULATOR TRAKTOR SPRAY · MASTER DATA NOZZLE</div>
+        <div className="nozzle-title-row">
+          <h3>Debit, Droplet &amp; Kecepatan Traktor</h3>
+          <NozzleInfoTip label="Informasi cara kerja & sumber spesifikasi nozzle" title="Panduan & Sumber Spesifikasi">
+            <span>Pilih nozzle, target water rate, dan kelas droplet. Sistem mencari tekanan yang sesuai dan menghitung kecepatan untuk memenuhi L/ha.</span>
+            <span>Sumber: file spesifikasi nozzle Firestore{spec?.sourceFileName?' ('+spec.sourceFileName+')':''}{spec?.sourceSheet?' · sheet '+spec.sourceSheet:''}. Klasifikasi droplet tidak sama dengan diameter VMD numerik; kecepatan traktor menentukan water rate, bukan droplet. Validasi debit, tekanan boom, dan label bahan sebelum aplikasi.</span>
+          </NozzleInfoTip>
+        </div>
+      </div>
+      <span className="badge">{specs.reduce((total,item)=>total+item.points.length,0)} titik spesifikasi terunggah</span>
+    </div>
     <div className="nozzle-calc-grid">
-      <label>Nozzle digunakan
+      <label>
+        <span className="nozzle-label-row">
+          <span>Nozzle digunakan</span>
+          <NozzleInfoTip compact label="Informasi nozzle digunakan" title="Syarat Data Nozzle">
+            Hanya nozzle yang memiliki data upload tervalidasi yang dapat dihitung. Tambahkan data melalui Master Activity → Master Resource → Nozzle.
+          </NozzleInfoTip>
+        </span>
         <select value={chosenName} onChange={event=>selectMaster(event.target.value)}>
           {availableMaster.length>0&&<optgroup label="Master Nozzle aktif yang memiliki spesifikasi">{availableMaster.map(row=><option key={row.id} value={row.name}>{row.name}</option>)}</optgroup>}
           <optgroup label="Spesifikasi hasil upload">{specs.map(item=><option key={item.code} value={item.code}>{item.code} · {item.color}</option>)}</optgroup>
         </select>
-        <small>Hanya nozzle yang punya data upload tervalidasi yang dapat dihitung. Tambahkan data melalui Master Activity → Master Resource → Nozzle.</small>
       </label>
       <label>Water rate (L/ha)
         <input type="number" min="1" step="any" value={waterRate} onChange={e=>setWaterRate(e.target.value)}/>
       </label>
-      <label>Target kategori droplet
+      <label>
+        <span className="nozzle-label-row">
+          <span>Target kategori droplet</span>
+          <NozzleInfoTip compact align="right" label="Informasi kategori droplet" title="Kategori Droplet">
+            Hasil berupa kategori pabrikan, bukan ukuran VMD numerik (µm).
+          </NozzleInfoTip>
+        </span>
         <select value={targetDrop} onChange={e=>setTargetDrop(e.target.value as DropletClass|'ANY')}>
           {CLASSES.map(item=><option key={item} value={item}>{item==='ANY'?'Semua — cek droplet yang dihasilkan':item+' — '+DROPLET_LABELS[item]}</option>)}
         </select>
-        <small>Hasil berupa kategori pabrikan, bukan ukuran VMD numerik (µm).</small>
       </label>
       <label>Jarak nozzle (cm)
         <input type="number" min="1" step="0.1" value={spacingCm} onChange={e=>setSpacingCm(e.target.value)}/>
@@ -82,11 +168,22 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
       </label>
     </div>
     <div className="nozzle-pressure-control">
-      <div className="nozzle-pressure-head"><strong>Pengaturan tekanan</strong><div className="row-actions"><button type="button" className={pressureMode==='AUTO'?'active':''} aria-pressed={pressureMode==='AUTO'} onClick={()=>setPressureMode('AUTO')}>Otomatis</button><button type="button" className={pressureMode==='MANUAL'?'active':''} aria-pressed={pressureMode==='MANUAL'} onClick={()=>setPressureMode('MANUAL')}>Manual (bar)</button></div></div>
-      {pressureMode==='MANUAL'?<label>Tekanan aktual yang digunakan (bar) — wajib diisi
-        <input type="number" min={minBar} max={maxBar} step="any" placeholder="Contoh: 4" value={manualBar} onChange={e=>setManualBar(e.target.value)}/>
-        <small>Rentang tabel terunggah: {Number.isFinite(minBar)?format(minBar,2):'—'}–{Number.isFinite(maxBar)?format(maxBar,2):'—'} bar. Tekanan selain titik tabel hanya menghasilkan estimasi debit, bukan kategori droplet.</small>
-      </label>:<p className="muted">Otomatis mencari tekanan dari tabel upload yang sesuai kategori droplet dan rentang kecepatan. Prioritas mendekati kecepatan preferensi.</p>}
+      <div className="nozzle-pressure-head">
+        <div className="nozzle-title-row">
+          <strong>Pengaturan tekanan</strong>
+          <NozzleInfoTip compact label="Informasi pengaturan tekanan" title="Mode Tekanan">
+            <span><strong>Otomatis:</strong> mencari tekanan dari tabel upload sesuai kategori droplet &amp; rentang kecepatan (prioritas mendekati kecepatan preferensi).</span>
+            <span><strong>Manual:</strong> rentang tabel terunggah {barRangeText}. Tekanan di luar titik tabel hanya menghasilkan estimasi debit, bukan kategori droplet.</span>
+          </NozzleInfoTip>
+        </div>
+        <div className="row-actions">
+          <button type="button" className={pressureMode==='AUTO'?'active':''} aria-pressed={pressureMode==='AUTO'} onClick={()=>setPressureMode('AUTO')}>Otomatis</button>
+          <button type="button" className={pressureMode==='MANUAL'?'active':''} aria-pressed={pressureMode==='MANUAL'} onClick={()=>setPressureMode('MANUAL')}>Manual (bar)</button>
+        </div>
+      </div>
+      {pressureMode==='MANUAL'&&<label>Tekanan aktual (bar)
+        <input type="number" min={minBar} max={maxBar} step="any" placeholder={`Contoh: 4 (${barRangeText})`} value={manualBar} onChange={e=>setManualBar(e.target.value)}/>
+      </label>}
     </div>
 
     {!valid&&<div className="alert danger">Isi water rate, jarak nozzle, jumlah nozzle, dan rentang kecepatan dengan angka valid. Maksimum harus lebih besar atau sama dengan minimum.</div>}
@@ -98,7 +195,12 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
     {manualRow&&manualRow.source==='estimasi debit'&&<div className="alert">Debit/kecepatan berikut merupakan <strong>estimasi berdasarkan Q ∝ √P</strong>. Kategori droplet pada tekanan {format(bar,2)} bar tidak tersedia di tabel, sehingga tidak dapat dipastikan dari data ini.</div>}
 
     {selected&&valid&&<div className="nozzle-result">
-      <div className="nozzle-result-label">{pressureMode==='AUTO'?'KOMBINASI TABEL PALING SESUAI':'HASIL TEKANAN MANUAL'}</div>
+      <div className="nozzle-result-label nozzle-title-row">
+        <span>{pressureMode==='AUTO'?'KOMBINASI TABEL PALING SESUAI':'HASIL TEKANAN MANUAL'}</span>
+        <NozzleInfoTip compact label="Informasi rumus kecepatan" title="Rumus Kecepatan">
+          Kecepatan = (600 × debit per nozzle L/menit) ÷ (water rate L/ha × jarak nozzle meter). Hasil teoritis tanpa overlap, slip, refill, atau efisiensi lapangan.
+        </NozzleInfoTip>
+      </div>
       <div className="nozzle-result-stats">
         <div><span>Tekanan</span><strong>{format(selected.bar,2)} <small>bar</small></strong></div>
         <div><span>Droplet</span><strong>{selected.droplet||'—'} <small>{nameFor(selected.droplet)}</small></strong></div>
@@ -109,16 +211,20 @@ export default function NozzleCalculatorPanel({resources,specs}:Props){
         <div><span>Kapasitas teoritis</span><strong>{format(areaPerHour,2)} <small>ha/jam</small></strong></div>
         <div><span>Kesesuaian kecepatan</span><strong className={selected.inSpeedRange?'nozzle-okay':'nozzle-warning'}>{selected.inSpeedRange?'Dalam rentang':'Di luar rentang'}</strong></div>
       </div>
-      <small className="nozzle-result-formula">Kecepatan = (600 × debit per nozzle L/menit) ÷ (water rate L/ha × jarak nozzle meter). Hasil teoritis tanpa overlap, slip, refill atau efisiensi lapangan.</small>
     </div>}
 
     {validSource&&valid&&rows.length>0&&<div className="nozzle-candidate-table">
-      <div className="section-head"><div><h4>Alternatif tekanan pada nozzle {spec?.code}</h4><p className="muted">Seluruh titik tekanan sesuai file upload; kecepatan dihitung dari water rate dan spacing yang Anda masukkan.</p></div></div>
+      <div className="section-head">
+        <div className="nozzle-title-row">
+          <h4>Alternatif tekanan pada nozzle {spec?.code}</h4>
+          <NozzleInfoTip compact label="Informasi alternatif tekanan" title="Alternatif Tekanan">
+            Seluruh titik tekanan sesuai file upload; kecepatan dihitung dari water rate dan jarak nozzle yang Anda masukkan.
+          </NozzleInfoTip>
+        </div>
+      </div>
       <div className="table-wrap"><table><thead><tr><th>Tekanan</th><th>Debit/nozzle</th><th>Droplet</th><th>Kecepatan</th><th>Rentang</th><th>Pilih tekanan</th></tr></thead><tbody>
         {rows.map(row=><tr key={row.bar} className={selected?.source==='tabel'&&selected.bar===row.bar?'nozzle-row-chosen':''}><td>{format(row.bar,1)} bar</td><td>{format(row.flow,2)} L/min</td><td><strong>{row.droplet}</strong><small>{nameFor(row.droplet)}</small></td><td>{format(row.speedKmh,2)} km/jam</td><td>{row.inSpeedRange?'Sesuai':'Di luar'}</td><td><button type="button" onClick={()=>{setPressureMode('MANUAL');setManualBar(String(row.bar))}}>Gunakan</button></td></tr>)}
       </tbody></table></div>
     </div>}
-
-    <div className="nozzle-source-caption">Sumber: file spesifikasi nozzle yang diunggah ke Firestore{spec?.sourceFileName?' ('+spec.sourceFileName+')':''}{spec?.sourceSheet?' · sheet '+spec.sourceSheet:''}. Klasifikasi droplet tidak sama dengan diameter VMD numerik. Kecepatan traktor menentukan water rate, bukan droplet. Validasi debit, tekanan boom dan label bahan sebelum aplikasi.</div>
   </div>
 }

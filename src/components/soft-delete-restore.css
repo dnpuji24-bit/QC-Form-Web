@@ -1,0 +1,217 @@
+/*
+ * Per-module Owner-only Soft-Delete Restore Panel (Option B).
+ * Uses PRD design tokens exclusively (no raw hex/rgb colors), >=44px touch targets,
+ * comfortable 360px layout, and full high-contrast mode support.
+ */
+
+.sd-restore-panel {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: var(--radius-kartu);
+  border: 1px solid var(--garis);
+  background: var(--permukaan);
+  color: var(--teks);
+  overflow-x: clip;
+}
+
+.sd-restore-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sd-restore-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sd-restore-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--teks);
+}
+
+.sd-restore-subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--teks-lembut);
+}
+
+.sd-restore-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sd-restore-toggle-btn,
+.sd-restore-action-btn,
+.sd-restore-confirm-btn,
+.sd-restore-cancel-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-tombol);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sd-restore-toggle-btn {
+  border: 1px solid var(--hijau-utama);
+  background: var(--hijau-lembut);
+  color: var(--hijau-gelap);
+}
+
+.sd-restore-action-btn {
+  border: 1px solid var(--hijau-utama);
+  background: var(--permukaan);
+  color: var(--hijau-gelap);
+}
+
+.sd-restore-confirm-btn {
+  border: 1px solid var(--hijau-gelap);
+  background: var(--hijau-utama);
+  color: var(--permukaan);
+}
+
+.sd-restore-cancel-btn {
+  border: 1px solid var(--garis);
+  background: var(--latar);
+  color: var(--teks);
+}
+
+.sd-restore-refresh-btn.yin-refresh-button {
+  min-height: 44px !important;
+  padding: 8px 14px !important;
+}
+
+.sd-restore-status {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--garis);
+  background: var(--latar);
+  color: var(--teks);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.sd-restore-status.is-warning {
+  border-color: var(--kuning-matahari);
+  background: var(--kuning-lembut);
+  color: var(--kuning-teks);
+}
+
+.sd-restore-status.is-error {
+  border-color: var(--merah);
+  background: var(--merah-lembut);
+  color: var(--merah);
+}
+
+.sd-restore-status.is-success {
+  border-color: var(--hijau-utama);
+  background: var(--hijau-lembut);
+  color: var(--hijau-gelap);
+}
+
+.sd-restore-body {
+  margin-top: 12px;
+}
+
+.sd-restore-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sd-restore-snapshot {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.82rem;
+  color: var(--teks-lembut);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sd-restore-form {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hijau-utama);
+  background: var(--latar);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sd-restore-form-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--teks);
+}
+
+.sd-restore-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--teks);
+}
+
+.sd-restore-form input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--garis);
+  background: var(--permukaan);
+  color: var(--teks);
+  font-size: 0.92rem;
+  box-sizing: border-box;
+}
+
+.sd-restore-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+html[data-contrast="high"] .sd-restore-panel,
+html[data-contrast="high"] .sd-restore-status,
+html[data-contrast="high"] .sd-restore-form {
+  border-width: 2px;
+}
+
+html[data-contrast="high"] .sd-restore-subtitle,
+html[data-contrast="high"] .sd-restore-snapshot {
+  color: var(--teks);
+}
+
+@media (max-width: 480px) {
+  .sd-restore-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sd-restore-head-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sd-restore-toggle-btn,
+  .sd-restore-refresh-btn.yin-refresh-button,
+  .sd-restore-confirm-btn,
+  .sd-restore-cancel-btn {
+    width: 100% !important;
+    justify-content: center;
+  }
+
+  .sd-restore-form input {
+    font-size: 16px;
+  }
+}

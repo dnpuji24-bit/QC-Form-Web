@@ -1,0 +1,755 @@
+/* ==========================================================================
+ * QC Form Web — Daily Plan & Actual Plan Modern UI/UX Stylesheet (Shared Base)
+ *
+ * Covers all 4 sub-menus for BOTH Daily Plan and Actual Plan:
+ * - Daily per Tanggal / Actual per Tanggal
+ * - Input Daily / Input Actual Plan
+ * - Periksa Hasil Plan (N) / Periksa Hasil Actual (N)
+ * - Update / Import Excel
+ *
+ * Preserves Shift 1 (daylight warm cream) & Shift 2 (dark emerald night) scenes.
+ * Desktop-only (>= 800px) rules live in src/ui-desktop.css.
+ * Smartphone-only (<= 799px) rules live in src/ui-mobile.css.
+ * ========================================================================== */
+
+.daily-plan-workspace,
+.actual-plan-workspace {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* --- Sub-Menu Emerald Pill Bar (.plan-sub-tabs) --- */
+.daily-plan-workspace .plan-sub-tabs.prd-page-tabs,
+.actual-plan-workspace .plan-sub-tabs.prd-page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 2px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(246, 245, 241, 0.88));
+  box-shadow: 0 4px 14px rgba(0, 31, 31, 0.04);
+}
+
+.daily-plan-workspace .plan-sub-tabs .prd-page-tab,
+.actual-plan-workspace .plan-sub-tabs .prd-page-tab {
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted, #455252);
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.daily-plan-workspace .plan-sub-tabs .prd-page-tab:hover:not(:disabled),
+.actual-plan-workspace .plan-sub-tabs .prd-page-tab:hover:not(:disabled) {
+  background: #eefaf3;
+  border-color: rgba(4, 102, 69, 0.22);
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.daily-plan-workspace .plan-sub-tabs .prd-page-tab.is-active,
+.actual-plan-workspace .plan-sub-tabs .prd-page-tab.is-active {
+  background: var(--color-positive-soft, #c4f5db);
+  border-color: rgba(4, 102, 69, 0.36);
+  color: var(--color-primary, #046645);
+  box-shadow: 0 4px 12px rgba(4, 102, 69, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+/* --- Shared Heading, Eyebrow Pill & Count Badge --- */
+.plan-modern-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plan-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-eyebrow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary-active, #0f4d38);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.plan-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--color-text-muted, #455252);
+  border: 1px solid rgba(4, 102, 69, 0.18);
+}
+
+.plan-scene[data-plan-scene="2"] .plan-eyebrow-pill {
+  background: rgba(157, 225, 189, 0.18);
+  color: #b7f5d8;
+  border: 1px solid rgba(157, 225, 189, 0.32);
+}
+
+.plan-scene[data-plan-scene="2"] .plan-count-badge {
+  background: rgba(25, 50, 40, 0.78);
+  color: #d6efe2;
+  border-color: rgba(157, 225, 189, 0.28);
+}
+
+.plan-list-header,
+.plan-subpanel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.plan-subpanel-header h2 {
+  margin: 2px 0 0;
+  color: var(--color-text, #001f1f);
+  letter-spacing: -0.015em;
+}
+
+/* --- Unified Liquid Glass Action Buttons (Immune to .section-head button) --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) button.plan-primary-cta,
+:is(.daily-plan-workspace, .actual-plan-workspace) .section-head button.plan-primary-cta,
+:is(.daily-plan-workspace, .actual-plan-workspace) .plan-section-title button.plan-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, var(--color-primary, #046645) 0%, #0b8058 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(4, 102, 69, 0.22);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) button.plan-primary-cta:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 20px rgba(4, 102, 69, 0.28);
+  filter: brightness(1.04);
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) button.plan-primary-cta svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) button.plan-secondary-cta,
+:is(.daily-plan-workspace, .actual-plan-workspace) .section-head button.plan-secondary-cta,
+:is(.daily-plan-workspace, .actual-plan-workspace) .plan-section-title button.plan-secondary-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(246, 245, 241, 0.85)) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 31, 31, 0.04);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) button.plan-secondary-cta:hover:not(:disabled) {
+  border-color: var(--color-primary, #046645) !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) button.plan-danger-cta,
+:is(.daily-plan-workspace, .actual-plan-workspace) .section-head button.plan-danger-cta,
+:is(.daily-plan-workspace, .actual-plan-workspace) .plan-section-title button.plan-danger-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(184, 37, 47, 0.32) !important;
+  background: linear-gradient(135deg, rgba(255, 245, 246, 0.96), rgba(252, 232, 235, 0.9)) !important;
+  color: #b8252f !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) button.plan-danger-cta:hover:not(:disabled) {
+  border-color: #b8252f !important;
+  background: #fce7ea !important;
+}
+
+/* Shift 2 (Dark Emerald Night Scene) CTA adjustments */
+.plan-scene[data-plan-scene="2"] button.plan-primary-cta {
+  border-color: rgba(157, 225, 189, 0.65) !important;
+  background: linear-gradient(135deg, #9de1bd 0%, #73d3a4 100%) !important;
+  color: #08271a !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+}
+
+.plan-scene[data-plan-scene="2"] button.plan-secondary-cta {
+  border-color: rgba(157, 225, 189, 0.34) !important;
+  background: linear-gradient(135deg, rgba(35, 62, 51, 0.92), rgba(21, 41, 33, 0.94)) !important;
+  color: #e6f9ef !important;
+}
+
+.plan-scene[data-plan-scene="2"] button.plan-secondary-cta:hover:not(:disabled) {
+  border-color: #9de1bd !important;
+  background: rgba(45, 81, 66, 0.96) !important;
+  color: #ffffff !important;
+}
+
+.plan-scene[data-plan-scene="2"] button.plan-danger-cta {
+  border-color: rgba(255, 180, 186, 0.42) !important;
+  background: rgba(96, 44, 54, 0.88) !important;
+  color: #ffd6d8 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-quick-actual-btn {
+  border-color: rgba(157, 225, 189, 0.65) !important;
+  background: linear-gradient(135deg, #9de1bd 0%, #6dd1a0 100%) !important;
+  color: #08271a !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-pill-btn {
+  border-color: rgba(157, 225, 189, 0.32);
+  background: rgba(30, 54, 44, 0.9);
+  color: #dff7eb;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-pill-btn:hover {
+  border-color: #9de1bd;
+  background: rgba(42, 76, 62, 0.96);
+}
+
+/* --- Glossy Liquid Glass Inputs & Dropdowns (Light / Shift 1) --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+:is(.daily-plan-workspace, .actual-plan-workspace) textarea:not([readonly]),
+:is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger {
+  min-height: 38px !important;
+  padding: 6px 11px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(246, 245, 241, 0.82) 100%) !important;
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(0, 31, 31, 0.04) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--color-text, #001f1f) !important;
+  transition: border-color 180ms ease, box-shadow 200ms ease, background-color 180ms ease;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]):hover,
+:is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger:hover {
+  border-color: rgba(4, 102, 69, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 6px 16px rgba(4, 102, 69, 0.1) !important;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]):focus,
+:is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger.is-open,
+:is(.daily-plan-workspace, .actual-plan-workspace) input.ux-glass-input.is-open {
+  border-color: var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(236, 253, 243, 0.92) 100%) !important;
+  box-shadow: 0 0 0 3px rgba(51, 184, 140, 0.2), 0 8px 20px rgba(4, 102, 69, 0.12) !important;
+  outline: none !important;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) input[readonly] {
+  min-height: 38px !important;
+  padding: 6px 11px !important;
+  border-radius: 10px !important;
+  border: 1px dashed rgba(4, 102, 69, 0.24) !important;
+  background: rgba(244, 246, 243, 0.85) !important;
+  color: var(--color-text-muted, #455252) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+/* --- Glossy Shift 2 Dark Emerald Glass Inputs & Triggers --- */
+.plan-scene[data-plan-scene="2"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+.plan-scene[data-plan-scene="2"] textarea:not([readonly]),
+.plan-scene[data-plan-scene="2"] .ux-glass-trigger {
+  border: 1px solid rgba(157, 225, 189, 0.34) !important;
+  background: linear-gradient(135deg, rgba(38, 66, 54, 0.92) 0%, rgba(22, 41, 33, 0.95) 100%) !important;
+  color: #effbf4 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 12px rgba(0, 0, 0, 0.28) !important;
+}
+
+.plan-scene[data-plan-scene="2"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]):hover,
+.plan-scene[data-plan-scene="2"] .ux-glass-trigger:hover {
+  border-color: rgba(157, 225, 189, 0.62) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px rgba(0, 0, 0, 0.36) !important;
+}
+
+.plan-scene[data-plan-scene="2"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]):focus,
+.plan-scene[data-plan-scene="2"] .ux-glass-trigger.is-open,
+.plan-scene[data-plan-scene="2"] input.ux-glass-input.is-open {
+  border-color: #9de1bd !important;
+  background: linear-gradient(135deg, rgba(44, 78, 63, 0.96) 0%, rgba(25, 48, 39, 0.98) 100%) !important;
+  box-shadow: 0 0 0 3px rgba(157, 225, 189, 0.26), 0 8px 22px rgba(0, 0, 0, 0.4) !important;
+}
+
+.plan-scene[data-plan-scene="2"] input[readonly] {
+  border: 1px dashed rgba(157, 225, 189, 0.3) !important;
+  background: rgba(24, 44, 36, 0.72) !important;
+  color: #cde3d7 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .ux-glass-trigger.is-placeholder {
+  color: #b4cfc1 !important;
+}
+
+/* Floating Liquid Glass Menu in Shift 2 Dark Scene */
+.ux-glass-menu.is-dark-scene {
+  border-color: rgba(157, 225, 189, 0.34) !important;
+  background: linear-gradient(160deg, rgba(22, 46, 37, 0.97) 0%, rgba(12, 27, 22, 0.98) 100%) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  color: #effbf4 !important;
+}
+
+.ux-glass-menu.is-dark-scene .ux-glass-option {
+  color: #effbf4 !important;
+}
+
+.ux-glass-menu.is-dark-scene .ux-glass-option strong {
+  color: #effbf4 !important;
+}
+
+.ux-glass-menu.is-dark-scene .ux-glass-option-meta,
+.ux-glass-menu.is-dark-scene .ux-glass-empty {
+  color: #b6d1c3 !important;
+}
+
+.ux-glass-menu.is-dark-scene .ux-glass-option:hover,
+.ux-glass-menu.is-dark-scene .ux-glass-option.is-selected {
+  background: rgba(157, 225, 189, 0.18) !important;
+  color: #ffffff !important;
+}
+
+.ux-glass-menu.is-dark-scene .ux-glass-check {
+  color: #9de1bd !important;
+}
+
+/* --- Compact Checkboxes across Daily & Actual Plan --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) input[type="checkbox"] {
+  flex: 0 0 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  min-width: 15px !important;
+  min-height: 15px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 4px !important;
+  accent-color: var(--color-primary, #046645);
+  cursor: pointer;
+}
+
+.plan-scene[data-plan-scene="2"] input[type="checkbox"] {
+  accent-color: #9de1bd;
+}
+
+/* --- Crisp Compact 32x32 Icon Action Buttons --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  border-radius: 9px !important;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action svg {
+  width: 15px;
+  height: 15px;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+/* --- Draft Jump Footer Card inside Input Daily / Input Actual --- */
+.plan-draft-jump-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(4, 102, 69, 0.24);
+  background: linear-gradient(135deg, rgba(238, 250, 243, 0.92), rgba(255, 255, 255, 0.88));
+}
+
+.plan-draft-jump-footer > div {
+  display: grid;
+  gap: 2px;
+}
+
+.plan-draft-jump-footer strong {
+  font-size: 13.5px;
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.plan-draft-jump-footer small {
+  font-size: 12px;
+  color: var(--color-text-muted, #455252);
+}
+
+.plan-scene[data-plan-scene="2"] .plan-draft-jump-footer {
+  border-color: rgba(157, 225, 189, 0.34);
+  background: linear-gradient(135deg, rgba(24, 52, 41, 0.9), rgba(16, 35, 28, 0.92));
+}
+
+.plan-scene[data-plan-scene="2"] .plan-draft-jump-footer strong {
+  color: #b7f5d8;
+}
+
+.plan-scene[data-plan-scene="2"] .plan-draft-jump-footer small {
+  color: #c5ded1;
+}
+
+/* --- Form Actions & Review Header Actions --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) .daily-single-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--scene-border, rgba(4, 102, 69, 0.16));
+}
+
+.plan-review-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-scene .daily-draft-summary.actual-saved-kpi-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+}
+
+/* --- Update / Import Excel Panel Cards (Daily & Actual) --- */
+.plan-import-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.plan-import-exchange-card,
+.plan-import-upload-card {
+  border-radius: 18px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  box-shadow: var(--shadow-card);
+  margin-top: 0;
+}
+
+.plan-import-period-bar {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(160px, 220px);
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+
+.plan-period-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+}
+
+.plan-period-chip {
+  display: grid;
+  gap: 2px;
+  padding: 7px 13px;
+  border-radius: 12px;
+  border: 1px solid #b7e8cf;
+  background: #eefaf3;
+  min-height: 38px;
+  align-content: center;
+}
+
+.plan-period-chip span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.plan-period-chip strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--color-primary, #046645);
+}
+
+.plan-import-exchange-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle, #ebe7e1);
+}
+
+.plan-import-panel .plan-period-export-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid #0b6d3c !important;
+  background: linear-gradient(135deg, #107c41 0%, #0d6936 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(16, 124, 65, 0.22);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+.plan-import-panel .plan-period-export-trigger:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 8px 18px rgba(16, 124, 65, 0.28);
+}
+
+.plan-upload-label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+}
+
+.plan-import-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+}
+
+.plan-kpi-card {
+  display: grid;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  box-shadow: var(--shadow-card);
+}
+
+.plan-kpi-card > span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-subtle, #6a7878);
+}
+
+.plan-kpi-card > strong {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--color-text, #001f1f);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Share to WhatsApp Buttons (Daily per Tanggal & Preview Modal) --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn,
+:is(.daily-plan-workspace, .actual-plan-workspace) .section-head button.daily-wa-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 10px;
+  border: 1px solid #128c45 !important;
+  background: linear-gradient(135deg, #1ea855 0%, #128c45 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(18, 140, 69, 0.24);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 8px 18px rgba(18, 140, 69, 0.3);
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn svg,
+.daily-shift-wa-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+}
+
+.daily-shift-title-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daily-shift-wa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(18, 140, 69, 0.34) !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: #117a3d !important;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 160ms ease, border-color 160ms ease;
+}
+
+.daily-shift-wa-btn:hover:not(:disabled) {
+  background: #e6faee !important;
+  border-color: #128c45 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-shift-wa-btn {
+  border-color: rgba(157, 225, 189, 0.42) !important;
+  background: rgba(20, 48, 37, 0.88) !important;
+  color: #b7f5d8 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-shift-wa-btn:hover:not(:disabled) {
+  background: rgba(31, 74, 56, 0.96) !important;
+  border-color: #9de1bd !important;
+}
+
+/* --- High-Contrast Accessibility Overrides (PRD Fase 4) --- */
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-sub-tabs.prd-page-tabs,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-import-exchange-card,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-import-upload-card,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-kpi-card,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-draft-jump-footer {
+  background: #ffffff !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+  color: #000000 !important;
+}
+
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-sub-tabs .prd-page-tab.is-active {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border-color: #000000 !important;
+}
+
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) button.plan-primary-cta,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) :is(button, a).daily-wa-share-btn,
+html[data-contrast="high"] .plan-import-panel .plan-period-export-trigger {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) button.plan-secondary-cta,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .daily-shift-wa-btn,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action,
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .ux-glass-trigger {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .ux-glass-menu.is-dark-scene {
+  background: #000000 !important;
+  border: 2px solid #ffffff !important;
+  color: #ffffff !important;
+}
+
+/* --- Actual Plan Source Badges (.plan-status--bkm) --- */
+.plan-status.plan-status--bkm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: linear-gradient(135deg, #d1fae5, #ccfbf1);
+  color: #0f766e;
+  border: 1px solid rgba(15, 118, 110, 0.34);
+}
+
+.plan-scene[data-plan-scene="2"] .plan-status.plan-status--bkm {
+  background: rgba(20, 83, 65, 0.88);
+  color: #a7f3d0;
+  border-color: rgba(110, 231, 183, 0.45);
+}
+
+html[data-contrast="high"] .plan-status.plan-status--bkm {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}

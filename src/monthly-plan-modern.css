@@ -1,0 +1,1112 @@
+/* ==========================================================================
+ * QC Form Web — Monthly Plan Modern UI/UX Stylesheet (Shared Base Layer)
+ *
+ * Covers all 5 Monthly Plan sub-menus:
+ * - Plan per Periode (.monthly-period-list)
+ * - ＋ Tambah Pekerjaan (.monthly-plan-entry)
+ * - Update / Import Excel (.monthly-import-panel)
+ * - Sinkron Master (.monthly-sync-panel)
+ * - Laporan PDF (.monthly-pdf-panel)
+ *
+ * Desktop-only (>= 800px) rules live in src/ui-desktop.css.
+ * Smartphone-only (<= 799px) rules live in src/ui-mobile.css.
+ * ========================================================================== */
+
+/* --- Sub-Menu Pill Bar (.monthly-sub-tabs) --- */
+.monthly-plan-workspace {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.monthly-plan-workspace .monthly-sub-tabs.prd-page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 2px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(246, 245, 241, 0.88));
+  box-shadow: 0 4px 14px rgba(0, 31, 31, 0.04);
+}
+
+.monthly-plan-workspace .monthly-sub-tabs .prd-page-tab {
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted, #455252);
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.monthly-plan-workspace .monthly-sub-tabs .prd-page-tab:hover:not(:disabled) {
+  background: #eefaf3;
+  border-color: rgba(4, 102, 69, 0.22);
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.monthly-plan-workspace .monthly-sub-tabs .prd-page-tab.is-active {
+  background: var(--color-positive-soft, #c4f5db);
+  border-color: rgba(4, 102, 69, 0.36);
+  color: var(--color-primary, #046645);
+  box-shadow: 0 4px 12px rgba(4, 102, 69, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+/* --- Shared Monthly Heading & Eyebrow Pill --- */
+.monthly-heading-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.monthly-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.monthly-eyebrow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary-active, #0f4d38);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.monthly-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #f2f0ec;
+  color: var(--color-text-muted, #455252);
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+}
+
+.monthly-list-header,
+.monthly-entry-header,
+.monthly-subpanel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.monthly-list-header h3,
+.monthly-entry-header h2,
+.monthly-subpanel-header h2 {
+  margin: 2px 0 0;
+  color: var(--color-text, #001f1f);
+  letter-spacing: -0.015em;
+}
+
+.monthly-list-head-actions,
+.monthly-entry-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* --- Primary / Secondary / Excel / PDF Action Buttons --- */
+.monthly-plan-workspace .monthly-primary-cta,
+.monthly-plan-workspace .section-head button.monthly-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, var(--color-primary, #046645) 0%, #0b8058 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(4, 102, 69, 0.22);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+.monthly-plan-workspace .monthly-primary-cta:hover:not(:disabled),
+.monthly-plan-workspace .section-head button.monthly-primary-cta:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 20px rgba(4, 102, 69, 0.28);
+  filter: brightness(1.03);
+}
+
+.monthly-plan-workspace .monthly-secondary-cta,
+.monthly-plan-workspace .section-head button.monthly-secondary-cta,
+.monthly-plan-workspace .monthly-pdf-trigger,
+.monthly-plan-workspace .section-head button.monthly-pdf-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(246, 245, 241, 0.85)) !important;
+  color: var(--color-primary-active, #0f4d38) !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 31, 31, 0.04);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+.monthly-plan-workspace .monthly-excel-trigger,
+.monthly-plan-workspace .section-head button.monthly-excel-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid #0b6d3c !important;
+  background: linear-gradient(135deg, #107c41 0%, #0d6936 100%) !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(16, 124, 65, 0.22);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+}
+
+.monthly-plan-workspace .monthly-excel-trigger:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 8px 18px rgba(16, 124, 65, 0.28);
+}
+
+.monthly-plan-workspace .monthly-secondary-cta:hover:not(:disabled),
+.monthly-plan-workspace .monthly-pdf-trigger:hover:not(:disabled) {
+  border-color: var(--color-primary, #046645) !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.monthly-excel-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+/* --- Moved Excel Exchange Card inside Update / Import Excel --- */
+.monthly-import-exchange-card {
+  border-radius: 18px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  box-shadow: var(--shadow-card);
+}
+
+.monthly-import-period-bar {
+  margin-bottom: 14px;
+}
+
+.monthly-import-exchange-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle, #ebe7e1);
+}
+
+/* --- Period Selector Card --- */
+.monthly-period-bar-card.panel {
+  margin-top: 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  box-shadow: var(--shadow-card);
+}
+
+.monthly-period-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.monthly-period-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+}
+
+.monthly-period-badge,
+.monthly-period-chip {
+  display: grid;
+  gap: 2px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  border: 1px solid #b7e8cf;
+  background: #eefaf3;
+  min-height: 40px;
+  align-content: center;
+}
+
+.monthly-period-badge span,
+.monthly-period-chip span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.monthly-period-badge strong,
+.monthly-period-chip strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--color-primary, #046645);
+}
+
+/* --- Unified Glossy Liquid Glass Inputs & Dropdowns across Monthly Plan --- */
+.monthly-plan-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+.monthly-plan-workspace textarea:not([readonly]),
+.monthly-plan-workspace .ant-input,
+.monthly-plan-workspace .ux-glass-trigger {
+  min-height: 38px !important;
+  padding: 6px 11px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(4, 102, 69, 0.22) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(246, 245, 241, 0.8) 100%) !important;
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(0, 31, 31, 0.035) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--color-text, #001f1f) !important;
+  transition: border-color 180ms ease, box-shadow 200ms ease, background-color 180ms ease;
+}
+
+.monthly-plan-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]):hover,
+.monthly-plan-workspace .ux-glass-trigger:hover {
+  border-color: rgba(4, 102, 69, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 6px 16px rgba(4, 102, 69, 0.1) !important;
+}
+
+.monthly-plan-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]):focus,
+.monthly-plan-workspace .ux-glass-trigger.is-open,
+.monthly-plan-workspace input.ux-glass-input.is-open {
+  border-color: var(--color-primary, #046645) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(236, 253, 243, 0.9) 100%) !important;
+  box-shadow: 0 0 0 3px rgba(51, 184, 140, 0.2), 0 8px 20px rgba(4, 102, 69, 0.12) !important;
+  outline: none !important;
+}
+
+.monthly-plan-workspace input[readonly] {
+  min-height: 38px !important;
+  padding: 6px 11px !important;
+  border-radius: 10px !important;
+  border: 1px dashed rgba(4, 102, 69, 0.22) !important;
+  background: #f5f4f0 !important;
+  color: var(--color-text-muted, #455252) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+/* Liquid Glass datalist option primary + metadata subtitle */
+.ux-glass-option-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.ux-glass-option-text strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text, #001f1f);
+}
+
+.ux-glass-option-meta {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-subtle, #6a7878);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Liquid Glass Activity SmartSearch in Monthly Entry */
+.monthly-plan-workspace .monthly-activity-smartsearch .activity-smartsearch-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+  margin-bottom: 6px;
+}
+
+.monthly-plan-workspace .monthly-activity-smartsearch .activity-smartsearch-control input {
+  padding-right: 60px !important;
+}
+
+.monthly-plan-workspace .monthly-activity-smartsearch .activity-smartsearch-results {
+  border: 1px solid rgba(4, 102, 69, 0.26);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  box-shadow: 0 16px 36px rgba(0, 31, 31, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  padding: 6px;
+}
+
+.monthly-plan-workspace .monthly-activity-smartsearch .activity-smartsearch-option {
+  min-height: 48px;
+  padding: 8px 10px !important;
+  border-radius: 10px;
+}
+
+.monthly-plan-workspace .monthly-activity-smartsearch .activity-smartsearch-option:hover,
+.monthly-plan-workspace .monthly-activity-smartsearch .activity-smartsearch-option.focused {
+  background: #eefaf3 !important;
+}
+
+/* Compact Checkboxes across Monthly Plan, Export Excel modal, and PDF Report */
+.monthly-plan-workspace input[type="checkbox"],
+.monthly-export-dialog input[type="checkbox"],
+.monthly-pdf-panel input[type="checkbox"] {
+  flex: 0 0 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  min-width: 15px !important;
+  min-height: 15px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 4px !important;
+  accent-color: var(--color-primary, #046645);
+  cursor: pointer;
+}
+
+/* --- Status Feedback Banner --- */
+.monthly-status-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #b7e8cf;
+  background: #eefaf3;
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.monthly-status-banner.error {
+  border-color: rgba(184, 37, 47, 0.28);
+  background: #fceff1;
+  color: #b8252f;
+}
+
+.monthly-status-banner.is-success {
+  border-color: rgba(4, 102, 69, 0.34);
+  background: #e6faef;
+  color: var(--color-primary, #046645);
+}
+
+.monthly-inline-jump-btn {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--color-primary, #046645);
+  background: #ffffff;
+  color: var(--color-primary, #046645);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* --- Compact Filter Panel --- */
+.monthly-quick-search.panel {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+}
+
+.monthly-compact-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.8fr) repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.monthly-compact-filter-grid label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+}
+
+.monthly-compact-filter-grid label > small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-subtle, #6a7878);
+  line-height: 1.35;
+}
+
+.monthly-quick-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* --- Activity Overview Cards --- */
+.monthly-activity-overview.plan-activity-details {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.monthly-activity-overview > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--color-text, #001f1f);
+  cursor: pointer;
+  list-style: none;
+}
+
+.monthly-summary-active-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary, #046645);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.monthly-activity-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.monthly-activity-summary-card {
+  display: grid;
+  gap: 7px;
+  text-align: left;
+  padding: 12px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  cursor: pointer;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, box-shadow 180ms ease;
+}
+
+.monthly-activity-summary-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(4, 102, 69, 0.1);
+}
+
+.monthly-activity-summary-card.active {
+  box-shadow: 0 8px 20px rgba(4, 102, 69, 0.14);
+}
+
+.monthly-activity-progress {
+  height: 5px;
+  border-radius: 999px;
+  background: #e9ece9;
+  overflow: hidden;
+}
+
+.monthly-activity-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-primary, #046645), #22b573);
+}
+
+/* --- 4-KPI Metric Strip --- */
+.monthly-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.monthly-kpi-card {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 15px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+}
+
+.monthly-kpi-card > span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-subtle, #6a7878);
+}
+
+.monthly-kpi-card > strong {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--color-text, #001f1f);
+  font-variant-numeric: tabular-nums;
+}
+
+.monthly-kpi-card > small {
+  font-size: 11.5px;
+  color: var(--color-text-muted, #455252);
+}
+
+/* --- Monthly Period Plan Cards --- */
+.monthly-period-card-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.monthly-period-card {
+  display: grid;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  border-left: 4px solid var(--color-primary, #046645);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.monthly-period-card.monthly-card-tone-progress {
+  border-left-color: #d97706;
+}
+
+.monthly-period-card.monthly-card-tone-cancelled {
+  border-left-color: #b8252f;
+}
+
+.monthly-period-card.monthly-card-tone-done {
+  border-left-color: #059669;
+}
+
+.monthly-card-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.monthly-card-planid {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-text-subtle, #6a7878);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f5f4f0;
+}
+
+.monthly-card-main h4 {
+  margin: 2px 0 4px;
+  font-size: 15.5px;
+  color: var(--color-text, #001f1f);
+}
+
+.monthly-card-wo,
+.monthly-card-location {
+  margin: 3px 0;
+  font-size: 12.5px;
+}
+
+.monthly-cancelled-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b8252f;
+}
+
+.monthly-finished-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-primary, #046645);
+}
+
+.monthly-period-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.monthly-period-metrics > span {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: #faf9f7;
+  font-size: 11.5px;
+  color: var(--color-text-subtle, #6a7878);
+}
+
+.monthly-period-metrics > span > b {
+  font-size: 13.5px;
+  color: var(--color-text, #001f1f);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Status Pills */
+.monthly-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border: 1px solid transparent;
+}
+
+.monthly-status-planned {
+  background: #eefaf3;
+  color: #0f4d38;
+  border-color: #b7e8cf;
+}
+
+.monthly-status-done {
+  background: #c4f5db;
+  color: #046645;
+  border-color: #8fd9b5;
+}
+
+.monthly-status-progress {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.monthly-status-over {
+  background: #ede9fe;
+  color: #5b21b6;
+  border-color: #c4b5fd;
+}
+
+.monthly-status-cancelled {
+  background: #fceff1;
+  color: #b8252f;
+  border-color: #f5c2c7;
+}
+
+/* --- Card Action Bar & Crisp 34x34 SVG Icon Buttons --- */
+.monthly-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle, #ebe7e1);
+}
+
+.monthly-card-icon-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.monthly-daily-link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #8fd9b5;
+  background: #eefaf3;
+  color: var(--color-primary, #046645);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.monthly-daily-link-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.monthly-icon-action {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  padding: 0 !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(4, 102, 69, 0.2) !important;
+  background: #ffffff !important;
+  color: var(--color-text-muted, #455252) !important;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.monthly-icon-action svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.monthly-icon-action:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.04);
+  border-color: var(--color-primary, #046645) !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+}
+
+.monthly-icon-action.finish {
+  border-color: #8fd9b5 !important;
+  background: #eefaf3 !important;
+  color: #046645 !important;
+}
+
+.monthly-icon-action.finish:hover:not(:disabled) {
+  background: #c4f5db !important;
+}
+
+.monthly-icon-action.cancel {
+  border-color: #fcd34d !important;
+  background: #fffbeb !important;
+  color: #b45309 !important;
+}
+
+.monthly-icon-action.cancel:hover:not(:disabled) {
+  background: #fef3c7 !important;
+  border-color: #d97706 !important;
+}
+
+.monthly-icon-action.reopen {
+  border-color: #8fd9b5 !important;
+  background: #eefaf3 !important;
+  color: #046645 !important;
+}
+
+.monthly-icon-action.trash {
+  border-color: #f5c2c7 !important;
+  background: #fceff1 !important;
+  color: #b8252f !important;
+}
+
+.monthly-icon-action.trash:hover:not(:disabled) {
+  background: #fad7dc !important;
+  border-color: #b8252f !important;
+}
+
+.monthly-icon-action:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* --- Batch Entry Workspace (.monthly-plan-entry) --- */
+.monthly-plan-entry .plan-section {
+  border-radius: 18px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, #ffffff 0%, #faf9f7 100%);
+  box-shadow: var(--shadow-card);
+}
+
+.monthly-draft-pill {
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+  border: 1px solid #b7e8cf;
+}
+
+.monthly-work-card {
+  border-radius: 16px !important;
+  border: 1px solid rgba(4, 102, 69, 0.18) !important;
+  border-left: 4px solid var(--color-primary, #046645) !important;
+  background: #ffffff !important;
+  padding: 16px !important;
+}
+
+.monthly-work-head-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.monthly-work-num-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary-active, #0f4d38);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.monthly-work-dup-btn {
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+  border-radius: 9px !important;
+  padding: 6px 11px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+}
+
+/* Varietas Aplikasi Chips */
+.monthly-variety-selector {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: #faf9f7;
+}
+
+.monthly-variety-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.monthly-variety-head > div {
+  display: grid;
+  gap: 2px;
+}
+
+.monthly-variety-head small {
+  font-size: 11.5px;
+  color: var(--color-text-subtle, #6a7878);
+}
+
+.monthly-variety-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.monthly-variety-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.22);
+  background: #ffffff;
+  color: var(--color-text, #001f1f);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+.monthly-variety-chip > span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: #f2f0ec;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.monthly-variety-chip > small {
+  font-size: 11.5px;
+  color: var(--color-text-subtle, #6a7878);
+}
+
+.monthly-selected-variety-total {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--color-text-muted, #455252);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Material Preview Box (Emerald Glass) */
+.monthly-plan-entry .plan-material-mini {
+  border: 1px solid #a7e3c5;
+  background: #eefaf3;
+  border-radius: 13px;
+  padding: 12px 14px;
+}
+
+.monthly-plan-entry .plan-material-mini > strong {
+  color: var(--color-primary-active, #0f4d38);
+}
+
+/* Dual Dashed Emerald Footer Add Buttons */
+.monthly-add-work-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.monthly-add-work-button {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px dashed #68c69b !important;
+  background: #eefaf3 !important;
+  color: var(--color-primary, #046645) !important;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 160ms ease, border-color 160ms ease;
+}
+
+.monthly-add-work-button > span {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary-active, #0f4d38);
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.monthly-add-work-button > strong {
+  font-size: 13.5px;
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.monthly-add-work-button > small {
+  font-size: 11.5px;
+  color: var(--color-text-muted, #455252);
+  font-weight: 500;
+}
+
+.monthly-summary-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.monthly-save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.monthly-save-actions .plan-save-button {
+  flex: 1 1 260px;
+  margin-top: 0 !important;
+}
+
+/* --- Export Excel Modal Week Checkboxes --- */
+.monthly-export-weeks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.22);
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.monthly-export-weeks label.selected {
+  border-color: var(--color-primary, #046645);
+  background: #eefaf3;
+  color: var(--color-primary, #046645);
+}
+
+/* --- High-Contrast Accessibility Coverage --- */
+html[data-contrast="high"] .monthly-plan-workspace .monthly-sub-tabs.prd-page-tabs,
+html[data-contrast="high"] .monthly-period-bar-card.panel,
+html[data-contrast="high"] .monthly-period-card,
+html[data-contrast="high"] .monthly-kpi-card,
+html[data-contrast="high"] .monthly-activity-overview.plan-activity-details,
+html[data-contrast="high"] .monthly-work-card {
+  border: 2px solid #000000 !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+
+html[data-contrast="high"] .monthly-plan-workspace .monthly-sub-tabs .prd-page-tab.is-active,
+html[data-contrast="high"] .monthly-primary-cta {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}
+
+html[data-contrast="high"] .monthly-icon-action,
+html[data-contrast="high"] .monthly-daily-link-button,
+html[data-contrast="high"] .monthly-variety-chip,
+html[data-contrast="high"] .monthly-add-work-button {
+  border: 2px solid #000000 !important;
+  color: #000000 !important;
+  background: #ffffff !important;
+}
+
+html[data-contrast="high"] .monthly-variety-chip.selected,
+html[data-contrast="high"] .monthly-activity-summary-card.active {
+  background: #000000 !important;
+  color: #ffffff !important;
+}
+
+html[data-contrast="high"] .monthly-variety-chip.selected > *,
+html[data-contrast="high"] .monthly-activity-summary-card.active * {
+  color: #ffffff !important;
+}
