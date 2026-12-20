@@ -2,7 +2,7 @@
  * Firestore + Offline Cache persistence for "Pengambilan Material" (`material_withdrawals`).
  * - Supports multi-material batch saves (1 Yonyou Req F1 / 1 WO -> N material rows).
  * - Enforces soft-delete (`deleted: true` + `rekaman_hapus` audit) and change logging (`rekaman_ubah`).
- * - Reads live `qc_records`, `master_materials`, `master_activities`, `master_paddocks`, and `monthly_plans`
+ * - Reads live `daily_reports` (Rekap BKM), `master_materials`, `master_activities`, `master_paddocks`, and `monthly_plans`
  *   with offline-aware cache fallback.
  */
 import {

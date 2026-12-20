@@ -10,6 +10,7 @@ import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOpera
 import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmShift} from './bkmActualSync.mjs'
 import {BKM_PAPER_SIZES,DEFAULT_BKM_PDF_LAYOUT,buildBkmPrintPageCss,computeBkmPdfMetrics,normalizeBkmPdfLayout,type BkmPaperSize,type BkmPdfLayoutConfig,type BkmPdfOrientation} from './bkmPdfLayout.mjs'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
+import {buildBkmWithdrawalMaterialGrid,reconcileBkmMaterialRow,recomputeMaterialSheetShi,type BkmMaterialReconciliation} from './bkmMaterialSource.mjs'
 import type {User} from './types'
 import {witToday} from './witTime'
 import {TableSkeletonRows} from './components/TableSkeletonRows'
@@ -57,7 +58,33 @@ const format=(n:number|null|undefined)=>n===null||n===undefined?'':n.toLocaleStr
 const formatPercent=(n:number|null)=>n===null?'':n.toLocaleString('id-ID',{maximumFractionDigits:0})+'%'
 const operationGrid=(doc:BkmDocument)=>bkmOperationRows(doc.rows,doc.company)
 const actualRows=(doc:BkmDocument)=>operationGrid(doc).filter(row=>row.candidate)
-const autoMaterial=(doc:BkmDocument):BkmMaterialEntry[]=>actualRows(doc).flatMap(r=>r.candidate!.material.map(m=>({pid:r.candidate!.pid,...m,wo:r.candidate!.wo,bkm:r.bkm,note:'Alokasi terukur'+(r.candidate!.warnings.some(w=>w.includes('material'))?' (parsial)':''),extra:Array(doc.materialColumns?.length||0).fill('')})))
+const autoMaterial=(doc:BkmDocument):BkmMaterialEntry[]=>{
+ const seen=new Set<string>()
+ const rows:BkmMaterialEntry[]=[]
+ const colCount=doc.materialColumns?.length||0
+ for(const r of actualRows(doc)){
+  const pid=r.candidate!.pid.trim().toUpperCase()
+  const wo=r.candidate!.wo.trim().toUpperCase()
+  const pairKey=JSON.stringify([pid,wo])
+  if(seen.has(pairKey))continue
+  seen.add(pairKey)
+  for(const m of r.candidate!.material){
+   rows.push({
+    pid:r.candidate!.pid,
+    code:m.code,
+    name:m.name,
+    unit:m.unit,
+    hi:m.hi,
+    shi:m.shi,
+    wo:r.candidate!.wo,
+    bkm:r.bkm,
+    note:m.yonyouNumbers?.length?`Pengambilan ${m.yonyouNumbers.join(', ')}`:'Dari Pengambilan Material',
+    extra:Array(colCount).fill(''),
+   })
+  }
+ }
+ return rows
+}
 function materialGrid(doc:BkmDocument){
  const colCount=doc.materialColumns?.length||0
  if(doc.materialEntries?.length)return doc.materialEntries.map(m=>({...m,extra:Array.from({length:colCount},(_,j)=>m.extra?.[j]||'')})
@@ -65,11 +92,6 @@ function materialGrid(doc:BkmDocument){
  const automatic=doc.materialEntries??autoMaterial(doc)
  const normalized=automatic.map(m=>({...m,extra:Array.from({length:colCount},(_,j)=>m.extra?.[j]||'')}))
  return [...normalized,...Array.from({length:Math.max(0,10-normalized.length)},()=>blankMaterial(colCount))]
-}
-function qcMaterialGrid(doc:BkmDocument){
- const colCount=doc.materialColumns?.length||0
- const rows=autoMaterial(doc)
- return [...rows,...Array.from({length:Math.max(0,materialGrid(doc).length-rows.length)},()=>blankMaterial(colCount))]
 }
 const materialValues=(m:BkmMaterialEntry,i:number,extraCount=m.extra.length)=>[i+1,m.pid,m.code,m.name,m.unit,m.hi??'',m.shi??'',m.wo,m.bkm,m.note,...Array.from({length:extraCount},(_,j)=>m.extra?.[j]||'')]
 const effective=(r:BkmResolvedRow,field:'hk'|'target'|'hi'|'shi')=>field==='hk'?(r.hkOverride??r.candidate?.hk??null):field==='target'?(r.candidate?.wo?r.candidate.target:null):field==='hi'?r.realization.hi:r.realization.balance
@@ -444,6 +466,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [masterActivities,setMasterActivities]=useState<BkmActivity[]>([])
  const [masterPaddocks,setMasterPaddocks]=useState<BkmPaddock[]>([])
  const [masterMaterials,setMasterMaterials]=useState<{code:string;name:string;unit:string}[]>([])
+ const [materialWithdrawals,setMaterialWithdrawals]=useState<Array<Record<string,unknown>>>([])
+ const [bkmActuals,setBkmActuals]=useState<Array<Record<string,unknown>>>([])
  const [loadedDate,setLoadedDate]=useState('')
  const [loadedAt,setLoadedAt]=useState('')
  const [saved,setSaved]=useState<BkmDocument[]>([])
@@ -584,6 +608,67 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const hasPendingSync=!!report.actualSync&&(dirtySinceSync||report.revision!==report.actualSync.revision)
  const canSyncActual=serverAvailable&&editable&&valid&&!busy&&!saving&&!syncingActual
  const opSummary=useMemo(()=>operationSummary(selected,report.operationTotal),[selected,report.operationTotal])
+ const materialReconciliations=useMemo<Array<BkmMaterialReconciliation|null>>(()=>{
+  if(!sourceLoaded)return gridMaterials.map(()=>null)
+  return gridMaterials.map((row,idx)=>reconcileBkmMaterialRow({
+   row,
+   allRows:gridMaterials,
+   rowIndex:idx,
+   date:report.date,
+   withdrawals:materialWithdrawals,
+   bkmActuals,
+   excludeBkmDocId:report.id,
+  }))
+ },[sourceLoaded,gridMaterials,report.date,report.id,materialWithdrawals,bkmActuals])
+ const materialMatchSummary=useMemo(()=>{
+  let exact=0,under=0,over=0,none=0,filled=0
+  for(let i=0;i<gridMaterials.length;i++){
+   if(!hasMaterial(gridMaterials[i]))continue
+   const rec=materialReconciliations[i]
+   if(!rec||rec.status==='empty')continue
+   filled++
+   if(rec.status==='exact')exact++
+   else if(rec.status==='under')under++
+   else if(rec.status==='over')over++
+   else if(rec.status==='no_withdrawal')none++
+  }
+  const activeWithdrawals=materialWithdrawals.filter(w=>w.deleted!==true&&!['cancel','cancelled','canceled','batal','dibatalkan'].includes(String(w.status??'').trim().toLowerCase())&&Number(w.qtyDiambil||0)>0).length
+  return {exact,under,over,none,filled,activeWithdrawals}
+ },[gridMaterials,materialReconciliations,materialWithdrawals])
+ const materialDatalistOptions=useMemo(()=>{
+  const seen=new Set<string>()
+  const names:string[]=[]
+  for(const w of materialWithdrawals){
+   const name=String(w.namaMaterial??'').trim()
+   const key=name.toUpperCase()
+   if(name&&!seen.has(key)){seen.add(key);names.push(name)}
+  }
+  for(const m of masterMaterials){
+   const key=m.name.trim().toUpperCase()
+   if(m.name&&!seen.has(key)){seen.add(key);names.push(m.name)}
+  }
+  return names
+ },[materialWithdrawals,masterMaterials])
+ function withdrawalMaterialGrid(doc:BkmDocument){
+  const colCount=doc.materialColumns?.length||0
+  const minRows=Math.max(10,materialGrid(doc).length)
+  if(sourceLoaded&&materialWithdrawals.length>0){
+   const opRows=actualRows(doc).map(r=>({pid:r.candidate!.pid,wo:r.candidate!.wo,bkm:r.bkm}))
+   return buildBkmWithdrawalMaterialGrid({
+    date:doc.date,
+    bkmDocId:doc.id,
+    operationRows:opRows,
+    materialColumnsCount:colCount,
+    minRows,
+    withdrawals:materialWithdrawals,
+    bkmActuals,
+    masterMaterials:masterMaterials.map(m=>({materialName:m.name,materialCode:m.code,unit:m.unit})),
+    fallbackBkmNumber:doc.number,
+   })
+  }
+  const rows=autoMaterial(doc)
+  return [...rows,...Array.from({length:Math.max(0,minRows-rows.length)},()=>blankMaterial(colCount))]
+ }
 
  useEffect(()=>()=>{requestId.current++},[])
  function markDirty(){if(report.actualSync)setDirtySinceSync(true)}
@@ -602,7 +687,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    }:{}),
   }))
   if(key==='date'||key==='company')setDirtySinceSync(false)
-  if(key==='date'){requestId.current++;setBusy(false);setCandidates([]);setLoadedDate('');setLoadedAt('');setSaved([])}
+  if(key==='date'){requestId.current++;setBusy(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('');setSaved([])}
  }
  function patch(i:number,rowPatch:Partial<BkmInputRow>){
   markDirty()
@@ -652,7 +737,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   try{
    const result=await loadBkmCandidates(date,report.id)
    if(token!==requestId.current||firebaseAuth?.currentUser?.uid!==uid)return
-   setCandidates(result.candidates);setMasterActivities(result.masterActivities);setMasterPaddocks(result.masterPaddocks);setMasterMaterials(result.masterMaterials);setLoadedDate(date);setLoadedAt(result.loadedAt)
+   setCandidates(result.candidates);setMasterActivities(result.masterActivities);setMasterPaddocks(result.masterPaddocks);setMasterMaterials(result.masterMaterials);setMaterialWithdrawals(result.withdrawals||[]);setBkmActuals(result.bkmActuals||[]);setLoadedDate(date);setLoadedAt(result.loadedAt)
    const names=new Map(result.masterActivities.map(activity=>[activity.operationCode,activity.description]))
    setReport(old=>({...old,company:old.company||([...new Set(result.candidates.map(c=>c.company))].length===1?result.candidates[0].company:''),rows:old.rows.map(row=>{
     if(!row.candidate)return row
@@ -750,7 +835,18 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  }
  function editMaterial(i:number,patch:Partial<BkmMaterialEntry>){
   markDirty()
-  setReport(old=>({...old,materialEntries:materialGrid(old).map((row,index)=>index===i?{...row,...patch}:row)}))
+  const shouldRecomputeShi=sourceLoaded&&!('shi' in patch)&&('hi' in patch||'pid' in patch||'name' in patch||'wo' in patch)
+  setReport(old=>{
+   const next=materialGrid(old).map((row,index)=>index===i?{...row,...patch}:row)
+   if(!shouldRecomputeShi)return {...old,materialEntries:next}
+   const computed=recomputeMaterialSheetShi(next,{
+    date:old.date,
+    withdrawals:materialWithdrawals,
+    bkmActuals,
+    excludeBkmDocId:old.id,
+   })
+   return {...old,materialEntries:computed}
+  })
  }
  function addOperationColumn(){
   const title=newOpColumn.trim()
@@ -920,6 +1016,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
        <div style={{marginTop:4}}>Klik <b>Muat sumber tanggal</b> untuk menarik Daily/Monthly Plan sesuai tanggal &amp; PT. Pilih No WO untuk menautkan rencana kerja, atau tanpa WO pilih Desc dari Master Activity dan Paddock.</div>
        <div style={{marginTop:6}}>Kolom <b>Shift</b> berada setelah No BKM (otomatis terisi dari Daily Plan bila ada). Tambahan kolom di Operation &amp; Material otomatis tersimpan sebagai format global semua PT.</div>
        <div style={{marginTop:6}}><b>Simpan Rekap</b> hanya menyimpan BKM; klik <b>Kirim ke Actual Plan</b> untuk memposting baris dengan <b>HI &gt; 0</b> ke Actual Plan.</div>
+       <div style={{marginTop:6}}>Bagian <b>Material</b> kini menarik data dari <b>Pengambilan Material</b> untuk mencocokkan <b>HI</b> (hari ini) dan <b>SHI</b> (total terpakai sampai hari ini per paddock).</div>
       </div>
      </div>
     </div>
@@ -1025,11 +1122,23 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    <div className="bkm-toolbar bkm-table-footer-bar">
     <Button className="bkm-secondary-cta ux-bounce-glass" disabled={!editable||report.rows.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,rows:[...old.rows,blank(operationColumns.length)]}))}}>+ Tambah baris</Button>
     <Button className="bkm-secondary-cta ux-bounce-glass" disabled={!editable||report.rows.length<=1} onClick={()=>{const last=report.rows.at(-1);if(!last||(!bkmOperationCandidate(last,report.company)&&!bkmOperationIncomplete(last,report.company))||window.confirm('Hapus isian pada baris terakhir?')){markDirty();setReport(old=>({...old,rows:old.rows.slice(0,-1)}))}}}>Hapus baris terakhir</Button>
-    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Buat rekap baru? Format kolom & draft lokal tetap tersimpan.')){setReport(initial(globalFormat));setDirtySinceSync(false);setCandidates([]);setLoadedDate('');setLoadedAt('')}}}>Rekap baru</Button>
+    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Buat rekap baru? Format kolom & draft lokal tetap tersimpan.')){setReport(initial(globalFormat));setDirtySinceSync(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('')}}}>Rekap baru</Button>
     <Input style={{width:180}} value={newOpColumn} onChange={e=>setNewOpColumn(e.target.value)} maxLength={60} placeholder="Kolom tambahan Operation"/>
     <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newOpColumn.trim()||operationColumns.length>=8||[...opHeaders,...operationColumns,'Aksi'].some(v=>v.toLowerCase()===newOpColumn.trim().toLowerCase())} onClick={addOperationColumn}>+ Tambah kolom Operation</Button>
    </div>
-   <datalist id="bkm-master-materials">{masterMaterials.map((m,i)=><option key={i} value={m.name}/>)}</datalist>
+   <datalist id="bkm-master-materials">{materialDatalistOptions.map((name,i)=><option key={i} value={name}/>)}</datalist>
+   {sourceLoaded&&(materialWithdrawals.length>0||gridMaterials.some(hasMaterial))&&<div className="bkm-mat-match-bar" aria-label="Pencocokan Pengambilan Material">
+    <div className="bkm-mat-match-title">
+     <strong>Pencocokan Pengambilan Material</strong>
+     <small>{materialMatchSummary.activeWithdrawals} data pengambilan aktif s/d {report.date} · HI = hari ini · SHI = total terpakai di paddock</small>
+    </div>
+    <div className="bkm-mat-match-pills">
+     <span className="bkm-mat-match-pill is-exact">Cocok: {materialMatchSummary.exact}</span>
+     <span className="bkm-mat-match-pill is-under">Ada Sisa: {materialMatchSummary.under}</span>
+     {materialMatchSummary.over>0&&<span className="bkm-mat-match-pill is-over">Melebihi Pengambilan: {materialMatchSummary.over}</span>}
+     {materialMatchSummary.none>0&&<span className="bkm-mat-match-pill is-none">Belum Ada Pengambilan: {materialMatchSummary.none}</span>}
+    </div>
+   </div>}
    <div className="bkm-grid-scroll"><table ref={materialTable} className="bkm-grid bkm-sheet-grid bkm-material-sheet bkm-entry-grid" style={{width:gridWidth(materialWidths)}}><EntryCols widths={materialWidths}/><MaterialHeader extra={materialColumns} actions onRemoveCol={editable&&!busy?removeMaterialColumn:undefined} addColSlot={
     <Popover trigger="click" open={addColOpen} onOpenChange={setAddColOpen} placement="bottomRight" title="Tambah Kolom Material" content={
      <div style={{display:'flex',gap:8,alignItems:'center'}}>
@@ -1042,12 +1151,27 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    }/><tbody onClick={event=>{
     const target=event.target
     if(target instanceof Element&&!target.closest('input,button'))target.closest('td')?.querySelector<HTMLInputElement>('input:not([disabled])')?.focus()
-   }}>{gridMaterials.map((m,i)=><tr key={i}>
+   }}>{gridMaterials.map((m,i)=>{
+    const rec=materialReconciliations[i]
+    const pillMeta=rec&&rec.status!=='empty'?(
+     rec.status==='exact'?{cls:'is-exact',label:'Cocok'}:
+     rec.status==='under'?{cls:'is-under',label:`Sisa ${format(rec.remaining)}`}:
+     rec.status==='over'?{cls:'is-over',label:`Lebih ${format(rec.remaining)}`}:
+     {cls:'is-none',label:'No Ambil'}
+    ):null
+    return <tr key={i}>
     <td>{i+1}</td><td title={m.pid}><OperationCell field="pid" label={'Material Paddock '+(i+1)} value={m.pid}
      disabled={busy||!editable} options={materialPaddockOptions}
      onChange={value=>editMaterial(i,{pid:value})} onSelect={option=>editMaterial(i,{pid:option.value})}/></td>
     <td><Input size="small" variant="borderless" aria-label={'No Material '+(i+1)} value={m.code} disabled={busy||!editable} onChange={e=>editMaterial(i,{code:e.target.value})}/></td>
-    <td><Input size="small" variant="borderless" aria-label={'Nama Material '+(i+1)} list="bkm-master-materials" value={m.name} disabled={busy||!editable} onChange={e=>{const name=e.target.value,match=masterMaterials.filter(x=>x.name===name);editMaterial(i,{name,...(match.length===1?{code:match[0].code,unit:match[0].unit}:{})})}}/></td>
+    <td><Input size="small" variant="borderless" aria-label={'Nama Material '+(i+1)} list="bkm-master-materials" value={m.name} disabled={busy||!editable} onChange={e=>{
+     const name=e.target.value
+     const lower=name.trim().toLowerCase()
+     const match=masterMaterials.filter(x=>x.name.trim().toLowerCase()===lower)
+     const wdMatch=materialWithdrawals.find(w=>String(w.namaMaterial??'').trim().toLowerCase()===lower&&(!m.pid.trim()||String(w.kodePaddock||w.lokasi||'').trim().toUpperCase()===m.pid.trim().toUpperCase()))
+     const unitFromWd=wdMatch?String(wdMatch.uom??'').trim():''
+     editMaterial(i,{name,...(match.length===1?{code:match[0].code,unit:match[0].unit||unitFromWd}:unitFromWd?{unit:unitFromWd}:{})})
+    }}/></td>
     <td><Input size="small" variant="borderless" aria-label={'UoM Material '+(i+1)} value={m.unit} disabled={busy||!editable} onChange={e=>editMaterial(i,{unit:e.target.value})}/></td>
     <td><InputNumber size="small" variant="borderless" controls={false} aria-label={'Qty HI '+(i+1)} min={0} decimalSeparator="," value={m.hi} disabled={busy||!editable} onChange={v=>editMaterial(i,{hi:v})}/></td>
     <td><InputNumber size="small" variant="borderless" controls={false} aria-label={'Qty SHI '+(i+1)} min={0} decimalSeparator="," value={m.shi} disabled={busy||!editable} onChange={v=>editMaterial(i,{shi:v})}/></td>
@@ -1057,15 +1181,32 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     <td title={m.bkm}><OperationCell field="bkm" label={'No BKM Material '+(i+1)} value={m.bkm}
      disabled={busy||!editable} options={materialBkmOptions}
      onChange={value=>editMaterial(i,{bkm:value})} onSelect={option=>editMaterial(i,{bkm:option.value})}/></td>
-    <td><Input size="small" variant="borderless" aria-label={'note Material '+(i+1)} value={m.note} disabled={busy||!editable} onChange={e=>editMaterial(i,{note:e.target.value})}/></td>
+    <td><div className="bkm-note-cell">
+     <Input size="small" variant="borderless" aria-label={'note Material '+(i+1)} value={m.note} disabled={busy||!editable} onChange={e=>editMaterial(i,{note:e.target.value})}/>
+     {sourceLoaded&&hasMaterial(m)&&rec&&pillMeta&&<Popover trigger="click" title="Pencocokan Pengambilan Material" content={
+      <div className="bkm-mat-popover-grid">
+       <div className="bkm-mat-popover-row"><span>Diambil Hari Ini (HI)</span><strong>{format(rec.withdrawnToday)||'0'} {m.unit}</strong></div>
+       <div className="bkm-mat-popover-row"><span>Total Diambil s/d Hari Ini</span><strong>{format(rec.withdrawnToDate)||'0'} {m.unit} ({rec.withdrawalCount}×)</strong></div>
+       {rec.yonyouNumbers.length>0&&<div className="bkm-mat-popover-row"><span>No. Yonyou F1</span><strong>{rec.yonyouNumbers.join(', ')}</strong></div>}
+       <div className="bkm-mat-popover-row"><span>Dipakai BKM Sebelumnya</span><strong>{format(rec.priorUsed)||'0'} {m.unit}</strong></div>
+       <div className="bkm-mat-popover-row"><span>Pemakaian HI (baris ini)</span><strong>{format(m.hi??0)||'0'} {m.unit}</strong></div>
+       <div className="bkm-mat-popover-row"><span>Total Dipakai SHI (s/d hari ini)</span><strong>{format(rec.totalUsedToDate)||'0'} {m.unit}</strong></div>
+       <div className="bkm-mat-popover-row"><span>Sisa / Return (Diambil − SHI)</span><strong className={rec.remaining<0?'is-over':rec.remaining===0?'is-exact':undefined}>{format(rec.remaining)||'0'} {m.unit}</strong></div>
+       {rec.shiMismatch&&rec.expectedShi!==null&&<div className="bkm-mat-popover-warn">
+        <span>Qty SHI manual ({format(m.shi??0)||'0'}) berbeda dari hitungan ({format(rec.expectedShi)||'0'}).</span>
+        {editable&&!busy&&<Button size="small" type="primary" onClick={()=>editMaterial(i,{shi:rec.expectedShi})}>Samakan SHI ({format(rec.expectedShi)||'0'})</Button>}
+       </div>}
+      </div>
+     }><button type="button" className={'bkm-mat-match-pill '+pillMeta.cls} aria-label={'Status pengambilan material baris '+(i+1)}>{pillMeta.label}</button></Popover>}
+    </div></td>
     {materialColumns.map((h,j)=><td key={h}><Input size="small" variant="borderless" aria-label={h+' Material '+(i+1)} maxLength={800} value={m.extra[j]||''} disabled={busy||!editable} onChange={e=>editMaterial(i,{extra:m.extra.map((v,k)=>k===j?e.target.value:v)})}/></td>)}
     <td><div className="bkm-cell-actions">
      <Tooltip title="Bersihkan isi baris"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Bersihkan Material baris '+(i+1)} icon={<ToolbarIcon name="clear"/>} disabled={busy||!editable||!hasMaterial(m)} onClick={()=>editMaterial(i,blankMaterial(materialColumns.length))}/></span></Tooltip>
      <Tooltip title="Hapus baris Material"><span><Button size="small" type="text" className="bkm-cell-action" aria-label={'Hapus Material baris '+(i+1)} icon={<ToolbarIcon name="trash"/>} disabled={busy||!editable||gridMaterials.length<=1} onClick={()=>{markDirty();setReport(old=>({...old,materialEntries:materialGrid(old).filter((_,j)=>j!==i)}))}}/></span></Tooltip>
     </div></td>
     <td className="bkm-auto bkm-add-col-td"/>
-   </tr>)}</tbody></table></div>
-   <div className="bkm-toolbar bkm-table-footer-bar bkm-material-footer"><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}}>+ Tambah baris Material</Button><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan alokasi QC yang terverifikasi?')){markDirty();setReport(old=>({...old,materialEntries:qcMaterialGrid(old)}))}}}>Ambil Material dari QC</Button><Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
+   </tr>})}</tbody></table></div>
+   <div className="bkm-toolbar bkm-table-footer-bar bkm-material-footer"><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}}>+ Tambah baris Material</Button><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan data dari Pengambilan Material & hitung ulang HI/SHI?')){markDirty();setReport(old=>({...old,materialEntries:withdrawalMaterialGrid(old)}))}}}>Ambil Material dari Pengambilan</Button><Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
    {!validMaterials&&<Alert type="warning" title="Lengkapi Paddock, Nama Material dan UoM pada setiap baris Material yang diisi."/>}
   </>}
   <Modal open={syncModalOpen} title={report.actualSync?'Perbarui Actual Plan dari Rekap BKM':'Kirim Rekap BKM ke Actual Plan'} onCancel={()=>{if(!syncingActual)setSyncModalOpen(false)}} onOk={()=>void executeSyncActual()} okText={syncingActual?'Mengirim…':(report.actualSync?'Perbarui Actual Plan':'Kirim ke Actual Plan')} cancelText="Batal" confirmLoading={syncingActual} okButtonProps={{disabled:!syncPreview.entries.length&&!syncPreview.toSoftDelete.length}}>

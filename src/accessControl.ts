@@ -71,7 +71,7 @@ export const PERMISSION_CATALOG:PermissionItem[]=[
   {key:'data_unit_dispatch',group:'Data UnM',menu:'Unit Management',subMenu:'Unit Dispatch, Breakdown, Maintenance & Import Unit',editable:true},
   {key:'data_master_employees',group:'Data UnM',menu:'Master Karyawan',subMenu:'Daftar & Import Karyawan',editable:true},
   {key:'data_bbm_request',group:'Data UnM',menu:'Permintaan Pengisian BBM',subMenu:'Permintaan & Aktual Pengisian BBM',editable:true},
-  {key:'data_material_withdrawal',group:'Data UnM',menu:'Pengambilan Material',subMenu:'Pengambilan Material & Rekonsiliasi Pemakaian QC',editable:true},
+  {key:'data_material_withdrawal',group:'Data UnM',menu:'Pengambilan Material',subMenu:'Pengambilan Material & Rekonsiliasi Pemakaian BKM',editable:true},
 ]
 
 const NONE:UserPermissions={}

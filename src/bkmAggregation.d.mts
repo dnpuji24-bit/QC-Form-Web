@@ -1,5 +1,5 @@
 export type BkmSource=Record<string,unknown>&{id:string}
-export type BkmMaterial={code:string;name:string;unit:string;hi:number;shi:number|null}
+export type BkmMaterial={code:string;name:string;unit:string;hi:number|null;shi:number|null;priorUsed?:number;withdrawnToday?:number;withdrawnToDate?:number;remaining?:number;yonyouNumbers?:string[];withdrawalDates?:string[];withdrawalCount?:number}
 export type BkmCandidate={id:string;company:string;pid:string;wo:string;operationCode:string;description:string;area:number|null;hk:number|null;uom:string;target:number|null;hi:number|null;shi:number|null;progress:number|null;notes:string;warnings:string[];conflict:boolean;actualIds:string[];material:BkmMaterial[];monthlyPlanLineId?:string;dailyPlanId?:string;plannedDailyAreaHa?:number|null;farm?:string;coaCode?:string;department?:string;shift?:string;plannedShift?:string;foreman?:string;activity?:string;sourceType?:string}
-export function buildBkmCandidates(input:{date:string;daily?:BkmSource[];actual?:BkmSource[];history?:BkmSource[];monthly?:BkmSource[];paddocks?:BkmSource[];materials?:BkmSource[];excludeBkmDocId?:string}):BkmCandidate[]
+export function buildBkmCandidates(input:{date:string;daily?:BkmSource[];actual?:BkmSource[];history?:BkmSource[];monthly?:BkmSource[];paddocks?:BkmSource[];materials?:BkmSource[];withdrawals?:BkmSource[];bkmActuals?:BkmSource[];excludeBkmDocId?:string}):BkmCandidate[]
 export function bkmAvailableCandidates(candidates:BkmCandidate[],companyCode:string,wo:string):BkmCandidate[]

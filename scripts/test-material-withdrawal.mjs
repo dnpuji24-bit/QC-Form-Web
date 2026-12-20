@@ -10,7 +10,7 @@ import {
   expandWithdrawalBatchInput,
   fillDownSheetColumn,
   formatWithdrawalWhatsappText,
-  reconcileWithdrawalWithQc,
+  reconcileWithdrawalWithBkm,
   resolveWithdrawalLocation,
   TEMPLATE_EXPORT_HEADERS,
   toTemplateExportValues,
@@ -48,48 +48,108 @@ test('resolveWithdrawalLocation recognizes Master Paddock and allows manual Luar
   })
 })
 
-test('Option A QC reconciliation aggregates Spray (pesticide + adjuvant) across dates by WO + Material', () => {
-  const qcRecords = [
+test('100% BKM reconciliation aggregates sourceOrigin BKM across dates/shifts and ignores non-BKM & deleted rows', () => {
+  const bkmActualRecords = [
     {
-      id: 'qc-1',
-      formType: 'spray',
+      id: 'dr-bkm-1',
+      sourceOrigin: 'BKM',
+      bkmDocId: 'bkm-doc-1',
+      bkmNumber: 'BKM-2026-001',
       date: '2026-12-15',
+      shift: '1',
       woNumber: 'WO-2026-1201',
-      paddock: 'A01',
-      unit: 'Boom',
-      noUnit: 'BS-01',
+      pid: 'A01',
+      activity: 'SPRAYING',
       actualAreaHa: 6.5,
-      pesticide1: 'Roundup 486 SL',
-      actUsagePesticide1: 13,
-      adjuvant: 'Agristick',
-      actUsageAdjuvant: 1.5,
-      inputtedBy: 'budi_mandor',
-      saveType: 'uploaded',
+      foreman: 'Mandor Budi',
+      updatedBy: 'admin_a',
+      status: 'final',
+      deleted: false,
+      materials: [
+        { material: 'Roundup 486 SL', totalMaterial: 13, unit: 'L' },
+        { material: 'Agristick', totalMaterial: 1.5, unit: 'L' },
+      ],
     },
     {
-      id: 'qc-2',
-      formType: 'spray',
-      date: '2026-12-16', // Different date, same WO!
+      id: 'dr-bkm-2',
+      sourceOrigin: 'BKM',
+      bkmDocId: 'bkm-doc-2',
+      bkmNumber: 'BKM-2026-002',
+      date: '2026-12-16',
+      shift: '2',
       woNumber: 'WO-2026-1201',
-      paddock: 'A01',
-      unit: 'Boom',
-      noUnit: 'BS-02',
+      pid: 'A01',
+      activity: 'SPRAYING',
       actualAreaHa: 5.5,
-      pesticide2: 'roundup 486 sl', // Case-insensitive
-      actUsagePesticide2: 14.5,
-      inputtedBy: 'andi_mandor',
-      saveType: 'ready',
+      foreman: '', // Empty foreman -> falls back to updatedBy
+      updatedBy: 'admin_b',
+      status: 'final',
+      deleted: false,
+      materials: [
+        { material: 'roundup 486 sl', totalMaterial: 14.5, unit: 'L' }, // Case-insensitive
+      ],
     },
     {
-      id: 'qc-deleted',
-      formType: 'spray',
+      id: 'dr-bkm-deleted',
+      sourceOrigin: 'BKM',
       date: '2026-12-16',
       woNumber: 'WO-2026-1201',
-      paddock: 'A01',
+      pid: 'A01',
       actualAreaHa: 10,
-      pesticide1: 'Roundup 486 SL',
-      actUsagePesticide1: 99,
+      foreman: 'Mandor Hapus',
       deleted: true,
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 99, unit: 'L' }],
+    },
+    {
+      id: 'dr-bkm-archived',
+      sourceOrigin: 'BKM',
+      date: '2026-12-16',
+      woNumber: 'WO-2026-1201',
+      pid: 'A01',
+      actualAreaHa: 5,
+      foreman: 'Mandor Arsip',
+      archived: true,
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 50, unit: 'L' }],
+    },
+    {
+      id: 'dr-bkm-status-deleted',
+      sourceOrigin: 'BKM',
+      date: '2026-12-16',
+      woNumber: 'WO-2026-1201',
+      pid: 'A01',
+      actualAreaHa: 4,
+      foreman: 'Mandor Status',
+      status: 'deleted',
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 40, unit: 'L' }],
+    },
+    {
+      id: 'dr-non-bkm-qc',
+      sourceOrigin: 'QC',
+      date: '2026-12-15',
+      woNumber: 'WO-2026-1201',
+      pid: 'A01',
+      actualAreaHa: 20,
+      foreman: 'Should Ignore QC',
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 200, unit: 'L' }],
+    },
+    {
+      id: 'dr-non-bkm-web',
+      sourceOrigin: 'WEB',
+      date: '2026-12-15',
+      woNumber: 'WO-2026-1201',
+      pid: 'A01',
+      actualAreaHa: 12,
+      foreman: 'Should Ignore Web',
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 120, unit: 'L' }],
+    },
+    {
+      id: 'dr-no-origin',
+      date: '2026-12-15',
+      woNumber: 'WO-2026-1201',
+      pid: 'A01',
+      actualAreaHa: 8,
+      foreman: 'Should Ignore Missing Origin',
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 80, unit: 'L' }],
     },
   ]
 
@@ -112,170 +172,229 @@ test('Option A QC reconciliation aggregates Spray (pesticide + adjuvant) across 
       status: 'Belum',
       keterangan: '',
     },
-    qcRecords,
+    bkmActualRecords,
   )
 
   assert.equal(roundup.kekuranganRequest, 5)
   assert.equal(roundup.pemakaianMaterial, 27.5)
-  assert.equal(roundup.returnQty, -2.5) // Negative return preserved!
+  assert.equal(roundup.returnQty, -2.5) // Signed negative Return preserved!
   assert.equal(roundup.luasHasil, 12)
-  assert.equal(roundup.pic, 'budi_mandor, andi_mandor')
-  assert.equal(roundup.qcLink.matchedQcCount, 2)
-  assert.equal(roundup.qcLink.matchBasis, 'wo_pid')
+  assert.equal(roundup.pic, 'Mandor Budi, admin_b')
+  assert.equal(roundup.bkmLink.matchedBkmCount, 2)
+  assert.equal(roundup.bkmLink.matchBasis, 'wo_pid')
+  assert.equal(roundup.bkmLink.matchedBkmDetails[0].bkmNumber, 'BKM-2026-001')
+  assert.equal(roundup.bkmLink.matchedBkmDetails[1].shift, '2')
 
-  const adjuvant = reconcileWithdrawalWithQc(
+  const adjuvant = reconcileWithdrawalWithBkm(
     { tanggal: '2026-12-15', namaMaterial: 'Agristick', nomorWo: 'WO-2026-1201' },
-    qcRecords,
+    bkmActualRecords,
   )
   assert.equal(adjuvant.matchBasis, 'wo')
   assert.equal(adjuvant.pemakaianMaterial, 1.5)
   assert.equal(adjuvant.luasHasil, 6.5)
-  assert.equal(adjuvant.pic, 'budi_mandor')
+  assert.equal(adjuvant.pic, 'Mandor Budi')
 })
 
-test('1 Nomor WO covering multiple PIDs reconciles per WO + PID without double-counting across PIDs', () => {
-  const qcRecords = [
+test('BKM PIC resolution prioritizes foreman, falls back to updatedBy/createdBy/inputtedBy, and deduplicates', () => {
+  const records = [
     {
-      id: 'qc-a01-d1',
-      formType: 'spray',
+      id: 'pic-1',
+      sourceOrigin: 'BKM',
       date: '2026-12-15',
-      woNumber: 'WO-SHARED-01',
-      paddock: 'A01',
-      actualAreaHa: 5,
-      pesticide1: 'Roundup 486 SL',
-      actUsagePesticide1: 10,
-      inputtedBy: 'mandor_1',
+      woNumber: 'WO-PIC',
+      pid: 'A01',
+      actualAreaHa: 2,
+      foreman: 'Mandor Budi',
+      updatedBy: 'admin_a',
+      materials: [{ material: 'Urea', totalMaterial: 100 }],
     },
     {
-      id: 'qc-a01-d2',
-      formType: 'spray',
+      id: 'pic-2',
+      sourceOrigin: 'BKM',
       date: '2026-12-16',
-      woNumber: 'WO-SHARED-01',
-      paddock: 'A01',
-      actualAreaHa: 3,
-      pesticide1: 'Roundup 486 SL',
-      actUsagePesticide1: 6,
-      inputtedBy: 'mandor_2',
+      woNumber: 'WO-PIC',
+      pid: 'A01',
+      actualAreaHa: 2,
+      foreman: '   ',
+      updatedBy: 'admin_b',
+      createdBy: 'creator_b',
+      materials: [{ material: 'Urea', totalMaterial: 100 }],
     },
     {
-      id: 'qc-a02-d1',
-      formType: 'spray',
-      date: '2026-12-15',
-      woNumber: 'WO-SHARED-01',
-      paddock: 'A02',
-      actualAreaHa: 7,
-      pesticide1: 'Roundup 486 SL',
-      actUsagePesticide1: 14,
-      inputtedBy: 'mandor_3',
+      id: 'pic-3',
+      sourceOrigin: 'BKM',
+      date: '2026-12-17',
+      woNumber: 'WO-PIC',
+      pid: 'A01',
+      actualAreaHa: 1,
+      foreman: '',
+      updatedBy: '',
+      createdBy: 'creator_c',
+      inputtedBy: 'inputter_c',
+      materials: [{ material: 'Urea', totalMaterial: 50 }],
+    },
+    {
+      id: 'pic-4',
+      sourceOrigin: 'BKM',
+      date: '2026-12-18',
+      woNumber: 'WO-PIC',
+      pid: 'A01',
+      actualAreaHa: 1,
+      foreman: 'mandor budi', // Duplicate ignoring case
+      materials: [{ material: 'Urea', totalMaterial: 50 }],
+    },
+    {
+      id: 'pic-5',
+      sourceOrigin: 'BKM',
+      date: '2026-12-19',
+      woNumber: 'WO-PIC',
+      pid: 'A01',
+      actualAreaHa: 1,
+      foreman: '',
+      updatedBy: '',
+      createdBy: '',
+      inputtedBy: 'inputter_d',
+      materials: [{ material: 'Urea', totalMaterial: 25 }],
     },
   ]
 
-  // A01 gets only A01 across both dates (10 + 6 = 16 L, 5 + 3 = 8 Ha)
-  const rA01 = reconcileWithdrawalWithQc(
+  const res = reconcileWithdrawalWithBkm(
+    { nomorWo: 'WO-PIC', lokasi: 'A01', kodePaddock: 'A01', namaMaterial: 'Urea' },
+    records,
+  )
+  assert.equal(res.pic, 'Mandor Budi, admin_b, creator_c, inputter_d')
+  assert.equal(res.pemakaianMaterial, 325)
+  assert.equal(res.luasHasil, 7)
+})
+
+test('1 Nomor WO covering multiple PIDs reconciles per WO + PID without double-counting, with fallback & single-area per doc', () => {
+  const bkmActualRecords = [
+    {
+      id: 'bkm-a01-d1',
+      sourceOrigin: 'BKM',
+      date: '2026-12-15',
+      woNumber: 'WO-SHARED-01',
+      pid: 'A01',
+      actualAreaHa: 5,
+      foreman: 'Mandor 1',
+      // 2 entries of the same material in ONE doc -> sum totalMaterial (4 + 6 = 10), count actualAreaHa ONCE (5)
+      materials: [
+        { material: 'Roundup 486 SL', totalMaterial: 4 },
+        { material: 'ROUNDUP 486 SL', totalMaterial: 6 },
+      ],
+    },
+    {
+      id: 'bkm-a01-d2',
+      sourceOrigin: 'BKM',
+      date: '2026-12-16',
+      woNumber: 'WO-SHARED-01',
+      pid: 'A01',
+      actualAreaHa: 3,
+      foreman: 'Mandor 2',
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 6 }],
+    },
+    {
+      id: 'bkm-a02-d1',
+      sourceOrigin: 'BKM',
+      date: '2026-12-15',
+      woNumber: 'WO-SHARED-01',
+      pid: 'A02',
+      actualAreaHa: 7,
+      foreman: 'Mandor 3',
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 14 }],
+    },
+    {
+      id: 'bkm-no-wo',
+      sourceOrigin: 'BKM',
+      date: '2026-12-18',
+      woNumber: '',
+      pid: 'D04',
+      actualAreaHa: 3.2,
+      foreman: 'Mandor D04',
+      materials: [{ material: 'Ally 20 WDG', totalMaterial: 0.4 }],
+    },
+  ]
+
+  // A01 gets only A01 across both dates (10 + 6 = 16 L, 5 + 3 = 8 Ha — area NOT doubled for 2 material rows)
+  const rA01 = reconcileWithdrawalWithBkm(
     { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'A01', kodePaddock: 'A01', namaMaterial: 'Roundup 486 SL' },
-    qcRecords,
+    bkmActualRecords,
   )
   assert.equal(rA01.matchBasis, 'wo_pid')
   assert.equal(rA01.pemakaianMaterial, 16)
   assert.equal(rA01.luasHasil, 8)
-  assert.equal(rA01.pic, 'mandor_1, mandor_2')
+  assert.equal(rA01.pic, 'Mandor 1, Mandor 2')
 
   // A02 gets only A02 (14 L, 7 Ha)
-  const rA02 = reconcileWithdrawalWithQc(
+  const rA02 = reconcileWithdrawalWithBkm(
     { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'A02', kodePaddock: 'A02', namaMaterial: 'Roundup 486 SL' },
-    qcRecords,
+    bkmActualRecords,
   )
   assert.equal(rA02.matchBasis, 'wo_pid')
   assert.equal(rA02.pemakaianMaterial, 14)
   assert.equal(rA02.luasHasil, 7)
-  assert.equal(rA02.pic, 'mandor_3')
+  assert.equal(rA02.pic, 'Mandor 3')
 
-  // A03 (specific paddock with no QC yet) stays 0 and NEVER steals A01/A02 usage!
-  const rA03 = reconcileWithdrawalWithQc(
+  // A03 (specific paddock with no BKM yet) stays 0 and NEVER steals A01/A02 usage
+  const rA03 = reconcileWithdrawalWithBkm(
     { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'A03', kodePaddock: 'A03', luarPaddock: false, namaMaterial: 'Roundup 486 SL' },
-    qcRecords,
+    bkmActualRecords,
   )
   assert.equal(rA03.matchBasis, 'wo_pid')
   assert.equal(rA03.pemakaianMaterial, 0)
   assert.equal(rA03.luasHasil, 0)
 
-  // Manual "Luar Paddock" label falls back to WO total when no QC PID matches the manual label
-  const rManual = reconcileWithdrawalWithQc(
+  // Manual "Luar Paddock" label falls back to WO total when no BKM PID matches the manual label
+  const rManual = reconcileWithdrawalWithBkm(
     { tanggal: '2026-12-15', nomorWo: 'WO-SHARED-01', lokasi: 'Blok Gabungan', kodePaddock: '', luarPaddock: true, namaMaterial: 'Roundup 486 SL' },
-    qcRecords,
+    bkmActualRecords,
   )
   assert.equal(rManual.matchBasis, 'wo')
   assert.equal(rManual.pemakaianMaterial, 30)
   assert.equal(rManual.luasHasil, 15)
-})
 
-test('Option A QC reconciliation supports Fertilizer fillings & Multi-Paddock allocations + Date/Location fallback', () => {
-  const qcRecords = [
+  // Signed negative Return check (qtyDiambil 20 - pemakaian 35 = -15)
+  const rNeg = computeWithdrawalRow(
     {
-      id: 'qc-fert-1',
-      formType: 'fertilizer',
+      id: 'mw-neg',
+      tanggal: '2026-12-15',
+      namaMaterial: 'Roundup 486 SL',
+      kemasan: 'Jerigen 20L',
+      uom: 'L',
+      qtyRequest: 20,
+      qtyDiambil: 20,
+      luasPlan: 10,
+      aktivitas: 'SPRAYING',
+      lokasi: '',
+      kodePaddock: '',
+      luarPaddock: false,
+      nomorWo: 'WO-NEG',
+      noYonyouReqF1: 'F1-NEG',
+      status: 'Belum',
+      keterangan: '',
+    },
+    [{
+      id: 'bkm-neg',
+      sourceOrigin: 'BKM',
       date: '2026-12-15',
-      woNumber: 'WO-FERT-09',
-      paddock: 'B02',
-      inputtedBy: 'mandor_pupuk',
-      pengisianList: [
-        { jenisPupuk: 'Urea', jumlah: 500, hasilKerja: 2.5 },
-        { jenisPupuk: 'NPK Phonska', jumlah: 300, hasilKerja: 1.5 },
-        { jenisPupuk: 'Urea', jumlah: 400, hasilKerja: 2.0 },
-      ],
-    },
-    {
-      id: 'qc-multi-1',
-      formType: 'spray',
-      date: '2026-12-17',
-      multiPaddockMode: true,
-      inputtedBy: 'mandor_multi',
-      multiMaterialSources: [
-        { id: 'src-1', material: 'Gramoxone', unit: 'L', quantity: 20 },
-      ],
-      paddockWorks: [
-        { workId: 'w1', woNumber: 'WO-MULTI-A', pid: 'C01', areaHa: 4, materialAllocations: { 'src-1': 8 } },
-        { workId: 'w2', woNumber: 'WO-MULTI-B', pid: 'C02', areaHa: 6, materialAllocations: { 'src-1': 12 } },
-      ],
-    },
-    {
-      id: 'qc-no-wo',
-      formType: 'spray',
-      date: '2026-12-18',
-      woNumber: '',
-      paddock: 'D04',
-      actualAreaHa: 3.2,
-      pesticide1: 'Ally 20 WDG',
-      actUsagePesticide1: 0.4,
-      inputtedBy: 'mandor_d04',
-    },
-  ]
-
-  const urea = reconcileWithdrawalWithQc(
-    { tanggal: '2026-12-15', namaMaterial: 'Urea', nomorWo: 'WO-FERT-09' },
-    qcRecords,
+      woNumber: 'WO-NEG',
+      pid: 'Z01',
+      actualAreaHa: 10,
+      foreman: 'Mandor Z',
+      materials: [{ material: 'Roundup 486 SL', totalMaterial: 35 }],
+    }],
   )
-  assert.equal(urea.pemakaianMaterial, 900)
-  assert.equal(urea.luasHasil, 4.5)
-  assert.equal(urea.pic, 'mandor_pupuk')
-
-  const multiA = reconcileWithdrawalWithQc(
-    { tanggal: '2026-12-17', namaMaterial: 'Gramoxone', nomorWo: 'WO-MULTI-A' },
-    qcRecords,
-  )
-  assert.equal(multiA.pemakaianMaterial, 8)
-  assert.equal(multiA.luasHasil, 4)
-  assert.equal(multiA.pic, 'mandor_multi')
+  assert.equal(rNeg.returnQty, -15)
 
   // Fallback when WO is empty: matches Tanggal + Lokasi + Material
-  const fallback = reconcileWithdrawalWithQc(
+  const fallback = reconcileWithdrawalWithBkm(
     { tanggal: '2026-12-18', namaMaterial: 'Ally 20 WDG', nomorWo: '', lokasi: 'D04', kodePaddock: 'D04' },
-    qcRecords,
+    bkmActualRecords,
   )
   assert.equal(fallback.matchBasis, 'date_location')
   assert.equal(fallback.pemakaianMaterial, 0.4)
   assert.equal(fallback.luasHasil, 3.2)
-  assert.equal(fallback.pic, 'mandor_d04')
+  assert.equal(fallback.pic, 'Mandor D04')
 })
 
 test('1 Tanggal + 1 No. Yonyou Req F1 supports multiple WOs, multiple PIDs (incl. Luar Paddock), and multiple Materials', () => {
@@ -359,6 +478,8 @@ test('19-column template headers, schema round-trip, summary, and WhatsApp forma
   const wa = formatWithdrawalWhatsappText([sample])
   assert.match(wa, /REKAP PENGAMBILAN MATERIAL/)
   assert.match(wa, /Roundup 486 SL/)
+  assert.match(wa, /Pakai BKM:/)
+  assert.match(wa, /PIC BKM:/)
 })
 
 test('Permission catalog, Firestore rules, navigation, and portal wiring are complete', () => {
@@ -382,6 +503,13 @@ test('Permission catalog, Firestore rules, navigation, and portal wiring are com
   assert.match(cssSrc, /\.mw-table-panel\s*\{[\s\S]*min-width:\s*0/)
   assert.match(cssSrc, /\.mw-table-wrap\s*\{[\s\S]*overflow-x:\s*auto/)
   assert.match(cssSrc, /\.mw-sheet-wrap\s*\{[\s\S]*overflow-x:\s*auto/)
+})
+
+test('MaterialWithdrawalWorkspace reads daily_reports filtered by sourceOrigin BKM and never reads qc_records', () => {
+  const wsSrc = readRepo('src/MaterialWithdrawalWorkspace.tsx')
+  assert.match(wsSrc, /query\(collection\(db,\s*'daily_reports'\),\s*where\('sourceOrigin',\s*'==',\s*'BKM'\)\)/)
+  assert.doesNotMatch(wsSrc, /'qc_records'/)
+  assert.doesNotMatch(wsSrc, /reconcileWithdrawalWithQc/)
 })
 
 test('Excel fillDownSheetColumn and buildNextSheetRow simplify same Tanggal, No. Yonyou, No. WO, and Material entry', () => {

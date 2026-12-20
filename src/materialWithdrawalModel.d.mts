@@ -31,26 +31,27 @@ export interface MaterialWithdrawalDoc {
   deletedReason?: string
 }
 
-export interface MatchedQcDetail {
+export interface MatchedBkmDetail {
   id: string
-  workId: string
+  bkmDocId: string
+  bkmNumber: string
   date: string
-  formType: string
+  shift: string
   woNumber: string
   paddock: string
-  unit: string
+  activity: string
   pic: string
   qtyUsed: number
   areaHa: number
-  saveType: string
+  status: string
 }
 
-export interface QcReconciliationResult {
+export interface BkmReconciliationResult {
   pemakaianMaterial: number
   luasHasil: number
   pic: string
-  matchedQcCount: number
-  matchedQcDetails: MatchedQcDetail[]
+  matchedBkmCount: number
+  matchedBkmDetails: MatchedBkmDetail[]
   matchBasis: 'wo_pid' | 'wo' | 'date_location' | 'none'
 }
 
@@ -61,7 +62,7 @@ export interface ComputedMaterialWithdrawalRow extends MaterialWithdrawalDoc {
   pic: string
   pemakaianMaterial: number
   luasHasil: number
-  qcLink: QcReconciliationResult
+  bkmLink: BkmReconciliationResult
 }
 
 export interface WithdrawalBatchHeaderInput {
@@ -127,15 +128,15 @@ export declare function resolveWithdrawalLocation(
   paddockCodes?: string[],
 ): { lokasi: string; kodePaddock: string; luarPaddock: boolean }
 
-export declare function reconcileWithdrawalWithQc(
+export declare function reconcileWithdrawalWithBkm(
   row: Partial<MaterialWithdrawalDoc>,
-  qcRecords?: Array<Record<string, unknown>>,
+  bkmActualRecords?: Array<Record<string, unknown>>,
   options?: { userDisplayMap?: Record<string, string> },
-): QcReconciliationResult
+): BkmReconciliationResult
 
 export declare function computeWithdrawalRow(
   row: MaterialWithdrawalDoc,
-  qcRecords?: Array<Record<string, unknown>>,
+  bkmActualRecords?: Array<Record<string, unknown>>,
   options?: { userDisplayMap?: Record<string, string> },
 ): ComputedMaterialWithdrawalRow
 

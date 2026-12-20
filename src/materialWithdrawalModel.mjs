@@ -1,13 +1,15 @@
 /**
- * Pure domain model for "Pengambilan Material" (Material Withdrawal & QC Usage Reconciliation).
+ * Pure domain model for "Pengambilan Material" (Material Withdrawal & BKM Usage Reconciliation).
  * Zero browser/Firebase dependencies so both Vite app and Node unit tests share identical logic.
  *
  * Formulas confirmed by Product Owner:
  * - Kekurangan Request = max(0, qtyRequest - qtyDiambil)
  * - Return = qtyDiambil - pemakaianMaterial (signed; displays negative numbers when usage exceeds withdrawn qty)
- * - QC Auto-Pull (Option A):
- *   Priority 1: NOMOR WO + NAMA MATERIAL (aggregates across dates/units/sessions, including multi-paddock)
- *   Fallback (when NOMOR WO empty): TANGGAL + LOKASI/PADDOCK + NAMA MATERIAL
+ * - BKM Auto-Pull (100% Rekap BKM Actual Plan — `daily_reports` where `sourceOrigin === 'BKM'`):
+ *   Priority 1: NOMOR WO + PID/LOKASI + NAMA MATERIAL (aggregates across dates/shifts)
+ *   Priority 2: NOMOR WO + NAMA MATERIAL (when Lokasi empty or manual Luar Paddock)
+ *   Priority 3 (when NOMOR WO empty): TANGGAL + LOKASI/PADDOCK + NAMA MATERIAL
+ * - PIC priority: `foreman` (Mandor) first; falls back to inputter (`updatedBy` / `createdBy` / `inputtedBy`).
  */
 
 import { witToday } from './witTime.mjs'
@@ -96,8 +98,12 @@ export function resolveWithdrawalLocation(rawInput, paddockCodes = []) {
   return { lokasi: cleaned, kodePaddock: '', luarPaddock: true }
 }
 
-function resolvePicName(record, userDisplayMap) {
-  const raw = cleanText(record?.inputtedBy) || cleanText(record?.name)
+function resolveBkmPicName(record, userDisplayMap) {
+  const raw =
+    cleanText(record?.foreman)
+    || cleanText(record?.updatedBy)
+    || cleanText(record?.createdBy)
+    || cleanText(record?.inputtedBy)
   if (!raw) return ''
   if (userDisplayMap && typeof userDisplayMap === 'object') {
     const mapped = userDisplayMap[raw] || userDisplayMap[raw.toLowerCase()]
@@ -106,110 +112,49 @@ function resolvePicName(record, userDisplayMap) {
   return raw
 }
 
-function isActiveQcRecord(record) {
+function isActiveBkmActualRecord(record) {
   if (!record || typeof record !== 'object') return false
+  if (normalizeKeyText(record.sourceOrigin) !== 'BKM') return false
   if (record.deleted === true || record.archived === true) return false
   const status = cleanText(record.status).toLowerCase()
   if (status === 'archived' || status === 'deleted') return false
   return true
 }
 
-function extractSinglePaddockUsage(record, targetMaterial) {
-  const formType = cleanText(record.formType).toLowerCase()
-  if (formType === 'fertilizer') {
-    const fillings = Array.isArray(record.pengisianList) ? record.pengisianList : []
-    if (fillings.length > 0) {
-      let matched = false
-      let qtyUsed = 0
-      let areaHa = 0
-      for (const f of fillings) {
-        if (normalizeKeyText(f?.jenisPupuk) === targetMaterial) {
-          matched = true
-          qtyUsed += Math.max(0, toFiniteNumber(f?.jumlah, 0))
-          areaHa += Math.max(0, toFiniteNumber(f?.hasilKerja, 0))
-        }
-      }
-      if (!matched) return { matched: false, qtyUsed: 0, areaHa: 0 }
-      if (areaHa <= 0 && fillings.every(f => normalizeKeyText(f?.jenisPupuk) === targetMaterial)) {
-        areaHa = Math.max(0, toFiniteNumber(record.actualAreaHa ?? record.area ?? record.resultArea, 0))
-      }
-      return { matched: true, qtyUsed: roundQty(qtyUsed), areaHa: roundQty(areaHa) }
-    }
-    if (normalizeKeyText(record.jenisPupuk) === targetMaterial) {
-      return {
-        matched: true,
-        qtyUsed: roundQty(Math.max(0, toFiniteNumber(record.totalKg ?? record.jumlah, 0))),
-        areaHa: roundQty(Math.max(0, toFiniteNumber(record.actualAreaHa ?? record.area ?? record.resultArea, 0))),
-      }
-    }
-    return { matched: false, qtyUsed: 0, areaHa: 0 }
-  }
-
-  // Spray (default)
+function extractBkmMaterialUsage(record, targetMaterial) {
+  const materials = Array.isArray(record?.materials) ? record.materials : []
   let matched = false
   let qtyUsed = 0
-  for (let i = 1; i <= 4; i++) {
-    const matName = normalizeKeyText(record[`pesticide${i}`])
+  for (const m of materials) {
+    const matName = normalizeKeyText(m?.material || m?.name)
     if (matName && matName === targetMaterial) {
       matched = true
-      qtyUsed += Math.max(0, toFiniteNumber(record[`actUsagePesticide${i}`], 0))
+      qtyUsed += Math.max(0, toFiniteNumber(m?.totalMaterial ?? m?.qty ?? m?.hi, 0))
     }
   }
-  if (normalizeKeyText(record.adjuvant) === targetMaterial) {
-    matched = true
-    qtyUsed += Math.max(0, toFiniteNumber(record.actUsageAdjuvant, 0))
-  }
   if (!matched) return { matched: false, qtyUsed: 0, areaHa: 0 }
-  const areaHa = Math.max(0, toFiniteNumber(record.actualAreaHa ?? record.area ?? record.resultArea, 0))
+  const areaHa = Math.max(0, toFiniteNumber(record.actualAreaHa, 0))
   return { matched: true, qtyUsed: roundQty(qtyUsed), areaHa: roundQty(areaHa) }
 }
 
-function extractMultiPaddockUsage(work, sources, targetMaterial) {
-  const sourceList = Array.isArray(sources) ? sources : []
-  const sourceById = new Map()
-  for (const s of sourceList) {
-    const id = cleanText(s?.id)
-    if (id) sourceById.set(id, s)
-  }
-  const allocations = work?.materialAllocations && typeof work.materialAllocations === 'object'
-    ? work.materialAllocations
-    : {}
-  let matched = false
-  let qtyUsed = 0
-  for (const [sourceId, val] of Object.entries(allocations)) {
-    const src = sourceById.get(cleanText(sourceId))
-    const srcName = normalizeKeyText(src?.material || sourceId)
-    if (srcName === targetMaterial) {
-      matched = true
-      qtyUsed += Math.max(0, toFiniteNumber(val, 0))
-    }
-  }
-  if (!matched) return { matched: false, qtyUsed: 0, areaHa: 0 }
-  return {
-    matched: true,
-    qtyUsed: roundQty(qtyUsed),
-    areaHa: roundQty(Math.max(0, toFiniteNumber(work?.areaHa, 0))),
-  }
-}
-
 /**
- * Reconciles a material withdrawal row with live Form QC records using Option A
- * (multi-PID & multi-WO aware):
- * - Priority 1 (`wo_pid`): NOMOR WO + LOKASI/PID + NAMA MATERIAL (lintas tanggal) — mencegah
+ * Reconciles a material withdrawal row strictly with Rekap BKM Actual Plan rows
+ * (`daily_reports` where `sourceOrigin === 'BKM'`):
+ * - Priority 1 (`wo_pid`): NOMOR WO + LOKASI/PID + NAMA MATERIAL (lintas tanggal/shift) — mencegah
  *   dobel hitung ketika 1 Nomor WO mencakup banyak PID.
- * - Priority 2 (`wo`): NOMOR WO + NAMA MATERIAL (lintas tanggal) — dipakai bila Lokasi kosong,
- *   atau bila Lokasi manual (Luar Paddock) tidak cocok dengan PID mana pun di QC.
+ * - Priority 2 (`wo`): NOMOR WO + NAMA MATERIAL (lintas tanggal/shift) — dipakai bila Lokasi kosong,
+ *   atau bila Lokasi manual (Luar Paddock) tidak cocok dengan PID mana pun di BKM.
  * - Priority 3 (`date_location`): TANGGAL + LOKASI/PADDOCK + NAMA MATERIAL — fallback bila Nomor WO kosong.
  */
-export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
+export function reconcileWithdrawalWithBkm(row, bkmActualRecords = [], options = {}) {
   const targetMaterial = normalizeKeyText(row?.namaMaterial)
   if (!targetMaterial) {
     return {
       pemakaianMaterial: 0,
       luasHasil: 0,
       pic: '',
-      matchedQcCount: 0,
-      matchedQcDetails: [],
+      matchedBkmCount: 0,
+      matchedBkmDetails: [],
       matchBasis: 'none',
     }
   }
@@ -227,53 +172,11 @@ export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
     const picSeen = new Set()
     const details = []
 
-    for (const rec of qcRecords || []) {
-      if (!isActiveQcRecord(rec)) continue
+    for (const rec of bkmActualRecords || []) {
+      if (!isActiveBkmActualRecord(rec)) continue
       const recDate = cleanText(rec.date)
-      const pic = resolvePicName(rec, userDisplayMap)
-      const unitLabel = [cleanText(rec.unit), cleanText(rec.noUnit)].filter(Boolean).join(' ')
-      const isMulti = Boolean(rec.multiPaddockMode) && Array.isArray(rec.paddockWorks) && rec.paddockWorks.length > 0
-
-      if (isMulti) {
-        for (const work of rec.paddockWorks) {
-          const workWo = normalizeKeyText(work?.woNumber || rec.woNumber)
-          const workPid = normalizeKeyText(work?.pid)
-          const matchesKey = basis === 'wo_pid'
-            ? Boolean(workWo && workWo === targetWo && workPid && workPid === targetLokasi)
-            : basis === 'wo'
-              ? Boolean(workWo && workWo === targetWo)
-              : Boolean(recDate === targetDate && workPid && workPid === targetLokasi)
-          if (!matchesKey) continue
-
-          const extracted = extractMultiPaddockUsage(work, rec.multiMaterialSources, targetMaterial)
-          if (!extracted.matched) continue
-
-          totalUsage += extracted.qtyUsed
-          totalArea += extracted.areaHa
-          if (pic && !picSeen.has(pic.toLowerCase())) {
-            picSeen.add(pic.toLowerCase())
-            pics.push(pic)
-          }
-          details.push({
-            id: cleanText(rec.id),
-            workId: cleanText(work?.workId),
-            date: recDate,
-            formType: cleanText(rec.formType) || 'spray',
-            woNumber: cleanText(work?.woNumber || rec.woNumber),
-            paddock: cleanText(work?.pid || rec.paddock),
-            unit: unitLabel,
-            pic,
-            qtyUsed: extracted.qtyUsed,
-            areaHa: extracted.areaHa,
-            saveType: cleanText(rec.saveType),
-          })
-        }
-        continue
-      }
-
-      // Single-paddock QC record
       const recWo = normalizeKeyText(rec.woNumber)
-      const recPid = normalizeKeyText(rec.paddock)
+      const recPid = normalizeKeyText(rec.pid || rec.paddockRaw || rec.paddock)
       const matchesKey = basis === 'wo_pid'
         ? Boolean(recWo && recWo === targetWo && recPid && recPid === targetLokasi)
         : basis === 'wo'
@@ -281,9 +184,10 @@ export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
           : Boolean(recDate === targetDate && recPid && recPid === targetLokasi)
       if (!matchesKey) continue
 
-      const extracted = extractSinglePaddockUsage(rec, targetMaterial)
+      const extracted = extractBkmMaterialUsage(rec, targetMaterial)
       if (!extracted.matched) continue
 
+      const pic = resolveBkmPicName(rec, userDisplayMap)
       totalUsage += extracted.qtyUsed
       totalArea += extracted.areaHa
       if (pic && !picSeen.has(pic.toLowerCase())) {
@@ -292,16 +196,17 @@ export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
       }
       details.push({
         id: cleanText(rec.id),
-        workId: '',
+        bkmDocId: cleanText(rec.bkmDocId),
+        bkmNumber: cleanText(rec.bkmNumber),
         date: recDate,
-        formType: cleanText(rec.formType) || 'spray',
+        shift: cleanText(rec.shift),
         woNumber: cleanText(rec.woNumber),
-        paddock: cleanText(rec.paddock),
-        unit: unitLabel,
+        paddock: cleanText(rec.pid || rec.paddockRaw || rec.paddock),
+        activity: cleanText(rec.activity || rec.description),
         pic,
         qtyUsed: extracted.qtyUsed,
         areaHa: extracted.areaHa,
-        saveType: cleanText(rec.saveType),
+        status: cleanText(rec.status) || 'final',
       })
     }
 
@@ -309,8 +214,8 @@ export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
       pemakaianMaterial: roundQty(totalUsage),
       luasHasil: roundQty(totalArea),
       pic: pics.join(', '),
-      matchedQcCount: details.length,
-      matchedQcDetails: details,
+      matchedBkmCount: details.length,
+      matchedBkmDetails: details,
       matchBasis: basis,
     }
   }
@@ -318,10 +223,10 @@ export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
   if (targetWo) {
     if (targetLokasi) {
       const exactWoPid = collect('wo_pid')
-      if (exactWoPid.matchedQcCount > 0 || !isLuarPaddock) {
+      if (exactWoPid.matchedBkmCount > 0 || !isLuarPaddock) {
         return exactWoPid
       }
-      // For manual "Luar Paddock" labels that never appear as a QC PID, fall back to WO + Material
+      // For manual "Luar Paddock" labels that never appear as a BKM PID, fall back to WO + Material
       return collect('wo')
     }
     return collect('wo')
@@ -335,22 +240,22 @@ export function reconcileWithdrawalWithQc(row, qcRecords = [], options = {}) {
     pemakaianMaterial: 0,
     luasHasil: 0,
     pic: '',
-    matchedQcCount: 0,
-    matchedQcDetails: [],
+    matchedBkmCount: 0,
+    matchedBkmDetails: [],
     matchBasis: 'none',
   }
 }
 
-export function computeWithdrawalRow(row, qcRecords = [], options = {}) {
+export function computeWithdrawalRow(row, bkmActualRecords = [], options = {}) {
   const qtyRequest = roundQty(Math.max(0, toFiniteNumber(row?.qtyRequest, 0)))
   const qtyDiambil = roundQty(Math.max(0, toFiniteNumber(row?.qtyDiambil, 0)))
   const luasPlan = roundQty(Math.max(0, toFiniteNumber(row?.luasPlan, 0)))
   const uom = cleanText(row?.uom)
   const kekuranganRequest = calculateKekuranganRequest(qtyRequest, qtyDiambil)
-  const qcLink = reconcileWithdrawalWithQc(row, qcRecords, options)
-  const pemakaianMaterial = qcLink.pemakaianMaterial
-  const luasHasil = qcLink.luasHasil
-  const pic = qcLink.pic
+  const bkmLink = reconcileWithdrawalWithBkm(row, bkmActualRecords, options)
+  const pemakaianMaterial = bkmLink.pemakaianMaterial
+  const luasHasil = bkmLink.luasHasil
+  const pic = bkmLink.pic
   const returnQty = calculateReturnQty(qtyDiambil, pemakaianMaterial)
 
   return {
@@ -376,7 +281,7 @@ export function computeWithdrawalRow(row, qcRecords = [], options = {}) {
     keterangan: cleanText(row?.keterangan),
     pemakaianMaterial,
     luasHasil,
-    qcLink,
+    bkmLink,
   }
 }
 
@@ -696,8 +601,8 @@ export function formatWithdrawalWhatsappText(rows = [], options = {}) {
       `   WO: ${r.nomorWo || '-'} · Yonyou F1: ${r.noYonyouReqF1 || '-'}`,
       `   Aktivitas: ${r.aktivitas || '-'} · Lokasi: ${r.lokasi || '-'}${r.luarPaddock ? ' (Luar Paddock)' : ''}`,
       `   Req: ${formatQty(r.qtyRequest)}${unit} | Diambil: ${formatQty(r.qtyDiambil)}${unit} | Kurang: ${formatQty(r.kekuranganRequest)}${unit}`,
-      `   Pakai QC: ${formatQty(r.pemakaianMaterial)}${unit} | Return: ${formatQty(r.returnQty)}${unit} | Luas: ${formatQty(r.luasHasil)}/${formatQty(r.luasPlan)} Ha`,
-      `   Status: ${r.status} | PIC QC: ${r.pic || '-'}`,
+      `   Pakai BKM: ${formatQty(r.pemakaianMaterial)}${unit} | Return: ${formatQty(r.returnQty)}${unit} | Luas: ${formatQty(r.luasHasil)}/${formatQty(r.luasPlan)} Ha`,
+      `   Status: ${r.status} | PIC BKM: ${r.pic || '-'}`,
     )
   })
   return lines.join('\n')

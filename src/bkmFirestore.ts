@@ -62,9 +62,11 @@ export async function loadBkmCandidates(date:string,excludeBkmDocId=''){
   }
   return [...new Map(out.map(r=>[r.id,r])).values()]
  }
- const [history,monthly,paddockSnap,materialSnap,activitySnap]=await Promise.all([
+ const [history,monthly,paddockSnap,materialSnap,activitySnap,withdrawalSnap,bkmActualSnap]=await Promise.all([
   byValues('daily_reports','monthlyPlanLineId',lines),byValues('monthly_plans','planLineId',lines),
-  getDocsFromServer(collection(db,'master_paddocks')),getDocsFromServer(collection(db,'master_materials')),getDocsFromServer(collection(db,'master_activity_catalog'))
+  getDocsFromServer(collection(db,'master_paddocks')),getDocsFromServer(collection(db,'master_materials')),getDocsFromServer(collection(db,'master_activity_catalog')),
+  getDocsFromServer(query(collection(db,'material_withdrawals'),where('tanggal','<=',date))),
+  getDocsFromServer(query(collection(db,'daily_reports'),where('sourceOrigin','==','BKM')))
  ])
  // Older records may use the document ID itself instead of planLineId.
  for(const id of lines.filter(id=>!monthly.some(m=>text(m.planLineId||m.planCode||m.id)===id))){
@@ -75,9 +77,11 @@ export async function loadBkmCandidates(date:string,excludeBkmDocId=''){
  assertUid()
  const materials=materialSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
  const paddocks=paddockSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
+ const withdrawals=withdrawalSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
+ const bkmActuals=bkmActualSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
  const masterActivities:BkmActivity[]=activitySnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource).filter(d=>d.active!==false&&text(d.operationCode)&&text(d.name||d.description)).map(d=>({id:d.id,operationCode:text(d.operationCode),description:text(d.name||d.description),uom:'Ha'}))
  const masterPaddocks:BkmPaddock[]=paddocks.filter(d=>d.active!==false&&text(d.pid)&&text(d.companyCode)).map(d=>({pid:text(d.pid).toUpperCase(),company:text(d.companyCode).toUpperCase(),farm:text(d.farm),area:d.areaPlantedHa!=null&&Number.isFinite(Number(d.areaPlantedHa))?Number(d.areaPlantedHa):null}))
- return {masterActivities,masterPaddocks,masterMaterials:materials.filter(m=>m.active!==false).map(m=>({code:text(m.materialCode||m.materialNumber||m.noMaterial),name:text(m.materialName),unit:text(m.unit)})).filter(m=>m.name),candidates:buildBkmCandidates({date,daily,actual,history,monthly,paddocks,materials,excludeBkmDocId}),sourceCount:daily.length+actual.length,loadedAt:new Date().toISOString()}
+ return {masterActivities,masterPaddocks,masterMaterials:materials.filter(m=>m.active!==false).map(m=>({code:text(m.materialCode||m.materialNumber||m.noMaterial),name:text(m.materialName),unit:text(m.unit)})).filter(m=>m.name),withdrawals,bkmActuals,candidates:buildBkmCandidates({date,daily,actual,history,monthly,paddocks,materials,withdrawals,bkmActuals,excludeBkmDocId}),sourceCount:daily.length+actual.length,loadedAt:new Date().toISOString()}
 }
 export async function listBkm(date:string){
  assertDate(date)

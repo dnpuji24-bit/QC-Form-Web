@@ -2,15 +2,15 @@
  * Halaman "Pengambilan Material" (Data UnM › Pengambilan Material).
  * - Format 19 kolom mengikuti Template_Pengambilan_Barang.ods.
  * - Multi-material batch input dalam satu Nomor WO / No. Yonyou Req F1 (tersimpan sebagai baris per material).
- * - Pemakaian Material, Luas Hasil, dan PIC ditarik otomatis dari Form QC (`qc_records`)
- *   dengan prioritas Opsi A: Nomor WO + Nama Material (lintas tanggal), fallback Tanggal + Lokasi + Material.
+ * - Pemakaian Material, Luas Hasil, dan PIC ditarik otomatis 100% dari Rekap BKM (Actual Plan: `daily_reports` dengan `sourceOrigin === 'BKM'`)
+ *   dengan prioritas Nomor WO + PID + Material (lintas tanggal/shift), fallback WO + Material / Tanggal + Lokasi + Material.
  * - Kekurangan Request = max(0, Qty Request - Qty Diambil).
  * - Return = Qty Diambil - Pemakaian Material (signed; angka minus tetap ditampilkan).
  * - Lokasi diambil dari Master Paddock, tetapi mendukung ketik manual (otomatis ditandai Luar Paddock).
  * - Hak akses dikendalikan per peran melalui izin `data_material_withdrawal`.
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { collection, query } from 'firebase/firestore'
+import { collection, query, where } from 'firebase/firestore'
 import { canEditAccess } from './accessControl'
 import { firestoreDb } from './firebase'
 import { loadCollectionOfflineAware } from './firestoreOfflineRead'
@@ -48,7 +48,7 @@ import {
   MATERIAL_WITHDRAWAL_STATUSES,
   normalizeKeyText,
   normalizeWithdrawalStatus,
-  reconcileWithdrawalWithQc,
+  reconcileWithdrawalWithBkm,
   resolveWithdrawalLocation,
   roundQty,
   toFiniteNumber,
@@ -137,7 +137,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
 
   // Live collections
   const [withdrawals, setWithdrawals] = useState<MaterialWithdrawalDoc[]>([])
-  const [qcRecords, setQcRecords] = useState<Array<Record<string, unknown>>>([])
+  const [bkmActualRecords, setBkmActualRecords] = useState<Array<Record<string, unknown>>>([])
   const [masterMaterials, setMasterMaterials] = useState<MasterMaterialOption[]>([])
   const [masterActivities, setMasterActivities] = useState<MasterActivityOption[]>([])
   const [masterPaddocks, setMasterPaddocks] = useState<string[]>([])
@@ -167,7 +167,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
   })
 
   // Detail & WA fallback modal states
-  const [qcModalRow, setQcModalRow] = useState<ComputedMaterialWithdrawalRow | null>(null)
+  const [bkmModalRow, setBkmModalRow] = useState<ComputedMaterialWithdrawalRow | null>(null)
   const [waFallbackText, setWaFallbackText] = useState('')
   const [formInfoOpen, setFormInfoOpen] = useState(false)
 
@@ -181,12 +181,12 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     setError('')
     try {
       const db = firestoreDb
-      const [withdrawalRes, qcRes, matRes, actRes, padRes, mpRes] = await Promise.all([
+      const [withdrawalRes, bkmRes, matRes, actRes, padRes, mpRes] = await Promise.all([
         loadMaterialWithdrawalsWithMeta(),
         db
           ? loadCollectionOfflineAware<Record<string, unknown>>(
-              query(collection(db, 'qc_records')),
-              'mw_qc_records_v1',
+              query(collection(db, 'daily_reports'), where('sourceOrigin', '==', 'BKM')),
+              'mw_bkm_actual_records_v1',
               (id, raw) => ({ ...raw, id }),
             )
           : Promise.resolve({ items: [] as Array<Record<string, unknown>> }),
@@ -248,7 +248,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
 
       setWithdrawals(withdrawalRes.items)
       setFreshness(withdrawalRes.freshness)
-      setQcRecords(qcRes.items)
+      setBkmActualRecords(bkmRes.items)
       setMasterMaterials(
         matRes.items
           .filter(m => m.materialName)
@@ -331,10 +331,10 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     return out
   }, [monthlyPlansByWo])
 
-  // Reconcile every withdrawal row live against qc_records (Option A: WO + PID + Material)
+  // Reconcile every withdrawal row live against Rekap BKM actual records (WO + PID + Material)
   const computedRows = useMemo<ComputedMaterialWithdrawalRow[]>(() => {
-    return withdrawals.map(row => computeWithdrawalRow(row, qcRecords))
-  }, [withdrawals, qcRecords])
+    return withdrawals.map(row => computeWithdrawalRow(row, bkmActualRecords))
+  }, [withdrawals, bkmActualRecords])
 
   const filteredRows = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase()
@@ -941,10 +941,10 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
       <div className="mw-modern-heading">
         <div className="mw-heading-copy">
           <div className="mw-eyebrow-pill">DATA UNM · PENGAMBILAN MATERIAL</div>
-          <h2>Pengambilan Material &amp; Pemakaian QC</h2>
+          <h2>Pengambilan Material &amp; Pemakaian BKM</h2>
           <p className="muted">
             Catat permintaan &amp; pengambilan material (multi-material per WO / Yonyou Req F1).
-            Pemakaian aktual, Luas Hasil, dan PIC ditarik otomatis dari Form QC.
+            Pemakaian aktual, Luas Hasil, dan PIC ditarik otomatis dari Rekap BKM (Actual Plan).
           </p>
         </div>
         <div className="mw-heading-actions">
@@ -995,9 +995,9 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
               <small>Diminta tetapi belum diambil</small>
             </div>
             <div className="mw-kpi-card is-positive">
-              <span>Pemakaian QC</span>
+              <span>Pemakaian BKM</span>
               <strong>{formatQty(summary.totalPemakaian)}</strong>
-              <small>Luas Hasil QC: {formatQty(summary.totalLuasHasil)} Ha</small>
+              <small>Luas Hasil BKM: {formatQty(summary.totalLuasHasil)} Ha</small>
             </div>
             <div className={`mw-kpi-card${summary.totalReturn < 0 || summary.minusReturnCount > 0 ? ' is-danger' : ' is-positive'}`}>
               <span>Return (Diambil − Pakai)</span>
@@ -1099,7 +1099,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
               <div>
                 <h3>Tabel Pengambilan Material (19 Kolom Templat)</h3>
                 <p className="muted">
-                  Tautan QC aktif (Opsi A: <strong>Nomor WO + Nama Material</strong>, fallback Tanggal + Lokasi + Material).
+                  Tautan Rekap BKM aktif (<strong>Nomor WO + PID + Material</strong>, fallback WO + Material / Tanggal + Lokasi + Material).
                 </p>
               </div>
               <span className="badge">{filteredRows.length} baris</span>
@@ -1178,18 +1178,18 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                             <strong>{formatQty(row.pemakaianMaterial)}</strong>
                             <button
                               type="button"
-                              className={`mw-qc-chip${row.qcLink.matchedQcCount > 0 ? ' has-match' : ''}`}
-                              onClick={() => setQcModalRow(row)}
-                              title="Lihat rincian sumber Form QC"
+                              className={`mw-qc-chip${row.bkmLink.matchedBkmCount > 0 ? ' has-match' : ''}`}
+                              onClick={() => setBkmModalRow(row)}
+                              title="Lihat rincian sumber Rekap BKM"
                             >
-                              {row.qcLink.matchedQcCount > 0 ? `${row.qcLink.matchedQcCount} QC` : '0 QC'}
+                              {row.bkmLink.matchedBkmCount > 0 ? `${row.bkmLink.matchedBkmCount} BKM` : '0 BKM'}
                             </button>
                           </div>
                         </td>
                         <td className="num">{row.luasHasil ? `${formatQty(row.luasHasil)} Ha` : '0'}</td>
                         <td className="nowrap">
                           <div className="row-actions">
-                            <button type="button" onClick={() => setQcModalRow(row)}>QC</button>
+                            <button type="button" onClick={() => setBkmModalRow(row)}>BKM</button>
                             {canEdit && (
                               <>
                                 <button type="button" onClick={() => startEditRow(row)}>Edit</button>
@@ -1517,10 +1517,10 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                       <th className="mw-col-num">QTY REQ *</th>
                       <th className="mw-col-num">QTY DIAMBIL</th>
                       <th className="mw-col-ro num">KURANG</th>
-                      <th className="mw-col-ro num">PAKAI QC</th>
+                      <th className="mw-col-ro num">PAKAI BKM</th>
                       <th className="mw-col-ro num">RETURN</th>
                       <th className="mw-col-ro num">LUAS HASIL</th>
-                      <th className="mw-col-ro">PIC QC</th>
+                      <th className="mw-col-ro">PIC BKM</th>
                       <th className="mw-col-status">STATUS</th>
                       <th className="mw-col-note">KETERANGAN</th>
                       <th className="mw-col-act-btns">AKSI</th>
@@ -1534,7 +1534,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                       const qtyReq = Math.max(0, toFiniteNumber(item.qtyRequest, 0))
                       const qtyTak = Math.max(0, toFiniteNumber(item.qtyDiambil, 0))
                       const kekurangan = calculateKekuranganRequest(qtyReq, qtyTak)
-                      const liveQc = reconcileWithdrawalWithQc(
+                      const liveBkm = reconcileWithdrawalWithBkm(
                         {
                           tanggal: rowDate,
                           namaMaterial: item.namaMaterial,
@@ -1543,9 +1543,9 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                           kodePaddock: rowLocInfo.kodePaddock,
                           luarPaddock: rowLocInfo.luarPaddock,
                         },
-                        qcRecords,
+                        bkmActualRecords,
                       )
-                      const liveReturn = calculateReturnQty(qtyTak, liveQc.pemakaianMaterial)
+                      const liveReturn = calculateReturnQty(qtyTak, liveBkm.pemakaianMaterial)
 
                       return (
                         <Fragment key={item.id || `sheet-${idx}`}>
@@ -1697,9 +1697,9 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                               {formatQty(kekurangan)}
                             </td>
 
-                            <td className="mw-cell-ro num" title={`${liveQc.matchedQcCount} laporan QC tertaut`}>
-                              {formatQty(liveQc.pemakaianMaterial)}
-                              {liveQc.matchedQcCount > 0 && <small className="mw-qc-mini"> ({liveQc.matchedQcCount})</small>}
+                            <td className="mw-cell-ro num" title={`${liveBkm.matchedBkmCount} baris BKM tertaut`}>
+                              {formatQty(liveBkm.pemakaianMaterial)}
+                              {liveBkm.matchedBkmCount > 0 && <small className="mw-qc-mini"> ({liveBkm.matchedBkmCount})</small>}
                             </td>
 
                             <td className={`mw-cell-ro num ${liveReturn < 0 ? 'mw-val-minus' : liveReturn > 0 ? 'mw-val-pos' : ''}`}>
@@ -1707,11 +1707,11 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                             </td>
 
                             <td className="mw-cell-ro num">
-                              {liveQc.luasHasil ? `${formatQty(liveQc.luasHasil)}` : '0'}
+                              {liveBkm.luasHasil ? `${formatQty(liveBkm.luasHasil)}` : '0'}
                             </td>
 
                             <td className="mw-cell-ro">
-                              <span className="mw-pic-trunc" title={liveQc.pic || '-'}>{liveQc.pic || '—'}</span>
+                              <span className="mw-pic-trunc" title={liveBkm.pic || '-'}>{liveBkm.pic || '—'}</span>
                             </td>
 
                             <td className="mw-cell-input">
@@ -1861,7 +1861,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                 filteredRows={filteredSchemaRows}
                 user={user}
                 showTemplate
-                importHint="Kolom Pemakaian Material, Luas Hasil, dan PIC dihitung otomatis dari Form QC setelah data masuk."
+                importHint="Kolom Pemakaian Material, Luas Hasil, dan PIC dihitung otomatis dari Rekap BKM setelah data masuk."
                 onStatus={msg => setMessage(msg)}
                 onImportRows={canEdit ? handleSchemaImportRows : undefined}
               />
@@ -1972,18 +1972,18 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
         </div>
       )}
 
-      {/* ==================== MODAL DETAIL TAUTAN FORM QC ==================== */}
-      {qcModalRow && (
-        <div className="report-backdrop" role="dialog" aria-modal="true" aria-label="Detail Sumber Form QC" onClick={() => setQcModalRow(null)}>
+      {/* ==================== MODAL DETAIL TAUTAN REKAP BKM ==================== */}
+      {bkmModalRow && (
+        <div className="report-backdrop" role="dialog" aria-modal="true" aria-label="Detail Sumber Rekap BKM" onClick={() => setBkmModalRow(null)}>
           <div className="report-dialog mw-modal-dialog" onClick={e => e.stopPropagation()}>
             <div className="report-toolbar">
               <div>
-                <strong>Sumber Pemakaian dari Form QC</strong>
+                <strong>Sumber Pemakaian dari Rekap BKM</strong>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  {qcModalRow.namaMaterial} ({qcModalRow.uom || '-'}) · WO {qcModalRow.nomorWo || '—'} · Lokasi {qcModalRow.lokasi || '—'}
+                  {bkmModalRow.namaMaterial} ({bkmModalRow.uom || '-'}) · WO {bkmModalRow.nomorWo || '—'} · Lokasi {bkmModalRow.lokasi || '—'}
                 </div>
               </div>
-              <button type="button" className="report-close-button" onClick={() => setQcModalRow(null)}>
+              <button type="button" className="report-close-button" onClick={() => setBkmModalRow(null)}>
                 Tutup ×
               </button>
             </div>
@@ -1993,38 +1993,38 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                 <div className="mw-calc-chip">
                   <span>Dasar Pencocokan</span>
                   <strong>
-                    {qcModalRow.qcLink.matchBasis === 'wo_pid'
-                      ? 'Nomor WO + PID + Material (Opsi A · Lintas Tanggal)'
-                      : qcModalRow.qcLink.matchBasis === 'wo'
-                        ? 'Nomor WO + Material (Opsi A · Lintas Tanggal)'
-                        : qcModalRow.qcLink.matchBasis === 'date_location'
+                    {bkmModalRow.bkmLink.matchBasis === 'wo_pid'
+                      ? 'Nomor WO + PID + Material (Lintas Tanggal/Shift)'
+                      : bkmModalRow.bkmLink.matchBasis === 'wo'
+                        ? 'Nomor WO + Material (Lintas Tanggal/Shift)'
+                        : bkmModalRow.bkmLink.matchBasis === 'date_location'
                           ? 'Tanggal + Lokasi + Material (Fallback)'
                           : 'WO & Lokasi belum diisi'}
                   </strong>
                 </div>
                 <div className="mw-calc-chip">
                   <span>Qty Diambil</span>
-                  <strong>{formatQty(qcModalRow.qtyDiambil)} {qcModalRow.uom}</strong>
+                  <strong>{formatQty(bkmModalRow.qtyDiambil)} {bkmModalRow.uom}</strong>
                 </div>
                 <div className="mw-calc-chip is-qc">
-                  <span>Pemakaian QC</span>
-                  <strong>{formatQty(qcModalRow.pemakaianMaterial)} {qcModalRow.uom}</strong>
+                  <span>Pemakaian BKM</span>
+                  <strong>{formatQty(bkmModalRow.pemakaianMaterial)} {bkmModalRow.uom}</strong>
                 </div>
-                <div className={`mw-calc-chip${qcModalRow.returnQty < 0 ? ' is-danger' : ' is-positive'}`}>
+                <div className={`mw-calc-chip${bkmModalRow.returnQty < 0 ? ' is-danger' : ' is-positive'}`}>
                   <span>Return</span>
-                  <strong>{formatQty(qcModalRow.returnQty)} {qcModalRow.uom}</strong>
+                  <strong>{formatQty(bkmModalRow.returnQty)} {bkmModalRow.uom}</strong>
                 </div>
                 <div className="mw-calc-chip">
                   <span>Luas Hasil</span>
-                  <strong>{formatQty(qcModalRow.luasHasil)} Ha</strong>
+                  <strong>{formatQty(bkmModalRow.luasHasil)} Ha</strong>
                 </div>
               </div>
 
-              {qcModalRow.qcLink.matchedQcDetails.length === 0 ? (
+              {bkmModalRow.bkmLink.matchedBkmDetails.length === 0 ? (
                 <div className="alert">
-                  Belum ada laporan Form QC (Spraying / Fertilizer) yang cocok dengan material{' '}
-                  <strong>{qcModalRow.namaMaterial}</strong> pada{' '}
-                  {qcModalRow.nomorWo ? `WO ${qcModalRow.nomorWo}` : `tanggal ${qcModalRow.tanggal} di ${qcModalRow.lokasi || '-'}`}.
+                  Belum ada data Rekap BKM (Actual Plan) yang cocok dengan material{' '}
+                  <strong>{bkmModalRow.namaMaterial}</strong> pada{' '}
+                  {bkmModalRow.nomorWo ? `WO ${bkmModalRow.nomorWo}` : `tanggal ${bkmModalRow.tanggal} di ${bkmModalRow.lokasi || '-'}`}.
                 </div>
               ) : (
                 <div className="table-wrap">
@@ -2032,28 +2032,30 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                     <thead>
                       <tr>
                         <th>Tanggal</th>
-                        <th>Jenis</th>
+                        <th>No BKM</th>
+                        <th>Shift</th>
                         <th>WO</th>
                         <th>Paddock</th>
-                        <th>Unit</th>
+                        <th>Aktivitas</th>
                         <th>PIC</th>
                         <th className="num">Pemakaian</th>
                         <th className="num">Luas Hasil</th>
-                        <th>Status QC</th>
+                        <th>Status</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {qcModalRow.qcLink.matchedQcDetails.map((d, i) => (
-                        <tr key={`${d.id}-${d.workId || i}`}>
+                      {bkmModalRow.bkmLink.matchedBkmDetails.map((d, i) => (
+                        <tr key={`${d.id}-${i}`}>
                           <td className="nowrap">{d.date}</td>
-                          <td>{d.formType}</td>
+                          <td className="nowrap">{d.bkmNumber || '-'}</td>
+                          <td>{d.shift || '-'}</td>
                           <td>{d.woNumber || '-'}</td>
                           <td>{d.paddock || '-'}</td>
-                          <td>{d.unit || '-'}</td>
+                          <td>{d.activity || '-'}</td>
                           <td>{d.pic || '-'}</td>
-                          <td className="num"><strong>{formatQty(d.qtyUsed)}</strong> {qcModalRow.uom}</td>
+                          <td className="num"><strong>{formatQty(d.qtyUsed)}</strong> {bkmModalRow.uom}</td>
                           <td className="num">{formatQty(d.areaHa)} Ha</td>
-                          <td>{d.saveType || '-'}</td>
+                          <td>{d.status || 'final'}</td>
                         </tr>
                       ))}
                     </tbody>

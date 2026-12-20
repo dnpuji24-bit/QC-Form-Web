@@ -39,12 +39,38 @@ test('QC and manual actual overlap is blocked; no guessed HK or duplicated quant
  const rows=buildBkmCandidates({date,daily:[daily[0]],actual:[a('manual'),a('qc',{sourceOrigin:'QC',qcRecordId:'QC1'})],monthly,paddocks})
  assert.equal(rows[0].conflict,true);assert.equal(rows[0].hi,null);assert.equal(rows[0].shi,null)
 })
-test('only actual allocated source quantities enter material; no QC/manual dose estimate',()=>{
+test('material candidates come strictly from Pengambilan Material and prior BKM usage, never QC sourceFillingId',()=>{
  const measured=a('Q1',{sourceOrigin:'QC',qcRecordId:'Q1',qcWorkId:'W1',materials:[{material:'NK',unit:'Kg',totalMaterial:100,sourceFillingId:'fill1'},{material:'DAP',unit:'Kg',totalMaterial:20}]})
- const [r]=buildBkmCandidates({date,daily:[daily[0]],actual:[measured,{...measured,id:'duplicate'}],history:[{...measured,id:'Q0',qcRecordId:'Q0',date:past}],monthly,paddocks})
+ const withdrawals=[
+  {id:'w-1',tanggal:date,namaMaterial:'Urea',uom:'Kg',qtyDiambil:500,kodePaddock:'J-012',lokasi:'J-012',nomorWo:'WO-1',noYonyouReqF1:'F1-01',status:'Belum',deleted:false},
+  {id:'w-cancel',tanggal:date,namaMaterial:'Urea',uom:'Kg',qtyDiambil:999,kodePaddock:'J-012',lokasi:'J-012',nomorWo:'WO-1',status:'Cancel',deleted:false},
+  {id:'w-del',tanggal:date,namaMaterial:'Urea',uom:'Kg',qtyDiambil:999,kodePaddock:'J-012',lokasi:'J-012',nomorWo:'WO-1',status:'Belum',deleted:true},
+  {id:'w-future',tanggal:'2026-11-28',namaMaterial:'Urea',uom:'Kg',qtyDiambil:999,kodePaddock:'J-012',lokasi:'J-012',nomorWo:'WO-1',status:'Belum',deleted:false},
+ ]
+ const bkmActuals=[
+  {id:'b-prev',sourceOrigin:'BKM',bkmDocId:'bkm-prev',date:past,pid:'J-012',woNumber:'WO-1',deleted:false,materials:[{material:'Urea',totalMaterial:150,unit:'Kg'}]},
+ ]
+ const [r]=buildBkmCandidates({
+  date,
+  daily:[daily[0]],
+  actual:[measured,{...measured,id:'duplicate'}],
+  history:[{...measured,id:'Q0',qcRecordId:'Q0',date:past}],
+  monthly,
+  paddocks,
+  withdrawals,
+  bkmActuals,
+  materials:[{id:'m1',materialName:'Urea',materialCode:'MAT-UREA',unit:'Kg'}],
+ })
  assert.equal(r.hi,5);assert.equal(r.shi,10);assert.equal(r.hk,null)
- assert.equal(r.material.length,1);assert.equal(r.material[0].hi,100);assert.equal(r.material[0].shi,200)
- assert.ok(r.warnings.some(w=>w.includes('material')))
+ assert.equal(r.material.length,1)
+ assert.equal(r.material[0].name,'Urea')
+ assert.equal(r.material[0].code,'MAT-UREA')
+ assert.equal(r.material[0].hi,500)
+ assert.equal(r.material[0].shi,650)
+ assert.equal(r.material[0].priorUsed,150)
+ assert.equal(r.material[0].withdrawnToDate,500)
+ assert.equal(r.material[0].remaining,-150)
+ assert.ok(!r.warnings.some(w=>w.includes('material')))
 })
 test('excludeBkmDocId prevents self-counting loop, soft-deleted rows are ignored, and link fields propagate',()=>{
  const ownBkm=a('bkmactual_bkm1__r1',{sourceOrigin:'BKM',bkmDocId:'bkm1',bkmRowKey:'r1',actualAreaHa:9,manpower:5,shift:'2'})
