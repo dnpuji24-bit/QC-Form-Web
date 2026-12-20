@@ -16,6 +16,8 @@ import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { SoftDeleteRestorePanel } from './components/SoftDeleteRestorePanel'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
+import { formatWoCascadeSummary, isValidMonthlyWo, normalizeMonthlyWo } from './monthlyWoRename.mjs'
+import { executeMonthlyWoCascade, previewMonthlyWoCascade, type WoCascadePreview } from './monthlyWoCascadeFirestore'
 
 type Props={user:User;selectedMonth?:string;selectedWeek?:string;compact?:boolean;refreshKey?:number;onOpenDailyPlan?:(request:{date:string;monthlyPlanLineId:string;pid:string})=>void;onOpenActualSource?:(request:{monthlyPlanLineId:string;actualReportIds:string[];label:string})=>void}
 type PlanRow={id:string;planLineId:string;woNumber:string;coaCode:string;operationCode:string;department:string;activityCode:string;plannedShift:string;plannedDate:string;year:number;monthKey:string;monthLabel:string;week:string;inputDate:string;startDate:string;endDate:string;companyCode:string;farm:string;pid:string;description:string;activity:string;targetAreaHa:number;sourceActualAreaHa:number;sourceBalanceHa:number;manualActualAreaHa:number;manualProgressNote:string;variety:string;masterVariety:string;sourceStatus:string;storedStatus:string;stage:string;notes:string;type:string;activityCategory:string;lastModifiedSource:string;cancelled:boolean;cancelReason:string;finished:boolean;finishReason:string;createdAt:string;updatedAt:string}
@@ -67,6 +69,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const[month,setMonth]=useState('ALL'),[week,setWeek]=useState('ALL'),[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[status,setStatus]=useState('ALL'),[activityFilter,setActivityFilter]=useState('ALL'),[query,setQuery]=useState('')
   const[editMode,setEditMode]=useState<'details'|'progress'|''>(''),[editingId,setEditingId]=useState('')
   const[editTarget,setEditTarget]=useState(''),[editMonth,setEditMonth]=useState(''),[editVariety,setEditVariety]=useState(''),[editMasterVariety,setEditMasterVariety]=useState(''),[editStage,setEditStage]=useState(''),[editFarm,setEditFarm]=useState(''),[editWeek,setEditWeek]=useState('W1'),[editNotes,setEditNotes]=useState('')
+  const[editWo,setEditWo]=useState(''),[applyWoToSiblings,setApplyWoToSiblings]=useState(false),[woPreview,setWoPreview]=useState<WoCascadePreview|null>(null),[woPreviewBusy,setWoPreviewBusy]=useState(false)
   const[progressManual,setProgressManual]=useState(''),[progressNote,setProgressNote]=useState(''),[expandedDailyPlanId,setExpandedDailyPlanId]=useState('')
   const[exportOpen,setExportOpen]=useState(false),[exporting,setExporting]=useState(false),[exportFrom,setExportFrom]=useState(defaultExportMonth),[exportTo,setExportTo]=useState(defaultExportMonth),[exportWeeks,setExportWeeks]=useState<string[]>(initialExportWeeks)
   const[sourceCatalog,setSourceCatalog]=useState<PlanRow[]>([]),[sourceSearchLoaded,setSourceSearchLoaded]=useState(false),[sourceSearchBusy,setSourceSearchBusy]=useState(false)
@@ -157,9 +160,28 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const hasActiveFilter=month!=='ALL'||week!=='ALL'||company!=='ALL'||farm!=='ALL'||status!=='ALL'||activityFilter!=='ALL'||query.trim()!==''
   const editing=viewRows.find(row=>row.id===editingId)||null
 
-  function startDetails(row:ViewRow){setEditingId(row.id);setEditMode('details');setEditTarget(String(row.targetAreaHa));setEditMonth(row.monthKey);setEditVariety(row.variety);setEditMasterVariety(row.masterVariety);setEditStage(row.stage);setEditFarm(row.farm);setEditWeek(row.week||'W1');setEditNotes(row.notes);requestAnimationFrame(()=>document.getElementById('monthly-edit-panel')?.scrollIntoView({behavior:'smooth',block:'start'}))}
+  function startDetails(row:ViewRow){setEditingId(row.id);setEditMode('details');setEditWo(row.woNumber);setApplyWoToSiblings(false);setWoPreview(null);setEditTarget(String(row.targetAreaHa));setEditMonth(row.monthKey);setEditVariety(row.variety);setEditMasterVariety(row.masterVariety);setEditStage(row.stage);setEditFarm(row.farm);setEditWeek(row.week||'W1');setEditNotes(row.notes);requestAnimationFrame(()=>document.getElementById('monthly-edit-panel')?.scrollIntoView({behavior:'smooth',block:'start'}))}
   function startProgress(row:ViewRow){setEditingId(row.id);setEditMode('progress');setProgressManual(String(row.manualActualAreaHa||0));setProgressNote(row.manualProgressNote);requestAnimationFrame(()=>document.getElementById('monthly-edit-panel')?.scrollIntoView({behavior:'smooth',block:'start'}))}
-  function closeEdit(){setEditingId('');setEditMode('')}
+  function closeEdit(){setEditingId('');setEditMode('');setEditWo('');setApplyWoToSiblings(false);setWoPreview(null);setWoPreviewBusy(false)}
+
+  useEffect(()=>{
+    if(!editing||editMode!=='details'||!firestoreDb){setWoPreview(null);setWoPreviewBusy(false);return}
+    const oldNorm=normalizeMonthlyWo(editing.woNumber),newNorm=normalizeMonthlyWo(editWo)
+    if(newNorm===oldNorm||!isValidMonthlyWo(newNorm)){setWoPreview(null);setWoPreviewBusy(false);return}
+    const db=firestoreDb
+    let cancelled=false
+    setWoPreviewBusy(true)
+    const timer=window.setTimeout(()=>{
+      void previewMonthlyWoCascade({db,user,editingPlan:editing,newWo:newNorm,applyToSiblingPlans:applyWoToSiblings}).then(res=>{
+        if(!cancelled)setWoPreview(res)
+      }).catch(()=>{
+        if(!cancelled)setWoPreview(null)
+      }).finally(()=>{
+        if(!cancelled)setWoPreviewBusy(false)
+      })
+    },320)
+    return()=>{cancelled=true;window.clearTimeout(timer)}
+  },[editing?.id,editing?.woNumber,editMode,editWo,applyWoToSiblings])
   function focusActivity(activity:string){
     setActivityFilter(activity)
     setQuery('')
@@ -204,10 +226,32 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     }catch(error){setMessage(error instanceof Error?error.message:'Export Excel Monthly Plan gagal.')}finally{setExporting(false)}
   }
 
-  async function saveDetails(e:FormEvent){e.preventDefault();if(!editing)return;const target=num(editTarget);if(target<=0){setMessage('Target harus lebih dari 0 Ha.');return}if(!/^\d{4}-\d{2}$/.test(editMonth)){setMessage('Bulan Monthly Plan tidak valid.');return}if(target<editing.systemActualAreaHa-0.0001&&!window.confirm('Target baru lebih kecil dari total Actual saat ini ('+formatHa(editing.systemActualAreaHa)+'). Status akan menjadi OVER ACTUAL. Tetap simpan?'))return
+  async function saveDetails(e:FormEvent){e.preventDefault();if(!editing)return;const target=num(editTarget);if(target<=0){setMessage('Target harus lebih dari 0 Ha.');return}if(!/^\d{4}-\d{2}$/.test(editMonth)){setMessage('Bulan Monthly Plan tidak valid.');return}
+    const oldWoNorm=normalizeMonthlyWo(editing.woNumber),newWoNorm=normalizeMonthlyWo(editWo),woChanged=newWoNorm!==oldWoNorm
+    if(woChanged){
+      if(!isValidMonthlyWo(newWoNorm)){setMessage('Format Nomor WO tidak valid. Gunakan huruf, angka, /, -, _ atau titik (maks. 80 karakter).');return}
+      if(woPreview?.workOrderConflictCompany){setMessage('Nomor WO '+newWoNorm+' sudah digunakan oleh Company lain ('+woPreview.workOrderConflictCompany+').');return}
+    }
+    if(target<editing.systemActualAreaHa-0.0001&&!window.confirm('Target baru lebih kecil dari total Actual saat ini ('+formatHa(editing.systemActualAreaHa)+'). Status akan menjadi OVER ACTUAL. Tetap simpan?'))return
     if(editMonth!==editing.monthKey&&editing.scheduledAreaHa>0&&!window.confirm('Monthly Plan ini sudah mempunyai Daily Plan '+formatHa(editing.scheduledAreaHa)+'. Memindahkan bulan tidak mengubah tanggal Daily yang sudah dibuat dan link tetap dipertahankan. Tetap pindahkan ke '+editMonth+'?'))return
+    if(woChanged){
+      const scopeLabel=applyWoToSiblings&&woPreview&&woPreview.siblingCount>0?' (beserta '+woPreview.siblingCount+' baris Monthly Plan lain dengan WO sama)':' (hanya baris '+editing.planLineId+')'
+      const previewLine=woPreview?'\nPerkiraan data tersambung yang ikut disesuaikan: '+woPreview.dailyCount+' Daily Plan, '+woPreview.actualCount+' Actual Plan, '+woPreview.withdrawalCount+' Pengambilan Material, '+woPreview.bkmCount+' Rekap BKM'+(woPreview.skippedQcCount>0?' ('+woPreview.skippedQcCount+' Actual QC terkunci)':'')+'.':''
+      if(!window.confirm('Ubah Nomor WO dari "'+(editing.woNumber||'(kosong)')+'" menjadi "'+newWoNorm+'"'+scopeLabel+'?'+previewLine+'\n\nLanjutkan?'))return
+    }
     setBusy(true)
-    try{const{db,username}=await writerContext(user),dates=weekDates(editMonth,editWeek),[nextYear,nextMonthNumber]=editMonth.split('-').map(Number),nextMonthLabel=new Date(nextYear,nextMonthNumber-1,1).toLocaleString('id-ID',{month:'short'});await setDoc(doc(db,'monthly_plans',editing.id),{targetAreaHa:target,year:nextYear,monthNumber:nextMonthNumber,monthKey:editMonth,monthLabel:nextMonthLabel,variety:editVariety,masterVariety:editMasterVariety||editVariety,stage:editStage,farm:editFarm,week:editWeek,startDate:dates.start,endDate:dates.end,notes:editNotes,balanceHa:Math.max(target-editing.systemActualAreaHa,0),calculatedBalanceHa:target-editing.systemActualAreaHa,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true});setMessage('Monthly '+editing.planLineId+' berhasil diedit'+(editMonth!==editing.monthKey?' dan dipindahkan ke '+editMonth+' · '+editWeek:'')+'. Plan ID/PID/Activity tetap agar link Daily dan Actual tidak putus.');closeEdit();await load()}catch(error){setMessage(error instanceof Error?error.message:'Edit Monthly Plan gagal.')}finally{setBusy(false)}}
+    try{
+      const{db,username}=await writerContext(user),dates=weekDates(editMonth,editWeek),[nextYear,nextMonthNumber]=editMonth.split('-').map(Number),nextMonthLabel=new Date(nextYear,nextMonthNumber-1,1).toLocaleString('id-ID',{month:'short'})
+      const patch={targetAreaHa:target,year:nextYear,monthNumber:nextMonthNumber,monthKey:editMonth,monthLabel:nextMonthLabel,variety:editVariety,masterVariety:editMasterVariety||editVariety,stage:editStage,farm:editFarm,week:editWeek,startDate:dates.start,endDate:dates.end,notes:editNotes,balanceHa:Math.max(target-editing.systemActualAreaHa,0),calculatedBalanceHa:target-editing.systemActualAreaHa}
+      if(woChanged){
+        const res=await executeMonthlyWoCascade({db,user,username,editingPlan:editing,monthlyPatch:patch,newWo:newWoNorm,applyToSiblingPlans:applyWoToSiblings})
+        setMessage(formatWoCascadeSummary(res))
+      }else{
+        await setDoc(doc(db,'monthly_plans',editing.id),{...patch,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true})
+        setMessage('Monthly '+editing.planLineId+' berhasil diedit'+(editMonth!==editing.monthKey?' dan dipindahkan ke '+editMonth+' · '+editWeek:'')+'. Plan ID/PID/Activity tetap agar link Daily dan Actual tidak putus.')
+      }
+      closeEdit();await load()
+    }catch(error){setMessage(error instanceof Error?error.message:'Edit Monthly Plan gagal.')}finally{setBusy(false)}}
 
   async function saveProgress(e:FormEvent){e.preventDefault();if(!editing)return;const manual=num(progressManual);if(manual<0){setMessage('Progress manual tidak boleh negatif.');return}const total=editing.linkedActualAreaHa+manual;if(total>editing.targetAreaHa+0.0001&&!window.confirm('Total Actual setelah update menjadi '+formatHa(total)+', melebihi target '+formatHa(editing.targetAreaHa)+'. Tetap simpan?'))return
     setBusy(true)
@@ -304,14 +348,43 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     <div className="monthly-export-actions"><button type="button" className="secondary" disabled={exporting} onClick={()=>setExportOpen(false)}>Batal</button><button type="button" className="monthly-excel-confirm" disabled={exporting||!exportWeeks.length} onClick={()=>void exportMonthlyExcel()}><ExcelIcon/>{exporting?'Menyiapkan Excel…':'Export Excel'}</button></div>
   </div></div>,document.body):null
 
+  const oldWoForUi=editing?normalizeMonthlyWo(editing.woNumber):''
+  const newWoForUi=normalizeMonthlyWo(editWo)
+  const isWoChangedUi=Boolean(editing&&editMode==='details'&&newWoForUi!==oldWoForUi)
   const editPanel=editing&&editMode?<form id="monthly-edit-panel" className="panel daily-single-form monthly-inline-edit-panel" onSubmit={editMode==='details'?saveDetails:saveProgress}>
-    <div className="daily-form-toolbar"><div><div className="eyebrow">{editMode==='details'?'EDIT MONTHLY PLAN':'UPDATE PROGRESS MANUAL'}</div><h3>{editing.planLineId} · {editing.pid}</h3><p className="muted">{editMode==='details'?'Periode, target dan atribut dapat diubah. Plan ID, PID, dan Activity tetap dikunci agar link Daily/Actual tidak putus.':'Progress manual adalah progress historis/eksternal yang belum memiliki Actual Plan.'}</p></div><button type="button" onClick={closeEdit}>Batal</button></div>
+    <div className="daily-form-toolbar"><div><div className="eyebrow">{editMode==='details'?'EDIT MONTHLY PLAN':'UPDATE PROGRESS MANUAL'}</div><h3>{editing.planLineId} · {editing.pid}</h3><p className="muted">{editMode==='details'?'Periode, Nomor WO, target dan atribut dapat diubah. Perubahan Nomor WO otomatis menyesuaikan data Daily Plan, Actual Plan, Pengambilan Material, dan Rekap BKM yang terhubung.':'Progress manual adalah progress historis/eksternal yang belum memiliki Actual Plan.'}</p></div><button type="button" onClick={closeEdit}>Batal</button></div>
     {editMode==='details'?<>
-      <div className="daily-form-group"><div className="daily-form-group-title"><span>01</span><div><strong>Periode & Target</strong><small>Pindahkan Monthly Plan antar bulan tanpa memutus Plan ID.</small></div></div><div className="plan-grid monthly-edit-period-grid">
+      <div className="daily-form-group"><div className="daily-form-group-title"><span>01</span><div><strong>Periode, Nomor WO &amp; Target</strong><small>Ubah periode atau Nomor WO tanpa memutus Plan ID, PID, dan Activity.</small></div></div><div className="plan-grid monthly-edit-period-grid">
         <label><span>Bulan</span><input type="month" value={editMonth} onChange={e=>setEditMonth(e.target.value)}/></label>
         <label><span>Week</span><select value={editWeek} onChange={e=>setEditWeek(e.target.value)}>{['W1','W2','W3','W4'].map(x=><option key={x}>{x}</option>)}</select></label>
         <label><span>Target Luas (Ha)</span><input type="number" min="0.0001" step="0.0001" value={editTarget} onChange={e=>setEditTarget(e.target.value)}/></label>
-      </div></div>
+        <label><span>Nomor WO</span><input aria-label="Edit Nomor WO" value={editWo} onChange={e=>setEditWo(e.target.value.toUpperCase())} placeholder="Contoh: WO_931" maxLength={80} autoComplete="off"/></label>
+      </div>
+      {isWoChangedUi&&<div className="monthly-wo-cascade-box" role="status" aria-live="polite">
+        <div className="monthly-wo-cascade-head">
+          <strong>Sinkronisasi Otomatis Perubahan No. WO</strong>
+          <span className="monthly-wo-cascade-route">{editing.woNumber||'(kosong)'} → {newWoForUi||'(kosong)'}</span>
+        </div>
+        {!isValidMonthlyWo(newWoForUi)?<div className="monthly-wo-conflict-note">Format Nomor WO tidak valid. Gunakan huruf, angka, /, -, _ atau titik (maks. 80 karakter).</div>
+        :woPreview?.workOrderConflictCompany?<div className="monthly-wo-conflict-note">Nomor WO {newWoForUi} sudah digunakan oleh Company lain ({woPreview.workOrderConflictCompany}).</div>
+        :woPreviewBusy?<p className="monthly-wo-cascade-note">Memeriksa data tersambung untuk WO ini…</p>
+        :woPreview?<>
+          <div className="monthly-wo-cascade-chips">
+            <span className="monthly-wo-cascade-chip is-active">{woPreview.targetMonthlyCount} Monthly Plan</span>
+            <span className={'monthly-wo-cascade-chip'+(woPreview.dailyCount>0?' is-active':'')}>{woPreview.dailyCount} Daily Plan</span>
+            <span className={'monthly-wo-cascade-chip'+(woPreview.actualCount>0?' is-active':'')}>{woPreview.actualCount} Actual Plan</span>
+            <span className={'monthly-wo-cascade-chip'+(woPreview.withdrawalCount>0?' is-active':'')}>{woPreview.withdrawalCount} Pengambilan Material</span>
+            <span className={'monthly-wo-cascade-chip'+(woPreview.bkmCount>0?' is-active':'')}>{woPreview.bkmCount} Rekap BKM</span>
+            {woPreview.skippedQcCount>0&&<span className="monthly-wo-cascade-chip is-warn">{woPreview.skippedQcCount} Actual QC terkunci</span>}
+          </div>
+          {woPreview.siblingCount>0&&<label className="monthly-wo-sibling-check">
+            <input type="checkbox" checked={applyWoToSiblings} onChange={e=>setApplyWoToSiblings(e.target.checked)}/>
+            <span>Terapkan juga ke <strong>{woPreview.siblingCount} baris Monthly Plan lain</strong> dengan WO &ldquo;{editing.woNumber}&rdquo; beserta seluruh data terhubungnya</span>
+          </label>}
+        </>:null}
+        <p className="monthly-wo-cascade-note">Plan ID, PID, dan Activity tetap dikunci sehingga seluruh relasi data tetap utuh.</p>
+      </div>}
+      </div>
       <div className="daily-form-group"><div className="daily-form-group-title"><span>02</span><div><strong>Detail Paddock</strong><small>Variety, stage, farm dan keterangan.</small></div></div><div className="plan-grid monthly-edit-detail-grid">
         <label><span>Variety</span><input value={editVariety} onChange={e=>setEditVariety(e.target.value)}/></label>
         <label><span>Master Variety</span><input value={editMasterVariety} onChange={e=>setEditMasterVariety(e.target.value)}/></label>

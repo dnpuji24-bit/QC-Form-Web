@@ -1110,3 +1110,116 @@ html[data-contrast="high"] .monthly-variety-chip.selected > *,
 html[data-contrast="high"] .monthly-activity-summary-card.active * {
   color: #ffffff !important;
 }
+
+/* --- Edit Nomor WO Cascade Preview Box --- */
+.monthly-wo-cascade-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(4, 102, 69, 0.22);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(242, 252, 247, 0.92));
+  box-shadow: 0 6px 18px rgba(0, 31, 31, 0.05);
+  display: grid;
+  gap: 8px;
+}
+
+.monthly-wo-cascade-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.monthly-wo-cascade-head strong {
+  font-size: 13px;
+  color: #046645;
+}
+
+.monthly-wo-cascade-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.monthly-wo-cascade-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.monthly-wo-cascade-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.monthly-wo-cascade-chip.is-active {
+  background: #dcfce7;
+  border-color: rgba(22, 101, 52, 0.28);
+  color: #166534;
+}
+
+.monthly-wo-cascade-chip.is-warn {
+  background: #fef3c7;
+  border-color: rgba(146, 64, 14, 0.3);
+  color: #92400e;
+}
+
+.monthly-wo-sibling-check {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(4, 102, 69, 0.18);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.monthly-wo-sibling-check input[type="checkbox"] {
+  margin-top: 2px !important;
+}
+
+.monthly-wo-conflict-note {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.monthly-wo-cascade-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+html[data-contrast="high"] .monthly-wo-cascade-box,
+html[data-contrast="high"] .monthly-wo-sibling-check,
+html[data-contrast="high"] .monthly-wo-cascade-chip,
+html[data-contrast="high"] .monthly-wo-cascade-route {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}

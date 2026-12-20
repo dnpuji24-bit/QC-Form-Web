@@ -167,6 +167,15 @@
     min-height: 38px !important;
   }
 
+  .monthly-plan-workspace .monthly-wo-cascade-box {
+    padding: 10px !important;
+    border-radius: 12px !important;
+  }
+
+  .monthly-plan-workspace .monthly-wo-cascade-chip {
+    font-size: 11px !important;
+  }
+
   .excel-export-menu button,
   .section-head .excel-export-menu button {
     min-height: 40px !important;
