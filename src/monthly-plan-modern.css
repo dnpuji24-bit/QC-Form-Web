@@ -597,15 +597,16 @@
 /* --- Monthly Period Plan Cards --- */
 .monthly-period-card-list {
   display: grid;
-  gap: 12px;
-  margin-top: 12px;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .monthly-period-card {
-  display: grid;
-  gap: 12px;
-  padding: 15px 16px;
-  border-radius: 18px;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 15px;
   border: 1px solid var(--color-border-subtle, #ebe7e1);
   border-left: 4px solid var(--color-primary, #046645);
   background: #ffffff;
@@ -625,12 +626,279 @@
   border-left-color: #059669;
 }
 
+.monthly-period-card.is-compact-row:hover {
+  border-color: rgba(4, 102, 69, 0.34);
+  box-shadow: 0 6px 18px rgba(0, 31, 31, 0.06);
+}
+
+.monthly-period-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(4, 102, 69, 0.16);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(242, 252, 247, 0.88));
+  box-shadow: 0 4px 14px rgba(0, 31, 31, 0.04);
+}
+
+.monthly-sort-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.monthly-sort-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--color-text-muted, #455252);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.monthly-sort-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.monthly-sort-pill {
+  border: 1px solid rgba(4, 102, 69, 0.2);
+  background: #ffffff;
+  color: var(--color-text-muted, #334155);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.monthly-sort-pill:hover {
+  border-color: var(--color-primary, #046645);
+  color: var(--color-primary, #046645);
+}
+
+.monthly-sort-pill.is-active {
+  background: #046645;
+  border-color: #046645;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(4, 102, 69, 0.22);
+}
+
+.monthly-detail-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(4, 102, 69, 0.14);
+}
+
+.monthly-detail-mode-toggle > button {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted, #455252);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.monthly-detail-mode-toggle > button.is-active {
+  background: #ffffff;
+  color: #046645;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+}
+
+.monthly-card-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.monthly-card-essential {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 11px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.monthly-card-pid-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eefaf3;
+  border: 1px solid #8fd9b5;
+  color: #046645;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.monthly-card-activity-title {
+  margin: 0 !important;
+  font-size: 15px !important;
+  font-weight: 800;
+  color: var(--color-text, #001f1f);
+  line-height: 1.25;
+}
+
+.monthly-card-essential-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+}
+
+.monthly-card-wo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.monthly-card-wo-pill strong {
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.monthly-card-wk-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  border: 1px solid #bae6fd;
+  color: #075985;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.monthly-card-mat-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #5b21b6;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.monthly-detail-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.monthly-detail-toggle-btn:hover,
+.monthly-detail-toggle-btn.is-open {
+  border-color: var(--color-primary, #046645);
+  background: #eefaf3;
+  color: var(--color-primary, #046645);
+}
+
+.monthly-card-summary-row .monthly-card-actions {
+  border-top: 0 !important;
+  padding-top: 0 !important;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.monthly-card-detail-drawer {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(4, 102, 69, 0.2);
+}
+
+.monthly-card-materials {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(4, 102, 69, 0.14);
+  background: #f8fcfa;
+  font-size: 12px;
+}
+
+.monthly-card-materials-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #046645;
+}
+
+.monthly-card-material-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.monthly-card-material-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #bbf7d0;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 12px;
+}
+
+.monthly-card-extra-meta {
+  display: grid;
+  gap: 3px;
+}
+
 .monthly-card-eyebrow-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .monthly-card-planid {
@@ -650,7 +918,7 @@
 
 .monthly-card-wo,
 .monthly-card-location {
-  margin: 3px 0;
+  margin: 2px 0;
   font-size: 12.5px;
 }
 
@@ -1217,9 +1485,25 @@ html[data-contrast="high"] .monthly-activity-summary-card.active * {
 html[data-contrast="high"] .monthly-wo-cascade-box,
 html[data-contrast="high"] .monthly-wo-sibling-check,
 html[data-contrast="high"] .monthly-wo-cascade-chip,
-html[data-contrast="high"] .monthly-wo-cascade-route {
+html[data-contrast="high"] .monthly-wo-cascade-route,
+html[data-contrast="high"] .monthly-period-viewbar,
+html[data-contrast="high"] .monthly-sort-pill,
+html[data-contrast="high"] .monthly-detail-mode-toggle,
+html[data-contrast="high"] .monthly-card-pid-pill,
+html[data-contrast="high"] .monthly-card-wo-pill,
+html[data-contrast="high"] .monthly-card-wk-pill,
+html[data-contrast="high"] .monthly-card-mat-count-pill,
+html[data-contrast="high"] .monthly-detail-toggle-btn,
+html[data-contrast="high"] .monthly-card-materials,
+html[data-contrast="high"] .monthly-card-material-chip {
   background: #ffffff !important;
   color: #000000 !important;
   border: 2px solid #000000 !important;
   box-shadow: none !important;
+}
+
+html[data-contrast="high"] .monthly-sort-pill.is-active,
+html[data-contrast="high"] .monthly-detail-mode-toggle > button.is-active {
+  background: #000000 !important;
+  color: #ffffff !important;
 }

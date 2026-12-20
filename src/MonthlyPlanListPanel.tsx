@@ -20,7 +20,8 @@ import { formatWoCascadeSummary, isValidMonthlyWo, normalizeMonthlyWo } from './
 import { executeMonthlyWoCascade, previewMonthlyWoCascade, type WoCascadePreview } from './monthlyWoCascadeFirestore'
 
 type Props={user:User;selectedMonth?:string;selectedWeek?:string;compact?:boolean;refreshKey?:number;onOpenDailyPlan?:(request:{date:string;monthlyPlanLineId:string;pid:string})=>void;onOpenActualSource?:(request:{monthlyPlanLineId:string;actualReportIds:string[];label:string})=>void}
-type PlanRow={id:string;planLineId:string;woNumber:string;coaCode:string;operationCode:string;department:string;activityCode:string;plannedShift:string;plannedDate:string;year:number;monthKey:string;monthLabel:string;week:string;inputDate:string;startDate:string;endDate:string;companyCode:string;farm:string;pid:string;description:string;activity:string;targetAreaHa:number;sourceActualAreaHa:number;sourceBalanceHa:number;manualActualAreaHa:number;manualProgressNote:string;variety:string;masterVariety:string;sourceStatus:string;storedStatus:string;stage:string;notes:string;type:string;activityCategory:string;lastModifiedSource:string;cancelled:boolean;cancelReason:string;finished:boolean;finishReason:string;createdAt:string;updatedAt:string}
+type PlanMaterialItem={material:string;dosePerHa:number;unit:string;totalMaterial:number}
+type PlanRow={id:string;planLineId:string;woNumber:string;coaCode:string;operationCode:string;department:string;activityCode:string;plannedShift:string;plannedDate:string;year:number;monthKey:string;monthLabel:string;week:string;inputDate:string;startDate:string;endDate:string;companyCode:string;farm:string;pid:string;description:string;activity:string;targetAreaHa:number;sourceActualAreaHa:number;sourceBalanceHa:number;manualActualAreaHa:number;manualProgressNote:string;variety:string;masterVariety:string;sourceStatus:string;storedStatus:string;stage:string;notes:string;type:string;activityCategory:string;lastModifiedSource:string;cancelled:boolean;cancelReason:string;finished:boolean;finishReason:string;createdAt:string;updatedAt:string;materialsPreview:PlanMaterialItem[]}
 type DailyRef={id:string;dailyPlanId:string;monthlyPlanLineId:string;date:string;shift:string;foreman:string;pid:string;activity:string;description:string;areaHa:number}
 type ActualRef={id:string;monthlyPlanLineId:string;actualAreaHa:number;date:string;dailyPlanId:string;pid:string;activity:string;description:string;sourceOrigin:string;lastModifiedSource:string;qcFormType:string;qcRecordId:string;foreman:string;inputtedBy:string}
 type ImportLog={id:string;sourceFileName:string;total:number;created:number;updated:number;unchanged:number;protected:number;warnings:number;errors:number;importedBy:string;importedAt:string}
@@ -31,9 +32,27 @@ function num(value:unknown){const n=Number(value||0);return Number.isFinite(n)?n
 function searchKey(value:unknown){return text(value).toLowerCase().replace(/[^a-z0-9]/g,'')}
 function shortDate(value:string){if(!value)return'-';const d=new Date(value+'T00:00:00');return Number.isNaN(d.getTime())?value:d.toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}
 function dateValue(value:unknown){if(!value)return'';if(typeof value==='string')return value;if(typeof value==='object'&&value!==null&&'toDate' in value&&typeof (value as {toDate?:unknown}).toDate==='function'){try{return((value as {toDate:()=>Date}).toDate()).toISOString()}catch{return''}}return''}
-function rowFromData(id:string,data:Record<string,unknown>):PlanRow{return{id,planLineId:text(data.planLineId||data.planCode||id),woNumber:text(data.woNumber),coaCode:text(data.coaCode),operationCode:text(data.operationCode),department:text(data.department),activityCode:text(data.activityCode),plannedShift:text(data.plannedShift),plannedDate:text(data.plannedDate),year:num(data.year),monthKey:text(data.monthKey||data.month),monthLabel:text(data.monthLabel),week:text(data.week),inputDate:text(data.inputDate),startDate:text(data.startDate),endDate:text(data.endDate),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid),description:text(data.description),activity:text(data.activity),targetAreaHa:num(data.targetAreaHa),sourceActualAreaHa:num(data.actualAreaHa),sourceBalanceHa:num(data.balanceHa),manualActualAreaHa:num(data.manualActualAreaHa),manualProgressNote:text(data.manualProgressNote),variety:text(data.variety),masterVariety:text(data.masterVariety),sourceStatus:text(data.sourceStatus),storedStatus:text(data.status),stage:text(data.stage),notes:text(data.notes),type:text(data.type),activityCategory:text(data.activityCategory),lastModifiedSource:text(data.lastModifiedSource),cancelled:data.cancelled===true,cancelReason:text(data.cancelReason),finished:data.finished===true||text(data.sourceStatus).toUpperCase()==='FINISHED',finishReason:text(data.finishReason),createdAt:dateValue(data.createdAt),updatedAt:dateValue(data.updatedAt)}}
+function parsePlanMaterials(data:Record<string,unknown>,targetAreaHa:number):PlanMaterialItem[]{
+  const preview=Array.isArray(data.materialsPreview)?data.materialsPreview:[]
+  if(preview.length){
+    return preview.map(raw=>{
+      const m=(raw||{}) as Record<string,unknown>
+      return{material:text(m.material||m.name),dosePerHa:num(m.dosePerHa??m.dose),unit:text(m.unit||m.uom),totalMaterial:num(m.totalMaterial??m.total)}
+    }).filter(m=>Boolean(m.material))
+  }
+  const comps=Array.isArray(data.componentsSnapshot)?data.componentsSnapshot:[]
+  if(comps.length){
+    return comps.map(raw=>{
+      const c=(raw||{}) as Record<string,unknown>,dose=num(c.dosePerHa??c.dose)
+      return{material:text(c.material||c.name),dosePerHa:dose,unit:text(c.unit||c.uom),totalMaterial:Number((dose*targetAreaHa).toFixed(4))}
+    }).filter(m=>Boolean(m.material))
+  }
+  return []
+}
+function rowFromData(id:string,data:Record<string,unknown>):PlanRow{const targetAreaHa=num(data.targetAreaHa);return{id,planLineId:text(data.planLineId||data.planCode||id),woNumber:text(data.woNumber),coaCode:text(data.coaCode),operationCode:text(data.operationCode),department:text(data.department),activityCode:text(data.activityCode),plannedShift:text(data.plannedShift),plannedDate:text(data.plannedDate),year:num(data.year),monthKey:text(data.monthKey||data.month),monthLabel:text(data.monthLabel),week:text(data.week),inputDate:text(data.inputDate),startDate:text(data.startDate),endDate:text(data.endDate),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid),description:text(data.description),activity:text(data.activity),targetAreaHa,sourceActualAreaHa:num(data.actualAreaHa),sourceBalanceHa:num(data.balanceHa),manualActualAreaHa:num(data.manualActualAreaHa),manualProgressNote:text(data.manualProgressNote),variety:text(data.variety),masterVariety:text(data.masterVariety),sourceStatus:text(data.sourceStatus),storedStatus:text(data.status),stage:text(data.stage),notes:text(data.notes),type:text(data.type),activityCategory:text(data.activityCategory),lastModifiedSource:text(data.lastModifiedSource),cancelled:data.cancelled===true,cancelReason:text(data.cancelReason),finished:data.finished===true||text(data.sourceStatus).toUpperCase()==='FINISHED',finishReason:text(data.finishReason),createdAt:dateValue(data.createdAt),updatedAt:dateValue(data.updatedAt),materialsPreview:parsePlanMaterials(data,targetAreaHa)}}
 function logFromData(id:string,data:Record<string,unknown>):ImportLog{return{id,sourceFileName:text(data.sourceFileName),total:num(data.total),created:num(data.created),updated:num(data.updated),unchanged:num(data.unchanged),protected:num(data.protected),warnings:num(data.warnings),errors:num(data.errors),importedBy:text(data.importedBy),importedAt:dateValue(data.importedAt)}}
 function formatHa(value:number,digits=2){return new Intl.NumberFormat('id-ID',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value)+' Ha'}
+function formatQty(value:number){return new Intl.NumberFormat('id-ID',{minimumFractionDigits:0,maximumFractionDigits:4}).format(value)}
 function formatPct(value:number){return new Intl.NumberFormat('id-ID',{minimumFractionDigits:0,maximumFractionDigits:1}).format(value)+'%'}
 function formatDateTime(value:string){if(!value)return'-';const d=new Date(value);return Number.isNaN(d.getTime())?value:d.toLocaleString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}
 function actualRefFromData(id:string,data:Record<string,unknown>):ActualRef{return{id,monthlyPlanLineId:text(data.monthlyPlanLineId),actualAreaHa:num(data.actualAreaHa),date:text(data.date),dailyPlanId:text(data.dailyPlanId||data.dailySourcePlanIdRaw),pid:text(data.pid||data.paddockRaw).toUpperCase(),activity:text(data.activity),description:text(data.description||data.activity),sourceOrigin:text(data.sourceOrigin).toUpperCase(),lastModifiedSource:text(data.lastModifiedSource).toUpperCase(),qcFormType:text(data.qcFormType).toLowerCase(),qcRecordId:text(data.qcRecordId),foreman:text(data.foreman),inputtedBy:text(data.inputtedBy)}}
@@ -70,6 +89,9 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const[editMode,setEditMode]=useState<'details'|'progress'|''>(''),[editingId,setEditingId]=useState('')
   const[editTarget,setEditTarget]=useState(''),[editMonth,setEditMonth]=useState(''),[editVariety,setEditVariety]=useState(''),[editMasterVariety,setEditMasterVariety]=useState(''),[editStage,setEditStage]=useState(''),[editFarm,setEditFarm]=useState(''),[editWeek,setEditWeek]=useState('W1'),[editNotes,setEditNotes]=useState('')
   const[editWo,setEditWo]=useState(''),[applyWoToSiblings,setApplyWoToSiblings]=useState(false),[woPreview,setWoPreview]=useState<WoCascadePreview|null>(null),[woPreviewBusy,setWoPreviewBusy]=useState(false)
+  const[showAllDetails,setShowAllDetails]=useState<boolean>(()=>{try{return localStorage.getItem('qc_monthly_period_show_details_v1')==='1'}catch{return false}})
+  const[expandedDetailIds,setExpandedDetailIds]=useState<string[]>([])
+  const[periodSort,setPeriodSort]=useState<'paddock'|'activity'|'wo'|'recent'>('paddock')
   const[progressManual,setProgressManual]=useState(''),[progressNote,setProgressNote]=useState(''),[expandedDailyPlanId,setExpandedDailyPlanId]=useState('')
   const[exportOpen,setExportOpen]=useState(false),[exporting,setExporting]=useState(false),[exportFrom,setExportFrom]=useState(defaultExportMonth),[exportTo,setExportTo]=useState(defaultExportMonth),[exportWeeks,setExportWeeks]=useState<string[]>(initialExportWeeks)
   const[sourceCatalog,setSourceCatalog]=useState<PlanRow[]>([]),[sourceSearchLoaded,setSourceSearchLoaded]=useState(false),[sourceSearchBusy,setSourceSearchBusy]=useState(false)
@@ -154,7 +176,29 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const scopeRows=useMemo(()=>searchingSource?viewRows:viewRows.filter(row=>(selectedMonth?row.monthKey===selectedMonth:(month==='ALL'||row.monthKey===month))&&(activeWeek==='ALL'||row.week===activeWeek)&&(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(status==='ALL'||row.systemStatus===status)),[viewRows,searchingSource,selectedMonth,month,activeWeek,company,farm,status])
   const activitySummary=useMemo(()=>{const map=new Map<string,{activity:string;count:number;target:number;scheduled:number;actual:number;balance:number}>();for(const row of scopeRows){const activity=text(row.activity||row.description)||'Tanpa Activity',current=map.get(activity)||{activity,count:0,target:0,scheduled:0,actual:0,balance:0};current.count++;current.target+=row.targetAreaHa;current.scheduled+=row.scheduledAreaHa;current.actual+=row.systemActualAreaHa;current.balance+=row.systemBalanceHa;map.set(activity,current)}return[...map.values()].sort((a,b)=>b.target-a.target||a.activity.localeCompare(b.activity,undefined,{numeric:true}))},[scopeRows])
   const filtered=useMemo(()=>searchingSource?scopeRows:scopeRows.filter(row=>activityFilter==='ALL'||text(row.activity||row.description)===activityFilter),[scopeRows,searchingSource,activityFilter])
-  const rowPager=useProgressiveRows(filtered,{getId:r=>r.id,resetKey:`${selectedMonth||month}|${activeWeek}|${company}|${farm}|${status}|${activityFilter}|${debouncedQuery}`})
+  const sortedFiltered=useMemo(()=>{
+    if(!compact||periodSort==='recent')return filtered
+    const list=[...filtered]
+    if(periodSort==='paddock')return list.sort((a,b)=>a.pid.localeCompare(b.pid,undefined,{numeric:true})||(a.description||a.activity).localeCompare(b.description||b.activity,'id'))
+    if(periodSort==='activity')return list.sort((a,b)=>(a.description||a.activity).localeCompare(b.description||b.activity,'id')||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+    return list.sort((a,b)=>(a.woNumber||'ZZZ').localeCompare(b.woNumber||'ZZZ',undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+  },[filtered,compact,periodSort])
+  const rowPager=useProgressiveRows(sortedFiltered,{getId:r=>r.id,resetKey:`${selectedMonth||month}|${activeWeek}|${company}|${farm}|${status}|${activityFilter}|${debouncedQuery}|${periodSort}`})
+  function toggleGlobalDetails(next:boolean){
+    setShowAllDetails(next)
+    setExpandedDetailIds([])
+    try{localStorage.setItem('qc_monthly_period_show_details_v1',next?'1':'0')}catch{}
+  }
+  function toggleRowDetail(id:string){
+    if(showAllDetails){
+      const allOther=rowPager.visibleRows.map(r=>r.id).filter(rid=>rid!==id)
+      setShowAllDetails(false)
+      try{localStorage.setItem('qc_monthly_period_show_details_v1','0')}catch{}
+      setExpandedDetailIds(allOther)
+      return
+    }
+    setExpandedDetailIds(curr=>curr.includes(id)?curr.filter(x=>x!==id):[...curr,id])
+  }
   const totals=useMemo(()=>filtered.reduce((acc,row)=>({target:acc.target+row.targetAreaHa,scheduled:acc.scheduled+row.scheduledAreaHa,unallocated:acc.unallocated+row.unallocatedAreaHa,actual:acc.actual+row.systemActualAreaHa,balance:acc.balance+row.systemBalanceHa}),{target:0,scheduled:0,unallocated:0,actual:0,balance:0}),[filtered])
   const scopeTotals=useMemo(()=>scopeRows.reduce((acc,row)=>({target:acc.target+row.targetAreaHa,scheduled:acc.scheduled+row.scheduledAreaHa,actual:acc.actual+row.systemActualAreaHa,balance:acc.balance+row.systemBalanceHa}),{target:0,scheduled:0,actual:0,balance:0}),[scopeRows])
   const hasActiveFilter=month!=='ALL'||week!=='ALL'||company!=='ALL'||farm!=='ALL'||status!=='ALL'||activityFilter!=='ALL'||query.trim()!==''
@@ -486,7 +530,118 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
       <div className="card monthly-kpi-card"><span>DAILY</span><strong>{formatHa(totals.scheduled)}</strong><small>Belum dijadwal {formatHa(totals.unallocated)}</small></div>
       <div className="card monthly-kpi-card"><span>ACTUAL</span><strong>{formatHa(totals.actual)}</strong><small>Balance {formatHa(totals.balance)}</small></div>
     </div>
-    <div id="monthly-period-results" className="monthly-period-card-list">{rowPager.visibleRows.map(row=>{const linkedDaily=linkedDailyForRow(row),dailyDates=[...new Set(linkedDaily.map(item=>item.date).filter(Boolean))].sort(),actualSources=actualSourceSummary(row);return <article className={'monthly-period-card monthly-card-tone-'+statusTone(row.systemStatus,row.isCancelled)} key={row.id}><div className="monthly-card-main"><div className="monthly-card-eyebrow-row"><span className="eyebrow">{searchingSource?row.monthKey+' · ':''}{row.week} · {row.companyCode}</span><span className="monthly-card-planid">{row.planLineId}</span><span className={'monthly-status-badge monthly-status-'+statusTone(row.systemStatus,row.isCancelled)}>{row.systemStatus}{row.isCancelled?' · CANCELLED':row.isFinished?' · FINISHED':''}</span></div><h4>{row.description||row.activity}</h4>{row.woNumber&&<p className="muted monthly-card-wo">WO <strong>{row.woNumber}</strong> · Operation {row.operationCode||'-'} · CoA {row.coaCode||'-'} · Shift Rencana {row.plannedShift==='ALL'?'Semua Shift (1 & 2)':row.plannedShift||'-'}{row.plannedDate?' · '+row.plannedDate:''}</p>}<p className="monthly-card-location">📍 <strong>{row.pid}</strong> · {row.farm||'-'}{row.variety?' · '+row.variety:''}</p>{row.isCancelled&&<p className="monthly-cancelled-note">🚫 CANCELLED{row.cancelReason?' · '+row.cancelReason:''}</p>}{row.isFinished&&<p className="monthly-finished-note">✓ FINISHED{row.finishReason?' · '+row.finishReason:''}</p>}{row.manualActualAreaHa>0&&<p className="muted">📝 Progress manual {formatHa(row.manualActualAreaHa)}</p>}</div><div className="monthly-period-metrics"><span>Target <b>{formatHa(row.targetAreaHa)}</b></span><span>Daily <b>{formatHa(row.scheduledAreaHa)}</b></span><span className="monthly-actual-metric">Actual <b>{formatHa(row.systemActualAreaHa)}</b>{actualSources.length>0&&<small className="monthly-actual-source-inline">{actualSources.map(source=>source.label+' '+formatHa(source.area)).join(' · ')}</small>}</span><span>Balance <b>{formatHa(row.systemBalanceHa)}</b></span><span className="monthly-progress-metric">Progress <b>{formatPct(row.progressPct)}</b></span></div>{actualSources.length>0&&<div className="monthly-actual-source-strip"><span className="monthly-actual-source-title">Sumber Actual</span><div>{actualSources.map(source=><button type="button" className="monthly-actual-source-chip" key={source.label} disabled={source.label==='Progress Manual'||!source.ids.length} onClick={()=>source.ids.length&&onOpenActualSource?.({monthlyPlanLineId:row.planLineId,actualReportIds:source.ids,label:source.label})} title={source.label==='Progress Manual'?'Progress manual diedit dari Monthly Plan':'Buka data sumber '+source.label}><b>{source.label}</b><strong>{formatHa(source.area)}</strong><small>{source.label==='Progress Manual'?'input manual':source.count+' record'+(source.dates.size?' · '+source.dates.size+' tgl':'')+' · buka data →'}</small></button>)}</div></div>}<div className="row-actions monthly-card-actions"><button type="button" className="monthly-daily-link-button" disabled={!linkedDaily.length} onClick={()=>setExpandedDailyPlanId(current=>current===row.planLineId?'':row.planLineId)}>{linkedDaily.length?(dailyDates.length+' Daily'):'0 Daily'}</button><div className="monthly-card-icon-group">{canWrite&&<><button type="button" className="monthly-icon-action" title="Edit Monthly Plan" aria-label="Edit Monthly Plan" disabled={busy} onClick={()=>startDetails(row)}><MonthlyActionIcon name="edit"/></button><button type="button" className="monthly-icon-action" title="Update progress manual" aria-label="Update progress manual" disabled={busy||row.isCancelled||row.isFinished} onClick={()=>startProgress(row)}><MonthlyActionIcon name="update"/></button>{row.isCancelled||row.isFinished?<button type="button" className="monthly-icon-action reopen" title="Buka kembali plan" aria-label="Buka kembali plan" disabled={busy} onClick={()=>void reopenPlan(row)}><MonthlyActionIcon name="reopen"/></button>:<><button type="button" className="monthly-icon-action finish" title="Finish plan" aria-label="Finish plan" disabled={busy||row.systemActualAreaHa<=0||row.systemActualAreaHa>=row.targetAreaHa-0.0001} onClick={()=>void finishPlan(row)}><MonthlyActionIcon name="finish"/></button><button type="button" className="monthly-icon-action cancel" title="Cancel plan" aria-label="Cancel plan" disabled={busy} onClick={()=>void cancelPlan(row)}><MonthlyActionIcon name="cancel"/></button></>}</>}{isOwner&&<button type="button" className="monthly-icon-action trash monthly-card-delete" title="Hapus Monthly Plan" aria-label="Hapus Monthly Plan" disabled={busy} onClick={()=>void deleteRows([row],'Plan ID '+row.planLineId)}><MonthlyActionIcon name="trash"/></button>}</div></div>{expandedDailyPlanId===row.planLineId&&<div className="monthly-linked-daily"><div><strong>Daily Plan terkait</strong><span>{linkedDaily.length} record · {dailyDates.length} tanggal</span></div><div className="monthly-linked-daily-list">{dailyDates.map(date=>{const dateRows=linkedDaily.filter(item=>item.date===date),area=dateRows.reduce((sum,item)=>sum+item.areaHa,0);return <button type="button" key={date} onClick={()=>onOpenDailyPlan?.({date,monthlyPlanLineId:row.planLineId,pid:row.pid})}><span>📅 {shortDate(date)}</span><strong>{formatHa(area)}</strong><small>{dateRows.map(item=>'Shift '+(item.shift||'-')+(item.foreman?' · '+item.foreman:'')).filter((value,index,array)=>array.indexOf(value)===index).join(' | ')}</small><b>Buka Daily →</b></button>})}</div></div>}</article>})}</div>
+    <div className="monthly-period-viewbar" role="region" aria-label="Pengaturan urutan dan detail Plan per Periode">
+      <div className="monthly-sort-group">
+        <span className="monthly-sort-label">Urutkan:</span>
+        <div className="monthly-sort-pills">
+          {([
+            ['paddock', 'Paddock'],
+            ['activity', 'Activity'],
+            ['wo', 'No. WO'],
+            ['recent', 'Terbaru'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={'monthly-sort-pill'+(periodSort===value?' is-active':'')}
+              aria-pressed={periodSort===value}
+              onClick={()=>setPeriodSort(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="monthly-detail-mode-toggle" role="group" aria-label="Mode tampilan detail kartu">
+        <button
+          type="button"
+          className={!showAllDetails?'is-active':undefined}
+          aria-pressed={!showAllDetails}
+          onClick={()=>toggleGlobalDetails(false)}
+        >
+          Ringkas (Sembunyikan Detail)
+        </button>
+        <button
+          type="button"
+          className={showAllDetails?'is-active':undefined}
+          aria-pressed={showAllDetails}
+          onClick={()=>toggleGlobalDetails(true)}
+        >
+          Lengkap (Tampilkan Detail)
+        </button>
+      </div>
+    </div>
+    <div id="monthly-period-results" className="monthly-period-card-list">{rowPager.visibleRows.map(row=>{
+      const linkedDaily=linkedDailyForRow(row)
+      const dailyDates=[...new Set(linkedDaily.map(item=>item.date).filter(Boolean))].sort()
+      const actualSources=actualSourceSummary(row)
+      const isDetailOpen=showAllDetails||expandedDetailIds.includes(row.id)
+      const tone=statusTone(row.systemStatus,row.isCancelled)
+      return <article className={'monthly-period-card monthly-card-tone-'+tone+(isDetailOpen?' is-detail-open':' is-compact-row')} key={row.id}>
+        <div className="monthly-card-summary-row">
+          <div className="monthly-card-essential">
+            <span className="monthly-card-pid-pill" title="Paddock">📍 {row.pid||'-'}</span>
+            <h4 className="monthly-card-activity-title">{row.description||row.activity}</h4>
+            <div className="monthly-card-essential-meta">
+              <span className="monthly-card-wo-pill">WO <strong>{row.woNumber||'-'}</strong></span>
+              <span className="monthly-card-wk-pill">{searchingSource?row.monthKey+' · ':''}{row.week||'-'} · {row.companyCode||'-'}</span>
+              <span className={'monthly-status-badge monthly-status-'+tone}>{row.systemStatus}{row.isCancelled?' · CANCELLED':row.isFinished?' · FINISHED':''}</span>
+              {!isDetailOpen&&row.materialsPreview.length>0&&<span className="monthly-card-mat-count-pill">{row.materialsPreview.length} material</span>}
+            </div>
+          </div>
+          <div className="row-actions monthly-card-actions">
+            <button type="button" className={'monthly-detail-toggle-btn'+(isDetailOpen?' is-open':'')} aria-expanded={isDetailOpen} onClick={()=>toggleRowDetail(row.id)}>
+              {isDetailOpen?'Sembunyikan ▴':'Detail ▾'}
+            </button>
+            <button type="button" className="monthly-daily-link-button" disabled={!linkedDaily.length} onClick={()=>setExpandedDailyPlanId(current=>current===row.planLineId?'':row.planLineId)}>
+              {linkedDaily.length?(dailyDates.length+' Daily'):'0 Daily'}
+            </button>
+            <div className="monthly-card-icon-group">
+              {canWrite&&<>
+                <button type="button" className="monthly-icon-action" title="Edit Monthly Plan" aria-label="Edit Monthly Plan" disabled={busy} onClick={()=>startDetails(row)}><MonthlyActionIcon name="edit"/></button>
+                <button type="button" className="monthly-icon-action" title="Update progress manual" aria-label="Update progress manual" disabled={busy||row.isCancelled||row.isFinished} onClick={()=>startProgress(row)}><MonthlyActionIcon name="update"/></button>
+                {row.isCancelled||row.isFinished
+                  ?<button type="button" className="monthly-icon-action reopen" title="Buka kembali plan" aria-label="Buka kembali plan" disabled={busy} onClick={()=>void reopenPlan(row)}><MonthlyActionIcon name="reopen"/></button>
+                  :<>
+                    <button type="button" className="monthly-icon-action finish" title="Finish plan" aria-label="Finish plan" disabled={busy||row.systemActualAreaHa<=0||row.systemActualAreaHa>=row.targetAreaHa-0.0001} onClick={()=>void finishPlan(row)}><MonthlyActionIcon name="finish"/></button>
+                    <button type="button" className="monthly-icon-action cancel" title="Cancel plan" aria-label="Cancel plan" disabled={busy} onClick={()=>void cancelPlan(row)}><MonthlyActionIcon name="cancel"/></button>
+                  </>}
+              </>}
+              {isOwner&&<button type="button" className="monthly-icon-action trash monthly-card-delete" title="Hapus Monthly Plan" aria-label="Hapus Monthly Plan" disabled={busy} onClick={()=>void deleteRows([row],'Plan ID '+row.planLineId)}><MonthlyActionIcon name="trash"/></button>}
+            </div>
+          </div>
+        </div>
+        {isDetailOpen&&<div className="monthly-card-detail-drawer">
+          <div className="monthly-period-metrics">
+            <span>Target <b>{formatHa(row.targetAreaHa)}</b></span>
+            <span>Daily <b>{formatHa(row.scheduledAreaHa)}</b></span>
+            <span className="monthly-actual-metric">Actual <b>{formatHa(row.systemActualAreaHa)}</b>{actualSources.length>0&&<small className="monthly-actual-source-inline">{actualSources.map(source=>source.label+' '+formatHa(source.area)).join(' · ')}</small>}</span>
+            <span>Balance <b>{formatHa(row.systemBalanceHa)}</b></span>
+            <span className="monthly-progress-metric">Progress <b>{formatPct(row.progressPct)}</b></span>
+          </div>
+          <div className="monthly-card-materials">
+            <span className="monthly-card-materials-title">Material &amp; Dosis</span>
+            {row.materialsPreview.length>0
+              ?<div className="monthly-card-material-chips">
+                {row.materialsPreview.map((m,idx)=><span className="monthly-card-material-chip" key={`${m.material}-${idx}`}>
+                  <strong>{m.material}</strong> · Dosis {formatQty(m.dosePerHa)} {m.unit}/Ha · Total {formatQty(m.totalMaterial)} {m.unit}
+                </span>)}
+              </div>
+              :<span className="muted">Belum ada rincian material/dosis pada plan ini.</span>}
+          </div>
+          {actualSources.length>0&&<div className="monthly-actual-source-strip"><span className="monthly-actual-source-title">Sumber Actual</span><div>{actualSources.map(source=><button type="button" className="monthly-actual-source-chip" key={source.label} disabled={source.label==='Progress Manual'||!source.ids.length} onClick={()=>source.ids.length&&onOpenActualSource?.({monthlyPlanLineId:row.planLineId,actualReportIds:source.ids,label:source.label})} title={source.label==='Progress Manual'?'Progress manual diedit dari Monthly Plan':'Buka data sumber '+source.label}><b>{source.label}</b><strong>{formatHa(source.area)}</strong><small>{source.label==='Progress Manual'?'input manual':source.count+' record'+(source.dates.size?' · '+source.dates.size+' tgl':'')+' · buka data →'}</small></button>)}</div></div>}
+          <div className="monthly-card-extra-meta">
+            <div className="monthly-card-eyebrow-row"><span className="monthly-card-planid">{row.planLineId}</span><span className="muted">{row.farm||'-'}{row.variety?' · '+row.variety:''}{row.stage?' · Stage '+row.stage:''}</span></div>
+            <p className="muted monthly-card-wo">WO <strong>{row.woNumber}</strong> · Operation {row.operationCode||'-'} · CoA {row.coaCode||'-'} · Shift Rencana {row.plannedShift==='ALL'?'Semua Shift (1 & 2)':row.plannedShift||'-'}{row.plannedDate?' · '+row.plannedDate:''}</p>
+            {row.notes&&<p className="muted">Catatan: {row.notes}</p>}
+            {row.isCancelled&&<p className="monthly-cancelled-note">🚫 CANCELLED{row.cancelReason?' · '+row.cancelReason:''}</p>}
+            {row.isFinished&&<p className="monthly-finished-note">✓ FINISHED{row.finishReason?' · '+row.finishReason:''}</p>}
+            {row.manualActualAreaHa>0&&<p className="muted">📝 Progress manual {formatHa(row.manualActualAreaHa)}</p>}
+          </div>
+        </div>}
+        {expandedDailyPlanId===row.planLineId&&<div className="monthly-linked-daily"><div><strong>Daily Plan terkait</strong><span>{linkedDaily.length} record · {dailyDates.length} tanggal</span></div><div className="monthly-linked-daily-list">{dailyDates.map(date=>{const dateRows=linkedDaily.filter(item=>item.date===date),area=dateRows.reduce((sum,item)=>sum+item.areaHa,0);return <button type="button" key={date} onClick={()=>onOpenDailyPlan?.({date,monthlyPlanLineId:row.planLineId,pid:row.pid})}><span>📅 {shortDate(date)}</span><strong>{formatHa(area)}</strong><small>{dateRows.map(item=>'Shift '+(item.shift||'-')+(item.foreman?' · '+item.foreman:'')).filter((value,index,array)=>array.indexOf(value)===index).join(' | ')}</small><b>Buka Daily →</b></button>})}</div></div>}
+      </article>
+    })}</div>
     {!filtered.length&&<div className="daily-draft-empty">Belum ada Monthly Plan pada periode ini.</div>}
     {filtered.length>0&&<TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="plan line" onLoadMore={rowPager.loadMore}/>}
     {editPanel}
