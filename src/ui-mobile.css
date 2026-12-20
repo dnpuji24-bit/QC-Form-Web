@@ -587,6 +587,15 @@
   .bkm-mobile-label {
     display: inline;
   }
+
+  /* Pengambilan Material sticky table heights on tablets & smartphones (<= 799px) */
+  .material-withdrawal-workspace .mw-table-wrap {
+    max-height: clamp(260px, calc(100dvh - 175px), 70dvh);
+  }
+
+  .material-withdrawal-workspace .mw-sheet-wrap {
+    max-height: clamp(250px, calc(100dvh - 185px), 66dvh);
+  }
 }
 
 /* 360px - 640px Smartphone Field Safety (PRD Fase 5) */

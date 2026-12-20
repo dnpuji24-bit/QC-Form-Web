@@ -544,3 +544,20 @@ test('Excel fillDownSheetColumn and buildNextSheetRow simplify same Tanggal, No.
   assert.equal(nextRow.aktivitas, 'SPRAYING')
   assert.equal(nextRow.namaMaterial, '')
 })
+
+test('Pengambilan Material keeps headers sticky on list table, Excel input grid, mobile, and portal root', () => {
+  const mwCss = readRepo('src/material-withdrawal-modern.css')
+  const mobileCss = readRepo('src/ui-mobile.css')
+  const sidebarCss = readRepo('src/native-sidebar.css')
+
+  assert.match(mwCss, /\.mw-table-wrap\s*\{[\s\S]*overflow-x:\s*auto[\s\S]*overflow-y:\s*auto[\s\S]*max-height:/)
+  assert.match(mwCss, /\.mw-sheet-wrap\s*\{[\s\S]*overflow-x:\s*auto[\s\S]*overflow-y:\s*auto[\s\S]*max-height:/)
+  assert.match(mwCss, /\.mw-table\s*\{[\s\S]*border-collapse:\s*separate/)
+  assert.match(mwCss, /\.mw-sheet-table\s*\{[\s\S]*border-collapse:\s*separate/)
+  assert.match(mwCss, /\.mw-table thead th\s*\{[\s\S]*position:\s*sticky[\s\S]*top:\s*0/)
+  assert.match(mwCss, /\.mw-sheet-table thead th\s*\{[\s\S]*position:\s*sticky[\s\S]*top:\s*0/)
+  assert.match(mwCss, /\.mw-sheet-table thead th\.mw-col-idx\s*\{[\s\S]*position:\s*sticky[\s\S]*top:\s*0[\s\S]*left:\s*0/)
+  assert.match(mobileCss, /@media \(max-width:\s*799px\)[\s\S]*\.material-withdrawal-workspace \.mw-table-wrap\s*\{[\s\S]*max-height:/)
+  assert.match(mobileCss, /@media \(max-width:\s*799px\)[\s\S]*\.material-withdrawal-workspace \.mw-sheet-wrap\s*\{[\s\S]*max-height:/)
+  assert.match(sidebarCss, /html,\s*body,\s*#root\s*\{[\s\S]*overflow-x:\s*clip/)
+})

@@ -145,6 +145,12 @@
     font-size: 13px;
   }
 
+  .material-withdrawal-workspace .mw-table-wrap,
+  .material-withdrawal-workspace .mw-sheet-wrap {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(15, 23, 42, 0.28) transparent;
+  }
+
   /* Rekap BKM Desktop Grids & Compact Controls (>= 800px) */
   .bkm-workspace .bkm-header-fields {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
