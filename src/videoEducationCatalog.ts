@@ -1,4 +1,4 @@
-export type VideoEducationCategory = 'Herbisida' | 'Pencampuran Pestisida'
+export type VideoEducationCategory = 'Herbisida' | 'Pencampuran Pestisida' | 'Pemupukan'
 
 export type VideoEducationItem = {
   id: string
@@ -21,6 +21,7 @@ export const VIDEO_EDUCATION_CATEGORIES: Array<'Semua' | VideoEducationCategory>
   'Semua',
   'Herbisida',
   'Pencampuran Pestisida',
+  'Pemupukan',
 ]
 
 /**
@@ -72,5 +73,50 @@ export const VIDEO_EDUCATION_CATALOG: VideoEducationItem[] = [
       'Lakukan Jar Test 15 menit sebelum mencampur merek baru, dan jangan campur glifosat sistemik dengan herbisida kontak.',
     ],
     tags: ['wales', 'pencampuran', 'tank-mix', 'wsb', 'wp', 'wg', 'df', 'sc', 'cs', 'ec', 'od', 'sl', 'perekat', 'jar test', 'nozel'],
+  },
+  {
+    id: 'pupuk-npk-tebu',
+    title: 'Pupuk N, P, K untuk Tanaman Tebu',
+    subtitle: 'Fungsi Nitrogen, Fosfor, Kalium serta risiko jika dosis berlebihan',
+    category: 'Pemupukan',
+    durationLabel: '02:00',
+    durationSeconds: 120,
+    fileSizeLabel: '33,9 MB',
+    aspectRatio: '9:16',
+    videoUrl: '/videos/pupuk-npk-tebu.mp4',
+    posterUrl: '/videos/pupuk-npk-tebu-poster.jpg',
+    downloadFilename: 'pupuk-npk-tebu.mp4',
+    summary:
+      'Penjelasan santai 2D tentang peran utama pupuk makro Nitrogen (N), Fosfor (P), dan Kalium (K) bagi pertumbuhan, kekuatan akar, dan rendemen gula tanaman tebu — lengkap dengan dampak bahaya jika diberikan berlebihan.',
+    keyPoints: [
+      'Nitrogen (N): memacu daun hijau pekat, anakan banyak, dan tinggi batang; jika berlebih, batang jadi lunak gampang roboh, disukai hama penggerek, dan rendemen gula anjlok.',
+      'Fosfor (P): membentuk akar kuat dan dalam, energi sel, serta anakan serempak; jika berlebih, mengunci penyerapan hara mikro Zn & Fe sehingga daun muda pucat dan biaya boros.',
+      'Kalium (K): bos penimbun gula (meningkatkan rendemen) dan penguat batang; jika berlebih, mengganggu serapan Mg & Ca serta menyulitkan kristalisasi gula di pabrik (banyak tetes).',
+      'Kunci pemupukan kebun tebu: berikan N, P, dan K secara berimbang dan sesuai dosis anjuran agar akar kuat, batang kokoh, dan rendemen maksimal.',
+    ],
+    tags: ['pupuk', 'npk', 'nitrogen', 'fosfor', 'kalium', 'pemupukan', 'tebu', 'rendemen', 'overdosis', 'makro'],
+  },
+  {
+    id: 'pupuk-mikro-tebu',
+    title: 'Pupuk Mikro Umum untuk Tanaman Tebu',
+    subtitle: '5 unsur mikro utama (Fe, Zn, B, Mn, Cu), bahaya overdosis & tips aplikasi',
+    category: 'Pemupukan',
+    durationLabel: '02:00',
+    durationSeconds: 120,
+    fileSizeLabel: '27,3 MB',
+    aspectRatio: '9:16',
+    videoUrl: '/videos/pupuk-mikro-tebu.mp4',
+    posterUrl: '/videos/pupuk-mikro-tebu-poster.jpg',
+    downloadFilename: 'pupuk-mikro-tebu.mp4',
+    summary:
+      'Panduan visual 2D tentang 5 pupuk mikro umum di kebun tebu (Besi/Fe, Zink/Zn, Boron/B, Mangan/Mn, Tembaga/Cu), gejala kekurangannya, batas aman dosis yang sempit agar daun tidak gosong, serta 3 tips aplikasi praktis.',
+    keyPoints: [
+      'Analogi kebun: NPK adalah nasi & lauk (porsi besar), sedangkan pupuk mikro adalah garam & bumbu (gram–ons/ha) — sedikit tapi wajib ada.',
+      'Fe (Besi) pembentuk klorofil (kurang Fe: daun muda kuning bergaris tulang hijau) & Zn (Zink) pengatur hormon tumbuh (kurang Zn: ruas pendek, kerdil, daun menyempit).',
+      'B (Boron) mengangkut gula ke batang & menjaga titik tumbuh (kurang B: daun muda berkerut bengkok, ujung kering, batang rapuh).',
+      'Mn (Mangan) membantu fotosintesis & enzim, sedangkan Cu (Tembaga) memperkuat dinding sel batang & daya tahan penyakit (krusial di lahan gambut/berpasir).',
+      'Batas aman sempit: jangan gandakan dosis agar tidak keracunan/daun gosong (terutama Boron); ikuti label, jaga pH tanah 6,0–7,0, dan semprot pagi atau sore.',
+    ],
+    tags: ['pupuk mikro', 'mikro', 'fe', 'besi', 'zn', 'zink', 'boron', 'mn', 'mangan', 'cu', 'tembaga', 'klorosis', 'ph tanah', 'tebu', 'pemupukan'],
   },
 ]
