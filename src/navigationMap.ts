@@ -7,7 +7,7 @@ import type { PermissionKey } from './accessControl'
 export type NavDestination = {
   id: string
   label: string
-  group: 'Beranda' | 'Form QC' | 'Data UnM' | 'Laporan' | 'Users & Access'
+  group: 'Beranda' | 'Form QC' | 'Data UnM' | 'Laporan' | 'Edukasi' | 'Users & Access'
   subGroup?: 'Plan' | 'Master Data'
   keys: PermissionKey[]
 }
@@ -52,12 +52,20 @@ export const NAV_REPORT_ITEM: NavDestination = {
   keys: ['data_plan_summary', 'data_plan_daily', 'data_plan_actual'],
 }
 
+export const NAV_EDUCATION_ITEM: NavDestination = {
+  id: 'edukasi-video',
+  label: 'Edukasi Video',
+  group: 'Edukasi',
+  keys: [],
+}
+
 export const ALL_NAV_DESTINATIONS: NavDestination[] = [
   ...NAV_QC_ITEMS,
   ...NAV_PLAN_ITEMS,
   ...NAV_MASTER_ITEMS,
   ...NAV_OPERATIONS_ITEMS,
   NAV_REPORT_ITEM,
+  NAV_EDUCATION_ITEM,
 ]
 
 export type BreadcrumbInfo = {

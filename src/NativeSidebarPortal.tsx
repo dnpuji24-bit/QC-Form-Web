@@ -20,10 +20,12 @@ import BkmWorkspace from './BkmWorkspace'
 import UnclearWorkWorkspace from './UnclearWorkWorkspace'
 import BbmRequestWorkspace from './BbmRequestWorkspace'
 import MaterialWithdrawalWorkspace from './MaterialWithdrawalWorkspace'
+import VideoEducationWorkspace from './VideoEducationWorkspace'
 import PortalHome from './PortalHome'
 import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 import {
   ALL_NAV_DESTINATIONS,
+  NAV_EDUCATION_ITEM,
   NAV_MASTER_ITEMS,
   NAV_OPERATIONS_ITEMS,
   NAV_PLAN_ITEMS,
@@ -86,7 +88,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
   return()=>window.clearInterval(timer)
  },[offline,user.firebaseUid])
 
- const allowed=(item:NavDestination)=>item.keys.some(key=>canViewAccess(user,key))
+ const allowed=(item:NavDestination)=>item.keys.length===0||item.keys.some(key=>canViewAccess(user,key))
  const destinations=ALL_NAV_DESTINATIONS.filter(allowed)
  const allowedKey=destinations.map(x=>x.id).join(',')
  const canUsers=user.role==='owner'&&!offline
@@ -222,6 +224,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
     {group('qc','Form QC',NAV_QC_ITEMS)}
     {hasData&&<div className="qc-side-group"><button type="button" className="qc-side-group-title" aria-expanded={opened.includes('data')} onClick={()=>toggle('data')}><span>Data UnM</span><span aria-hidden>{opened.includes('data')?'▾':'▸'}</span></button>{opened.includes('data')&&<div className="qc-side-children">{group('plan','Plan',NAV_PLAN_ITEMS)}{group('master','Master Data',NAV_MASTER_ITEMS)}{NAV_OPERATIONS_ITEMS.filter(allowed).map(item)}</div>}</div>}
     {canReport&&<button type="button" className={'qc-side-item'+(current==='reports'?' active':'')} aria-current={current==='reports'?'page':undefined} onClick={()=>navigate('reports')}>Laporan</button>}
+    <button type="button" className={'qc-side-item'+(current===NAV_EDUCATION_ITEM.id?' active':'')} aria-current={current===NAV_EDUCATION_ITEM.id?'page':undefined} onClick={()=>navigate(NAV_EDUCATION_ITEM.id)}>{NAV_EDUCATION_ITEM.label}</button>
     {canUsers&&<button type="button" className={'qc-side-item'+(current==='users'?' active':'')} aria-current={current==='users'?'page':undefined} onClick={()=>navigate('users')}>Users &amp; Access</button>}
    </nav>
   </aside>
@@ -251,6 +254,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
       {label:'Form QC',items:NAV_QC_ITEMS.filter(allowed)},
       {label:'Plan',items:NAV_PLAN_ITEMS.filter(allowed)},
       {label:'Master Data & Unit',items:[...NAV_MASTER_ITEMS,...NAV_OPERATIONS_ITEMS].filter(allowed)},
+      {label:'Edukasi',items:[NAV_EDUCATION_ITEM]},
       {label:'Laporan & Akses',items:[
         ...(canReport?[{id:'reports',label:'Laporan (Summary & Calendar)'}]:[]),
         ...(canUsers?[{id:'users',label:'Users & Access'}]:[]),
@@ -270,6 +274,7 @@ export default function NativeSidebarPortal({user}:{user:User}){
     {current==='bbm'&&<BbmRequestWorkspace user={user}/>}
     {current==='material-withdrawal'&&<MaterialWithdrawalWorkspace user={user}/>}
     {current==='nozzle'&&<NozzleCalculatorWorkspace/>}
+    {current===NAV_EDUCATION_ITEM.id&&<VideoEducationWorkspace offline={offline}/>}
     {current==='reports'&&canReport&&<ReportsWorkspace user={user} initialTab={reportTab} calendarAnchor={calendarAnchor} onTabChange={setReportTab} onOpenDaily={canViewAccess(user,'data_plan_daily')?openDailyFromCalendar:undefined}/>}
     {current==='users'&&canUsers&&<NativeUsersAccess/>}
    </main>
