@@ -119,4 +119,26 @@ export const VIDEO_EDUCATION_CATALOG: VideoEducationItem[] = [
     ],
     tags: ['pupuk mikro', 'mikro', 'fe', 'besi', 'zn', 'zink', 'boron', 'mn', 'mangan', 'cu', 'tembaga', 'klorosis', 'ph tanah', 'tebu', 'pemupukan'],
   },
+  {
+    id: 'herbisida-kontak-vs-sistemik',
+    title: 'Herbisida Kontak vs Sistemik di Kebun Tebu',
+    subtitle: 'Contoh bahan aktif (Parakuat, Glufosinat vs Glifosat, 2,4-D, Ametrin) & pantangan campur',
+    category: 'Herbisida',
+    durationLabel: '01:00',
+    durationSeconds: 60,
+    fileSizeLabel: '15,3 MB',
+    aspectRatio: '9:16',
+    videoUrl: '/videos/herbisida-kontak-vs-sistemik.mp4',
+    posterUrl: '/videos/herbisida-kontak-vs-sistemik-poster.jpg',
+    downloadFilename: 'herbisida-kontak-vs-sistemik.mp4',
+    summary:
+      'Perbandingan cepat 1 menit antara herbisida kontak dan sistemik di kebun tebu: kecepatan reaksi, efek ke akar gulma, contoh bahan aktif lapangan, alasan dilarang mencampur keduanya dalam 1 tangki, serta pengingat pelindung nozel (hood).',
+    keyPoints: [
+      'Herbisida Kontak (contoh: Parakuat, Glufosinat): reaksi cepat 1–3 hari langsung mengeringkan bagian daun yang kena semprot, namun akar tetap hidup sehingga gulma berumbi/menahun bisa tumbuh lagi.',
+      'Herbisida Sistemik (contoh: Glifosat, 2,4-D, Ametrin): reaksi bertahap 7–14 hari, diserap daun lalu mengalir sampai ke ujung akar sehingga tuntas membasmi alang-alang, teki, dan gulma bandel.',
+      'Pantangan utama: jangan campur herbisida kontak dan sistemik dalam 1 tangki — daun keburu gosong oleh kontak sehingga herbisida sistemik gagal masuk ke akar.',
+      'Tips kebun tebu: pilih jenis herbisida sesuai target gulma agar obat hemat, dan selalu gunakan pelindung nozel (hood) saat menyemprot di dekat tanaman tebu muda.',
+    ],
+    tags: ['herbisida', 'kontak', 'sistemik', 'parakuat', 'glufosinat', 'glifosat', '2,4-d', 'ametrin', 'gulma', 'hood', 'nozel', 'tebu'],
+  },
 ]
