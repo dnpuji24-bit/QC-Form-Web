@@ -47,3 +47,14 @@ test('navigationMap, NativeSidebarPortal, and portalRouteGuard wire edukasi-vide
   assert.equal(access.allowed, true)
   assert.equal(access.targetId, 'edukasi-video')
 })
+
+test('video-education.css keeps header compact and fits 9:16 video player and typography inside viewport', () => {
+  const css = readFileSync(resolve(ROOT, 'src/video-education.css'), 'utf8')
+  assert.match(css, /\.edu-video-header\s*\{[\s\S]*padding:\s*12px 16px/)
+  assert.match(css, /\.edu-video-header h2\s*\{[\s\S]*font-size:\s*clamp\(16px,\s*1\.8vw,\s*20px\)/)
+  assert.match(css, /\.edu-video-stage\s*\{[\s\S]*scroll-margin-top:\s*76px/)
+  assert.match(css, /\.edu-player-shell\s*\{[\s\S]*calc\(\(100dvh - 140px\) \* 9 \/ 16\)[\s\S]*max-height:/)
+  assert.match(css, /\.edu-stage-details h3\s*\{[\s\S]*font-size:\s*clamp\(16px,\s*1\.55vw,\s*19px\)/)
+  assert.match(css, /\.edu-stage-summary\s*\{[\s\S]*font-size:\s*12\.5px/)
+  assert.match(css, /\.edu-keypoints-list\s*\{[\s\S]*font-size:\s*12\.5px/)
+})
