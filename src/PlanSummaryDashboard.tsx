@@ -11,6 +11,7 @@ import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type JobType='ALL'|'SPRAY'|'FERTILIZER'
 type ActivityBasis='ACTUAL'|'PLAN'
@@ -33,7 +34,7 @@ function text(value:unknown){return value===null||value===undefined?'':String(va
 function num(value:unknown){const n=Number(value||0);return Number.isFinite(n)?n:0}
 function monthlyFromData(data:Record<string,unknown>):MonthlyRow{return{planLineId:text(data.planLineId||data.planCode),monthKey:text(data.monthKey||data.month),week:text(data.week),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid).toUpperCase(),activity:text(data.activity||data.description),description:text(data.description),type:text(data.type).toUpperCase(),activityCategory:text(data.activityCategory).toUpperCase(),targetAreaHa:num(data.targetAreaHa),manualActualAreaHa:num(data.manualActualAreaHa),variety:text(data.variety||data.masterVariety),stage:text(data.stage),cancelled:data.cancelled===true,sourceStatus:text(data.sourceStatus)}}
 function dailyFromData(data:Record<string,unknown>,id:string):DailyRow{return{dailyPlanId:text(data.dailyPlanId||id),date:text(data.date),monthKey:text(data.monthKey),shift:text(data.shift),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid).toUpperCase(),activity:text(data.activity||data.description),type:text(data.type).toUpperCase(),areaHa:num(data.areaHa),sourceType:text(data.sourceType).toUpperCase(),monthlyPlanLineId:text(data.monthlyPlanLineId),foreman:text(data.foreman)}}
-function actualFromData(data:Record<string,unknown>,id:string):ActualRow{return{actualReportId:text(data.actualReportId||id),date:text(data.date),monthKey:text(data.monthKey),shift:text(data.shift),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid).toUpperCase(),activity:text(data.activity||data.description),type:text(data.type).toUpperCase(),actualAreaHa:num(data.actualAreaHa),dailyPlanId:text(data.dailyPlanId),monthlyPlanLineId:text(data.monthlyPlanLineId),foreman:text(data.foreman)}}
+function actualFromData(data:Record<string,unknown>,id:string):ActualRow{return{actualReportId:text(data.actualReportId||id),date:text(data.date),monthKey:text(data.monthKey),shift:text(data.shift),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid).toUpperCase(),activity:text(data.activity||data.description),type:text(data.type).toUpperCase(),actualAreaHa:resolveActualQuantity(data).areaHa,dailyPlanId:text(data.dailyPlanId),monthlyPlanLineId:text(data.monthlyPlanLineId),foreman:text(data.foreman)}}
 function masterPaddockFromData(id:string,data:Record<string,unknown>):MasterPaddockRow{return{pid:text(data.pid||id).toUpperCase(),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),areaPlantedHa:num(data.areaPlantedHa)}}
 function masterActivityFromData(data:Record<string,unknown>):MasterActivityRow{return{description:text(data.description),activity:text(data.activity),type:text(data.type).toUpperCase(),active:data.active!==false}}
 function normalizeActivity(value:unknown){return text(value).normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/\u00A0/g,' ').replace(/\s+/g,' ').trim().toLocaleLowerCase('id-ID')}
@@ -503,7 +504,7 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange,
             const raw=doc.data() as Record<string,unknown>
             rows.push({id:doc.id,monthlyPlanLineId:text(raw.monthlyPlanLineId),
               pid:text(raw.pid||raw.paddockRaw),activity:text(raw.activity),
-              description:text(raw.description||raw.activity),actualAreaHa:num(raw.actualAreaHa)})
+              description:text(raw.description||raw.activity),actualAreaHa:resolveActualQuantity(raw).areaHa})
           }
         }
         if(version===loadVersionRef.current)setMonthlyLinked({monthKey,rows,ready:true,error:''})

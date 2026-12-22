@@ -152,3 +152,121 @@ test('Decoupled QC commitQcAndActual with skipActualSync writes qc_records only 
  assert.equal(correction.preview.actualCount,0)
  assert.equal(correction.preview.actual,null)
 })
+
+test('Non-Ha BKM output (Kg/Ton/Sak) never enters actualAreaHa, dosePerHa, dailyVarianceHa, or Luasan Ha totals',async()=>{
+ const {isAreaUnit,resolveActualQuantity}=await import('../src/bkmActualSync.mjs')
+ const {buildBkmCandidates}=await import('../src/bkmAggregation.mjs')
+ const {reconcileWithdrawalWithBkm}=await import('../src/materialWithdrawalModel.mjs')
+
+ assert.equal(isAreaUnit('Ha'),true)
+ assert.equal(isAreaUnit('hektar'),true)
+ assert.equal(isAreaUnit(''),true)
+ assert.equal(isAreaUnit('Kg'),false)
+ assert.equal(isAreaUnit('Ton'),false)
+ assert.equal(isAreaUnit('Sak'),false)
+
+ // buildBkmActualPlan with Kg row
+ const kgRow={
+  ...baseCandidate,
+  id:'cand-kg',
+  pid:'J-020',
+  wo:'WO-KG-1',
+  description:'Tabur Kapur',
+  activity:'Tabur Kapur',
+  uom:'Kg',
+  plannedDailyAreaHa:10,
+ }
+ const rows=ensureBkmRowKeys([
+  {rowKey:'rk_kg',filterWo:'WO-KG-1',candidate:kgRow,bkm:'BKM-KG',shift:'1',note:'Hasil timbang',hiManual:true,hiOverride:1500,hkOverride:4},
+ ],()=>'gen_kg')
+ const resolved=bkmOperationRows(rows,'GPA')
+ const plan=buildBkmActualPlan({
+  bkmDocId:'bkm-kg-1',
+  revision:1,
+  date:'2026-12-22',
+  company:'GPA',
+  number:'HDR-KG',
+  resolvedRows:resolved,
+  materialEntries:[{pid:'J-020',code:'MK1',name:'Dolomit',unit:'Kg',hi:1500,shi:1500,wo:'WO-KG-1',bkm:'BKM-KG',note:'',extra:[]}],
+  username:'asisten_gpa',
+  existingSyncedIds:[],
+ })
+
+ assert.equal(plan.entries.length,1)
+ const payload=plan.entries[0].payload
+ assert.equal(payload.actualAreaHa,0)
+ assert.equal(payload.areaUnit,'Kg')
+ assert.equal(payload.actualOutputQty,1500)
+ assert.equal(payload.actualOutputUnit,'Kg')
+ assert.equal(payload.dailyVarianceHa,0)
+ assert.equal(payload.materials[0].totalMaterial,1500)
+ assert.equal(payload.materials[0].unit,'Kg')
+ assert.equal(payload.materials[0].dosePerHa,0)
+
+ // buildBkmActualPlan with Ha row keeps full area behavior
+ const haRows=ensureBkmRowKeys([
+  {rowKey:'rk_ha',filterWo:'WO-901',candidate:baseCandidate,bkm:'BKM-HA',shift:'1',note:'',hiManual:true,hiOverride:6,hkOverride:3},
+ ],()=>'gen_ha')
+ const haPlan=buildBkmActualPlan({
+  bkmDocId:'bkm-ha-1',
+  revision:1,
+  date:'2026-12-22',
+  company:'GPA',
+  number:'HDR-HA',
+  resolvedRows:bkmOperationRows(haRows,'GPA'),
+  materialEntries:[{pid:'J-012',code:'M01',name:'NK 20:30',unit:'Kg',hi:300,shi:300,wo:'WO-901',bkm:'BKM-HA',note:'',extra:[]}],
+  username:'asisten_gpa',
+  existingSyncedIds:[],
+ })
+ assert.equal(haPlan.entries[0].payload.actualAreaHa,6)
+ assert.equal(haPlan.entries[0].payload.actualOutputQty,6)
+ assert.equal(haPlan.entries[0].payload.actualOutputUnit,'Ha')
+ assert.equal(haPlan.entries[0].payload.dailyVarianceHa,4)
+ assert.equal(haPlan.entries[0].payload.materials[0].dosePerHa,50)
+
+ // Legacy doc where Kg was mistakenly stored inside actualAreaHa
+ const legacyDoc={
+  id:'bkmactual_legacy__rk1',
+  date:'2026-12-22',
+  companyCode:'GPA',
+  pid:'J-020',
+  woNumber:'WO-KG-1',
+  monthlyPlanLineId:'MP-KG-1',
+  dailyPlanId:'DP-KG-1',
+  operationCode:'107999',
+  description:'Tabur Kapur',
+  activity:'Tabur Kapur',
+  actualAreaHa:1500,
+  areaUnit:'Kg',
+  manpower:4,
+  sourceOrigin:'BKM',
+  bkmDocId:'legacy-bkm',
+  bkmRowKey:'rk1',
+  materials:[{material:'Dolomit',totalMaterial:1500,unit:'Kg'}],
+ }
+ assert.deepEqual(resolveActualQuantity(legacyDoc),{isArea:false,areaHa:0,outputQty:1500,outputUnit:'Kg'})
+
+ // New doc with actualAreaHa: 0 and actualOutputQty: 1500
+ const newDoc={...legacyDoc,id:'bkmactual_new__rk2',bkmDocId:'new-bkm',bkmRowKey:'rk2',actualAreaHa:0,actualOutputQty:1500,actualOutputUnit:'Kg'}
+ assert.deepEqual(resolveActualQuantity(newDoc),{isArea:false,areaHa:0,outputQty:1500,outputUnit:'Kg'})
+
+ // bkmAggregation ignores both legacy and new Kg values for Ha HI/SHI
+ const cands=buildBkmCandidates({
+  date:'2026-12-22',
+  actual:[legacyDoc,newDoc],
+  history:[legacyDoc,newDoc],
+  monthly:[{id:'MP-KG-1',planLineId:'MP-KG-1',companyCode:'GPA',pid:'J-020',operationCode:'107999',targetAreaHa:20,woNumber:'WO-KG-1'}],
+  paddocks:[{pid:'J-020',companyCode:'GPA',farm:'F1',areaPlantedHa:20}],
+ })
+ assert.equal(cands.length,1)
+ assert.equal(cands[0].hi,0)
+ assert.equal(cands[0].shi,0)
+
+ // reconcileWithdrawalWithBkm keeps pemakaianMaterial while luasHasil stays 0 Ha
+ const wdMatch=reconcileWithdrawalWithBkm(
+  {tanggal:'2026-12-22',namaMaterial:'Dolomit',nomorWo:'WO-KG-1',lokasi:'J-020',kodePaddock:'J-020',luarPaddock:false},
+  [legacyDoc,newDoc],
+ )
+ assert.equal(wdMatch.pemakaianMaterial,3000)
+ assert.equal(wdMatch.luasHasil,0)
+})

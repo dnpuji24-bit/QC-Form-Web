@@ -20,6 +20,33 @@ export function normalizeBkmShift(value) {
   return raw.slice(0, 16)
 }
 
+export function isAreaUnit(unit) {
+  const norm = text(unit).toLowerCase().replace(/\.+$/, '')
+  return !norm || norm === 'ha' || norm === 'hektar' || norm === 'hektare'
+}
+
+export function resolveActualQuantity(record) {
+  const rawUnit = text(record?.actualOutputUnit ?? record?.areaUnit) || 'Ha'
+  const isArea = isAreaUnit(rawUnit)
+  const rawArea = num(record?.actualAreaHa) ?? 0
+  const rawOutput = num(record?.actualOutputQty)
+  if (isArea) {
+    return {
+      isArea: true,
+      areaHa: rawArea,
+      outputQty: rawOutput ?? rawArea,
+      outputUnit: 'Ha',
+    }
+  }
+  // Also protects against legacy BKM-synced docs that stored Kg inside actualAreaHa with areaUnit='Kg'
+  return {
+    isArea: false,
+    areaHa: 0,
+    outputQty: rawOutput ?? rawArea,
+    outputUnit: rawUnit,
+  }
+}
+
 export function bkmActualDocId(bkmDocId, rowKey) {
   const docPart = cleanId(bkmDocId) || 'bkm'
   const rowPart = cleanId(rowKey) || 'row'
@@ -100,7 +127,8 @@ export function matchBkmMaterialsForRows(eligibleRows = [], materialEntries = []
         merged.set(matKey, { ...mat })
       }
     }
-    const areaHa = Number(item.hi || 0)
+    const isArea = item.isArea !== undefined ? Boolean(item.isArea) : isAreaUnit(item.candidate?.uom)
+    const areaHa = isArea ? Number(item.hi || 0) : 0
     out.set(
       item.rowIndex,
       [...merged.values()].map(mat => ({
@@ -161,12 +189,17 @@ export function buildBkmActualPlan({
     if (usedRowKeys.has(rowKey)) rowKey = `${rowKey}-${rowIndex + 1}`
     usedRowKeys.add(rowKey)
 
+    const uom = text(candidate.uom) || 'Ha'
+    const isArea = isAreaUnit(uom)
+
     eligible.push({
       rowIndex,
       rowKey,
       row,
       candidate,
       hi,
+      uom,
+      isArea,
       bkm: text(row?.bkm || headerBkm),
     })
   }
@@ -175,7 +208,7 @@ export function buildBkmActualPlan({
   const existingSet = new Set((existingSyncedIds || []).map(text).filter(Boolean))
 
   const entries = eligible.map(item => {
-    const { rowIndex, rowKey, row, candidate, hi, bkm } = item
+    const { rowIndex, rowKey, row, candidate, hi, uom, isArea, bkm } = item
     const actualDocId = bkmActualDocId(docId, rowKey)
     const dailyPlanId = text(candidate.dailyPlanId)
     const monthlyPlanLineId = text(candidate.monthlyPlanLineId)
@@ -183,7 +216,8 @@ export function buildBkmActualPlan({
     const hkRaw = row?.hkOverride !== undefined && row?.hkOverride !== null ? num(row.hkOverride) : num(candidate.hk)
     const manpower = hkRaw !== null && hkRaw >= 0 ? hkRaw : 0
     const shiftValue = normalizeBkmShift(row?.shift || candidate.shift) || '1'
-    const dailyVarianceHa = plannedDailyAreaHa > 0 ? Number((plannedDailyAreaHa - hi).toFixed(4)) : 0
+    const actualAreaHa = isArea ? hi : 0
+    const dailyVarianceHa = isArea && plannedDailyAreaHa > 0 ? Number((plannedDailyAreaHa - hi).toFixed(4)) : 0
     const notes = [bkm ? `BKM ${bkm}` : '', text(row?.note)].filter(Boolean).join(' · ')
     const isUpdate = existingSet.has(actualDocId)
 
@@ -216,8 +250,10 @@ export function buildBkmActualPlan({
         description: text(candidate.description),
         paddockRaw: key(candidate.pid),
         pid: key(candidate.pid),
-        actualAreaHa: hi,
-        areaUnit: text(candidate.uom) || 'Ha',
+        actualAreaHa,
+        areaUnit: uom,
+        actualOutputQty: hi,
+        actualOutputUnit: uom,
         manpower,
         unitName: '',
         unitReady: 0,

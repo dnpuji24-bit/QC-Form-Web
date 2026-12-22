@@ -6,21 +6,27 @@ import type {SavedActualRow} from './actualPlanWorkspaceTypes'
  * follow the exact same rules as the Daily Plan message.
  */
 export function actualPlansToWhatsApp(rows:SavedActualRow[]):string{
-  const transfers:DailyPlanTransfer[]=rows.map(row=>({
-    dailyPlanId:row.dailyPlanId,
-    workGroupId:row.workGroupId||row.actualReportId,
-    planningOrder:row.planningOrder,
-    date:row.date,shift:row.shift,
-    sourceType:row.sourceType,monthlyPlanLineId:row.monthlyPlanLineId,
-    woNumber:row.woNumber,plannedShift:row.plannedShift,
-    coaCode:row.coaCode,operationCode:row.operationCode,department:row.department,
-    companyCode:row.companyCode,farm:row.farm,pid:row.pid,
-    activity:row.activity,description:row.activity,
-    areaHa:row.actualAreaHa,manpower:row.manpower,unitName:row.unitName,
-    unitReady:row.unitReady,unitStandby:row.unitStandby,
-    unitBreakdown:row.unitBreakdown,foreman:row.foreman,notes:row.notes,
-    materials:row.materials,
-  }))
+  const transfers:DailyPlanTransfer[]=rows.map(row=>{
+    const nonAreaNote=row.isAreaUnit===false&&(row.actualOutputQty??0)>0
+      ?`Hasil: ${new Intl.NumberFormat('id-ID',{maximumFractionDigits:4}).format(row.actualOutputQty!)} ${row.actualOutputUnit||row.areaUnit||''}`.trim()
+      :''
+    const notes=[nonAreaNote,row.notes].filter(Boolean).join(' · ')
+    return {
+      dailyPlanId:row.dailyPlanId,
+      workGroupId:row.workGroupId||row.actualReportId,
+      planningOrder:row.planningOrder,
+      date:row.date,shift:row.shift,
+      sourceType:row.sourceType,monthlyPlanLineId:row.monthlyPlanLineId,
+      woNumber:row.woNumber,plannedShift:row.plannedShift,
+      coaCode:row.coaCode,operationCode:row.operationCode,department:row.department,
+      companyCode:row.companyCode,farm:row.farm,pid:row.pid,
+      activity:row.activity,description:row.activity,
+      areaHa:row.actualAreaHa,manpower:row.manpower,unitName:row.unitName,
+      unitReady:row.unitReady,unitStandby:row.unitStandby,
+      unitBreakdown:row.unitBreakdown,foreman:row.foreman,notes,
+      materials:row.materials,
+    }
+  })
   return dailyPlansToWhatsApp(transfers)
     .replace('*DAILY PLAN*','*ACTUAL PLAN*')
     .replaceAll('Total Rencana:','Total Actual:')

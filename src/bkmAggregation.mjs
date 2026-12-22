@@ -1,9 +1,11 @@
 // Pure BKM aggregation. Work identity is never the editable WO label.
 import {buildCandidateMaterialsFromWithdrawals} from './bkmMaterialSource.mjs'
+import {resolveActualQuantity} from './bkmActualSync.mjs'
 const text=v=>String(v??'').trim()
 const key=v=>text(v).toUpperCase()
 const n=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null
 const sum=(rows,field)=>rows.reduce((a,r)=>a+(n(r[field])??0),0)
+const sumArea=rows=>rows.reduce((a,r)=>a+resolveActualQuantity(r).areaHa,0)
 const unique=rows=>[...new Map(rows.filter(r=>r.id).map(r=>[r.id,r])).values()]
 const pid=r=>key(r.pid||r.paddockRaw)
 const line=r=>text(r.monthlyPlanLineId||r.planLineId||r.planCode)
@@ -63,8 +65,8 @@ export function buildBkmCandidates({date,daily=[],actual=[],history=[],monthly=[
   const master=paddocks.filter(p=>pid(p)===pid(source)&&(!company(p)||company(p)===company(source)))
   const area=master.length===1?n(master[0].areaPlantedHa):null
   const targetHa=target?n(target.targetAreaHa):null
-  const hi=conflict?null:sum(hiRows,'actualAreaHa')
-  const shi=conflict||!line(source)?null:sum(shiRows,'actualAreaHa')
+  const hi=conflict?null:sumArea(hiRows)
+  const shi=conflict||!line(source)?null:sumArea(shiRows)
   const hk=hiRows.length&&!hiRows.some(r=>qc(r)||n(r.manpower)===null||(r.workGroupId&&today.some(other=>other.workGroupId===r.workGroupId&&pid(other)!==pid(r))))?sum(hiRows,'manpower'):null
   const notes=[...new Set(hiRows.map(r=>text(r.notes)).filter(Boolean))]
   const candidateMaterials=conflict

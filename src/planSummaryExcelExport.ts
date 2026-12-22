@@ -1,4 +1,5 @@
 import { collection, getDocs, query as fsQuery, where, type Firestore } from 'firebase/firestore'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type Paddock={pid:string;companyCode:string;farm:string;areaPlantedHa:number}
 type Cell={activity:string;actual:number;manual:number;dates:Set<string>}
@@ -94,7 +95,7 @@ export async function exportAllPlanSummary(input:SummaryExportInput){
         const activity=txt(row.activity||row.description)
         const cell=cellFor(pid,activity)
         if(cell){
-          cell.actual+=numeric(row.actualAreaHa)
+          cell.actual+=resolveActualQuantity(row).areaHa
           const date=txt(row.date)
           if(date)cell.dates.add(date)
         }

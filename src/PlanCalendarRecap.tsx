@@ -4,6 +4,7 @@ import { firestoreDb } from './firebase'
 import { YinYangIcon } from './YinYangRefreshButton'
 import type { DailyPlanJump } from './dailyPlanWorkspaceTypes'
 import { isPlanOverdueWit, witToday } from './witTime'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type ViewMode='day'|'week'|'month'
 type DailyRow={dailyPlanId:string;date:string;shift:string;activity:string;pid:string;areaHa:number;foreman:string;monthlyPlanLineId:string}
@@ -30,7 +31,7 @@ function fmtDayTitle(value:string){const d=parseDate(value);return d.toLocaleDat
 function fmtShort(value:string){const d=parseDate(value);return d.toLocaleDateString('id-ID',{day:'2-digit',month:'short'})}
 function activityLabel(value:string){return text(value)||'Tanpa Kegiatan'}
 function dailyFromData(data:Record<string,unknown>,id:string):DailyRow{return{dailyPlanId:text(data.dailyPlanId||id),date:text(data.date),shift:text(data.shift),activity:activityLabel(text(data.activity||data.description)),pid:text(data.pid||data.paddockRaw).toUpperCase(),areaHa:num(data.areaHa),foreman:text(data.foreman),monthlyPlanLineId:text(data.monthlyPlanLineId)}}
-function actualFromData(data:Record<string,unknown>,id:string):ActualRow{return{actualReportId:text(data.actualReportId||id),dailyPlanId:text(data.dailyPlanId),date:text(data.date),shift:text(data.shift),activity:activityLabel(text(data.activity||data.description)),pid:text(data.pid).toUpperCase(),actualAreaHa:num(data.actualAreaHa),foreman:text(data.foreman),monthlyPlanLineId:text(data.monthlyPlanLineId)}}
+function actualFromData(data:Record<string,unknown>,id:string):ActualRow{return{actualReportId:text(data.actualReportId||id),dailyPlanId:text(data.dailyPlanId),date:text(data.date),shift:text(data.shift),activity:activityLabel(text(data.activity||data.description)),pid:text(data.pid).toUpperCase(),actualAreaHa:resolveActualQuantity(data).areaHa,foreman:text(data.foreman),monthlyPlanLineId:text(data.monthlyPlanLineId)}}
 
 function CalendarIcon(){return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h3M12 14h3M17 14h1M7 18h3M12 18h3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>}
 function MonthChevronIcon(){return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 8 3.5 3.5L13.5 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}

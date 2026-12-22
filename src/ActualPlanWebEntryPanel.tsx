@@ -18,6 +18,7 @@ import DailyPlanCancellationDialog, { DailyCancellationNote } from './DailyPlanC
 import {dailyPlanCancellation,type DailyPlanCancellation,type DailyCancellationTarget} from './dailyPlanCancellation'
 import { canModifyFinalRecord, diffRecordFields, logFinalRecordChanges } from './finalRecordGovernance'
 import { flushActualPlanOfflineQueue, queueActualPlanBatchOffline, type QueuedPlanRow } from './planAndBkmOfflineSync'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 import './daily-wo-layout.css'
 
 type Props={
@@ -101,7 +102,7 @@ export default function ActualPlanWebEntryPanel({user,prefillDailyPlanIds=[],sel
         getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_reports'),where('date','==',date))),
       ])
       setDaily(d.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,workGroupId:planText(r.workGroupId),cancellation:dailyPlanCancellation(r),dailyPlanId:planText(r.dailyPlanId||x.id),date:planText(r.date),shift:planText(r.shift),monthlyPlanLineId:planText(r.monthlyPlanLineId),woNumber:planText(r.woNumber),plannedShift:planText(r.plannedShift),operationCode:planText(r.operationCode),coaCode:planText(r.coaCode),department:planText(r.department),sourceType:planText(r.sourceType),companyCode:planText(r.companyCode),farm:planText(r.farm),pid:planText(r.pid),activity:planText(r.activity),description:planText(r.description),areaHa:planNum(r.areaHa),manpower:planNum(r.manpower),unitName:planText(r.unitName),unitPreferredCodes:unitCodes(r.unitPreferredCodes),supportUnits:supportUnitRows(r.supportUnits),unitReady:planNum(r.unitReady),unitStandby:planNum(r.unitStandby),unitBreakdown:planNum(r.unitBreakdown),foreman:planText(r.foreman),assistant:planText(r.assistant),notes:planText(r.notes),componentsSnapshot:Array.isArray(r.componentsSnapshot)?r.componentsSnapshot:[],materials:materialsFromData(r.materials)}}).sort((a,b)=>a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.dailyPlanId.localeCompare(b.dailyPlanId,undefined,{numeric:true})))
-      setActuals(a.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,actualReportId:planText(r.actualReportId||x.id),dailyPlanId:planText(r.dailyPlanId),date:planText(r.date),actualAreaHa:planNum(r.actualAreaHa),planningOrder:planNum(r.planningOrder),workGroupId:planText(r.workGroupId)}}))
+      setActuals(a.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,actualReportId:planText(r.actualReportId||x.id),dailyPlanId:planText(r.dailyPlanId),date:planText(r.date),actualAreaHa:resolveActualQuantity(r).areaHa,planningOrder:planNum(r.planningOrder),workGroupId:planText(r.workGroupId)}}))
     }catch(e){setMessage(e instanceof Error?e.message:'Data Actual periode gagal dimuat.')}finally{setBusy(false)}
   }
   useEffect(()=>{

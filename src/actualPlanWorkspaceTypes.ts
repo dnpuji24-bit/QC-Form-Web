@@ -24,6 +24,10 @@ export type SavedActualRow={
   pid:string
   activity:string
   actualAreaHa:number
+  areaUnit?:string
+  actualOutputQty?:number
+  actualOutputUnit?:string
+  isAreaUnit?:boolean
   plannedDailyAreaHa:number
   dailyVarianceHa:number
   manpower:number

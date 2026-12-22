@@ -13,6 +13,7 @@
  */
 
 import { witToday } from './witTime.mjs'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 export const MATERIAL_WITHDRAWAL_STATUSES = Object.freeze(['Belum', 'Selesai', 'Cancel'])
 
@@ -133,7 +134,7 @@ function extractBkmMaterialUsage(record, targetMaterial) {
     }
   }
   if (!matched) return { matched: false, qtyUsed: 0, areaHa: 0 }
-  const areaHa = Math.max(0, toFiniteNumber(record.actualAreaHa, 0))
+  const areaHa = Math.max(0, resolveActualQuantity(record).areaHa)
   return { matched: true, qtyUsed: roundQty(qtyUsed), areaHa: roundQty(areaHa) }
 }
 

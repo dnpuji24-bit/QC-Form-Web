@@ -4,6 +4,16 @@ import type { BkmMaterialEntry } from './bkmFirestore'
 
 export const BKM_SHIFT_VALUES: readonly ['1', '2']
 export function normalizeBkmShift(value: unknown): string
+export function isAreaUnit(unit: unknown): boolean
+export type ResolvedActualQuantity = {
+  isArea: boolean
+  areaHa: number
+  outputQty: number
+  outputUnit: string
+}
+export function resolveActualQuantity(
+  record: Record<string, unknown> | null | undefined,
+): ResolvedActualQuantity
 export function bkmActualDocId(bkmDocId: string, rowKey: string): string
 export function ensureBkmRowKeys<T extends { rowKey?: string }>(
   rows: T[],
@@ -16,6 +26,8 @@ export type BkmEligibleSyncRow = {
   candidate: BkmCandidate
   hi: number
   bkm: string
+  uom?: string
+  isArea?: boolean
 }
 
 export type BkmActualSyncEntry = {

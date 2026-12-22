@@ -7,7 +7,7 @@ import {bkmManualCandidate,type BkmActivity,type BkmPaddock} from './bkmRealizat
 import {loadBkmCandidates,listBkm,saveBkm,loadBkmFormat,saveBkmFormat,syncBkmToActualPlan,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
 import {flushBkmOfflineQueue,queueBkmRecapOffline} from './planAndBkmOfflineSync'
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
-import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmShift} from './bkmActualSync.mjs'
+import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmShift,resolveActualQuantity} from './bkmActualSync.mjs'
 import {BKM_PAPER_SIZES,DEFAULT_BKM_PDF_LAYOUT,buildBkmPrintPageCss,computeBkmPdfMetrics,normalizeBkmPdfLayout,type BkmPaperSize,type BkmPdfLayoutConfig,type BkmPdfOrientation} from './bkmPdfLayout.mjs'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
 import {buildBkmWithdrawalMaterialGrid,reconcileBkmMaterialRow,recomputeMaterialSheetShi,type BkmMaterialReconciliation} from './bkmMaterialSource.mjs'
@@ -1220,7 +1220,13 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     </div>
     {syncPreview.entries.length>0&&<div className="bkm-sync-list">
      <strong>Pekerjaan yang diposting ke Actual Plan:</strong>
-     <ul>{syncPreview.entries.map(item=><li key={item.docId}>{String(item.payload.pid)} · {String(item.payload.description)} · Shift {String(item.payload.shift)} · HI {format(Number(item.payload.actualAreaHa))} Ha · HK {format(Number(item.payload.manpower))}{(Array.isArray(item.payload.materials)&&item.payload.materials.length)?` · ${item.payload.materials.length} material`:''}</li>)}</ul>
+     <ul>{syncPreview.entries.map(item=>{
+      const qty=resolveActualQuantity(item.payload)
+      const resultLabel=qty.isArea
+       ?`HI ${format(qty.areaHa)} Ha`
+       :`Hasil ${format(qty.outputQty)} ${qty.outputUnit} (non-luasan · 0 Ha)`
+      return <li key={item.docId}>{String(item.payload.pid)} · {String(item.payload.description)} · Shift {String(item.payload.shift)} · {resultLabel} · HK {format(Number(item.payload.manpower))}{(Array.isArray(item.payload.materials)&&item.payload.materials.length)?` · ${item.payload.materials.length} material`:''}</li>
+     })}</ul>
     </div>}
     {syncPreview.skipped.length>0&&<div className="bkm-sync-skipped">
      <strong>Dilewati (tidak masuk Actual):</strong>
