@@ -11,9 +11,10 @@ test('Video education catalog references existing MP4 videos and poster images i
   const videoMatches = [...catalogSrc.matchAll(/videoUrl:\s*'(\/videos\/[^']+\.mp4)'/g)].map(m => m[1])
   const posterMatches = [...catalogSrc.matchAll(/posterUrl:\s*'(\/videos\/[^']+\.jpg)'/g)].map(m => m[1])
 
-  assert.equal(videoMatches.length, 5, 'Expected 5 educational MP4 videos in catalog')
-  assert.equal(posterMatches.length, 5, 'Expected 5 poster thumbnails in catalog')
+  assert.equal(videoMatches.length, 6, 'Expected 6 educational MP4 videos in catalog')
+  assert.equal(posterMatches.length, 6, 'Expected 6 poster thumbnails in catalog')
   assert.match(catalogSrc, /'Pemupukan'/, 'Expected Pemupukan category in video education catalog')
+  assert.match(catalogSrc, /'Kalibrasi Semprot'/, 'Expected Kalibrasi Semprot category in video education catalog')
 
   for (const rel of [...videoMatches, ...posterMatches]) {
     const abs = resolve(ROOT, 'public', rel.replace(/^\/+/, ''))

@@ -1,4 +1,4 @@
-export type VideoEducationCategory = 'Herbisida' | 'Pencampuran Pestisida' | 'Pemupukan'
+export type VideoEducationCategory = 'Herbisida' | 'Pencampuran Pestisida' | 'Pemupukan' | 'Kalibrasi Semprot'
 
 export type VideoEducationItem = {
   id: string
@@ -22,6 +22,7 @@ export const VIDEO_EDUCATION_CATEGORIES: Array<'Semua' | VideoEducationCategory>
   'Herbisida',
   'Pencampuran Pestisida',
   'Pemupukan',
+  'Kalibrasi Semprot',
 ]
 
 /**
@@ -140,5 +141,28 @@ export const VIDEO_EDUCATION_CATALOG: VideoEducationItem[] = [
       'Tips kebun tebu: pilih jenis herbisida sesuai target gulma agar obat hemat, dan selalu gunakan pelindung nozel (hood) saat menyemprot di dekat tanaman tebu muda.',
     ],
     tags: ['herbisida', 'kontak', 'sistemik', 'parakuat', 'glufosinat', 'glifosat', '2,4-d', 'ametrin', 'gulma', 'hood', 'nozel', 'tebu'],
+  },
+  {
+    id: 'kalibrasi-semprot-rumus-600',
+    title: 'Kalibrasi Semprot Herbisida (Rumus 600)',
+    subtitle: 'Hitung Water Rate (Q), Flow Rate (F) & Kecepatan (V) untuk Traktor & Knapsack',
+    category: 'Kalibrasi Semprot',
+    durationLabel: '02:00',
+    durationSeconds: 120,
+    fileSizeLabel: '25,3 MB',
+    aspectRatio: '9:16',
+    videoUrl: '/videos/kalibrasi-semprot-rumus-600.mp4',
+    posterUrl: '/videos/kalibrasi-semprot-rumus-600-poster.jpg',
+    downloadFilename: 'kalibrasi-semprot-rumus-600.mp4',
+    summary:
+      'Panduan visual 2D santai cara menghitung kebutuhan semprot herbisida menggunakan Rumus Sakti 600 untuk Traktor Boom Sprayer maupun Knapsack (semprot punggung), lengkap dengan efek salah kecepatan dan cara cek debit nozel 1 menit.',
+    keyPoints: [
+      '4 simbol & satuan wajib: Q = Water Rate (L/ha), F = Flow Rate per nozel (L/menit), V = Kecepatan (km/jam), W = Lebar Semprot / jarak antar-nozel (meter).',
+      'Rumus Segitiga 600 (600 × F selalu di atas): Q = (600 × F) ÷ (V × W), F = (Q × V × W) ÷ 600, V = (600 × F) ÷ (Q × W).',
+      'Contoh Traktor Boom Sprayer (W = 0,5 m, target Q = 200 L/ha): jalan 6 km/jam butuh F = 1,0 L/menit; jika pakai nozel F = 1,2 L/menit maka kecepatan dijaga di 7,2 km/jam.',
+      'Contoh Knapsack (W = 1,5 m, F = 1,2 L/menit, V = 3 km/jam): menghasilkan Q = 160 L/ha atau setara 10 tangki ukuran 16 liter per hektar.',
+      'Hindari terlalu ngebut (gulma gagal mati & risiko kebal) atau terlalu pelan (obat boros & tebu stres), serta cek flow rate pakai gelas ukur selama 1 menit — ganti nozel jika meleset > 10%.',
+    ],
+    tags: ['kalibrasi', 'rumus 600', 'water rate', 'flow rate', 'kecepatan', 'traktor', 'boom sprayer', 'knapsack', 'nozel', 'gelas ukur', 'herbisida', 'tebu'],
   },
 ]
