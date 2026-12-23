@@ -270,3 +270,47 @@ test('Non-Ha BKM output (Kg/Ton/Sak) never enters actualAreaHa, dosePerHa, daily
  assert.equal(wdMatch.pemakaianMaterial,3000)
  assert.equal(wdMatch.luasHasil,0)
 })
+
+test('Daily Plan keeps open Monthly Plan selectable when linked BKM Actuals are non-Ha (Kg) and all 6 modules use resolveActualQuantity',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {resolve}=await import('node:path')
+ const {resolveActualQuantity}=await import('../src/bkmActualSync.mjs')
+
+ // Exact user scenario: MP-GPA-202612-0202 (WO GPA_RFEB_0005, JAGF-2-H-029, Pupuk Extra)
+ // Target 5.00 Ha with 5 Kg BKM records (including legacy docs storing Kg in actualAreaHa).
+ const legacyKgReports=Array.from({length:5},(_,i)=>({
+  id:`bkmactual_kg_${i+1}`,
+  monthlyPlanLineId:'MP-GPA-202612-0202',
+  pid:'JAGF-2-H-029',
+  activity:'Pupuk Extra',
+  actualAreaHa:250,
+  areaUnit:'Kg',
+  sourceOrigin:'BKM',
+  deleted:false,
+ }))
+ const linkedHa=legacyKgReports.reduce((sum,r)=>sum+resolveActualQuantity(r).areaHa,0)
+ assert.equal(linkedHa,0)
+ const targetAreaHa=5
+ const manualActualAreaHa=0
+ assert.equal((linkedHa+manualActualAreaHa)<targetAreaHa-0.0001,true,'Monthly Plan must stay selectable in Daily Plan')
+
+ const root=resolve(new URL('..',import.meta.url).pathname)
+ const read=p=>readFileSync(resolve(root,p),'utf8')
+
+ const dailySrc=read('src/DailyPlanWebEntryPanel.tsx')
+ assert.match(dailySrc,/import\s*\{\s*resolveActualQuantity\s*\}\s*from\s*'\.\/bkmActualSync\.mjs'/)
+ assert.match(dailySrc,/r\.deleted===true/)
+ assert.doesNotMatch(dailySrc,/planNum\((r|data)\.actualAreaHa\)/)
+
+ for(const file of [
+  'src/MonthlyPlanImportPanel.tsx',
+  'src/MonthlyPlanPdfReport.tsx',
+  'src/PlanReconciliationPanel.tsx',
+  'src/unclearWorkModel.ts',
+  'src/ActualPlanImportPanel.tsx',
+ ]){
+  const src=read(file)
+  assert.match(src,/import\s*\{\s*resolveActualQuantity\s*\}\s*from\s*'\.\/bkmActualSync\.mjs'/,`${file} must import resolveActualQuantity`)
+  assert.match(src,/resolveActualQuantity\(/,`${file} must use resolveActualQuantity`)
+ }
+})

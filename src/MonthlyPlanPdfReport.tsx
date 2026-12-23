@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { jsPDF } from 'jspdf'
 import { firestoreDb } from './firebase'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type Raw=Record<string,unknown>
 type Plan={id:string;week:string;wo:string;pid:string;activity:string;description:string;code:string;coa:string;target:number;materials:Material[]}
@@ -66,7 +67,7 @@ export default function MonthlyPlanPdfReport({monthKey}:{monthKey:string}){
         for(let i=0;i<ids.length;i+=20){
           const snap=await getDocs(query(collection(db,'daily_reports'),where('monthlyPlanLineId','in',ids.slice(i,i+20))))
           if(!active)return
-          snap.docs.forEach(d=>{const r=d.data() as Raw;found.set(d.id,{id:d.id,line:str(r.monthlyPlanLineId),pid:str(r.pid||r.paddockRaw).toUpperCase(),activity:str(r.activity||r.description),area:number(r.actualAreaHa),date:str(r.date)})})
+          snap.docs.forEach(d=>{const r=d.data() as Raw;if(r.deleted===true)return;found.set(d.id,{id:d.id,line:str(r.monthlyPlanLineId),pid:str(r.pid||r.paddockRaw).toUpperCase(),activity:str(r.activity||r.description),area:resolveActualQuantity(r).areaHa,date:str(r.date)})})
         }
         if(active){setActuals([...found.values()]);setLoadedMonth(monthKey)}
         // A second query covers same-month multi-paddock sessions, where the root plan reference may be absent.

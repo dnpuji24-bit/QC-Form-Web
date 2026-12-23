@@ -10,6 +10,7 @@ import PlanPeriodExcelExport from './PlanPeriodExcelExportPanel'
 import { SCHEMA_ACTUAL_PLAN, logExcelExchangeAudit } from './excelExchange'
 import { isQcActual, isBkmActual } from './planActualStatus'
 import { witToday } from './witTime'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type Props={user:User;selectedDate?:string;canUploadImport?:boolean;onImported?:()=>void}
 type ExchangeActualRow={actualReportId:string;dailyPlanId:string;date:string;shift:string;companyCode:string;farm:string;pid:string;woNumber:string;activity:string;actualAreaHa:number;plannedDailyAreaHa:number;dailyVarianceHa:number;manpower:number;unitName:string;foreman:string;sumber:string;notes:string}
@@ -183,12 +184,12 @@ export default function ActualPlanImportPanel({user,selectedDate,canUploadImport
       const next:ExchangeActualRow[]=snap.docs
         .filter(x=>(x.data() as Record<string,unknown>).deleted!==true)
         .map(x=>{
-          const d=x.data() as Record<string,unknown>,fromQc=isQcActual(d),fromBkm=isBkmActual(d),st=text(d.sourceType)
+          const d=x.data() as Record<string,unknown>,fromQc=isQcActual(d),fromBkm=isBkmActual(d),st=text(d.sourceType),qty=resolveActualQuantity(d)
           return{
             actualReportId:text(d.actualReportId||x.id),dailyPlanId:text(d.dailyPlanId),
             date:text(d.date),shift:text(d.shift),companyCode:text(d.companyCode).toUpperCase(),farm:text(d.farm),
             pid:text(d.pid),woNumber:text(d.woNumber),activity:text(d.activity),
-            actualAreaHa:num(d.actualAreaHa),plannedDailyAreaHa:num(d.plannedDailyAreaHa),dailyVarianceHa:num(d.dailyVarianceHa),
+            actualAreaHa:qty.areaHa,plannedDailyAreaHa:num(d.plannedDailyAreaHa),dailyVarianceHa:qty.isArea?num(d.dailyVarianceHa):0,
             manpower:num(d.manpower),unitName:text(d.unitName),foreman:text(d.foreman),
             sumber:fromBkm?'BKM':fromQc?'QC':(st==='HISTORICAL'?'impor':'manual'),notes:text(d.notes),
           }

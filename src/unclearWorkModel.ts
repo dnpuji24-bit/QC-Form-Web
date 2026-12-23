@@ -4,6 +4,7 @@
  * sharing the official 1-day WIT overdue rule (`isPlanOverdueWit`) with Calendar Rekap.
  */
 import { isPlanOverdueWit, witToday } from './witTime.mjs'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 export type UnclearWorkKind =
   | 'overdue_plan'
@@ -307,7 +308,7 @@ export function detectUnclearWork({
     const directReports = reportsByDailyId.get(dailyPlanId) || reportsByDailyId.get(row.id) || []
     const datePidReports = date && pid !== '—' ? reportsByDatePid.get(`${date}|${pid}`) || [] : []
     const matchedReports = directReports.length ? directReports : datePidReports
-    const actualAreaHa = matchedReports.reduce((sum, r) => sum + num(r.actualAreaHa), 0)
+    const actualAreaHa = matchedReports.reduce((sum, r) => sum + resolveActualQuantity(r).areaHa, 0)
     const matchedNote = matchedReports.map(r => noteText(r)).find(Boolean) || existingNote
     const matchedResStatus =
       resStatus || matchedReports.map(r => resolutionStatus(r)).find(Boolean) || ''

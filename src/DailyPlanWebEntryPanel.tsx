@@ -19,6 +19,7 @@ import {dailyWoSnapshot,shiftIsCrossOver,normalizeWo,type DailyWoChoice} from '.
 import { dailyPlanCancellation } from './dailyPlanCancellation'
 import { canModifyFinalRecord, diffRecordFields, logFinalRecordChanges, recordSoftDelete } from './finalRecordGovernance'
 import { flushDailyPlanOfflineQueue, queueDailyPlanBatchOffline, type QueuedPlanRow } from './planAndBkmOfflineSync'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type Props={
   user:User
@@ -74,6 +75,17 @@ function paddockKey(value:unknown){return planText(value).toUpperCase().replace(
 function compactPaddockKey(value:unknown){return paddockKey(value).replace(/[^A-Z0-9]/g,'')}
 function shortPaddockCode(pid:string){const parts=paddockKey(pid).split('-').filter(Boolean);return parts.length>=2?parts.slice(-2).join('-'):parts.join('-')}
 function monthlyStatusClosed(row:Monthly){const status=searchKey(row.sourceStatus+' '+row.status);return ['cancel','done','selesai','complete'].some(token=>status.includes(token))}
+function activeActualFromDoc(id:string,r:Record<string,unknown>):Actual|null{
+  if(r.deleted===true)return null
+  return{
+    id,
+    monthlyPlanLineId:planText(r.monthlyPlanLineId),
+    pid:planText(r.pid||r.paddockRaw).toUpperCase(),
+    activity:planText(r.activity),
+    description:planText(r.description||r.activity),
+    actualAreaHa:resolveActualQuantity(r).areaHa,
+  }
+}
 function monthlyIdentityBase(row:{planLineId?:string;monthlyPlanLineId?:string;pid?:string}){return searchKey(row.planLineId||row.monthlyPlanLineId)+'|'+compactPaddockKey(row.pid)}
 function sameMonthlyIdentity(plan:Monthly,item:{monthlyPlanLineId:string;pid:string;activity?:string;description?:string},rows:Monthly[]){
   if(monthlyIdentityBase(plan)!==monthlyIdentityBase(item))return false
@@ -153,7 +165,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
       ;[...byMonthKey.docs,...byStartDate.docs].forEach(item=>mergedMonthly.set(item.id,item))
       const monthlyRows=[...mergedMonthly.values()].map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,planLineId:planText(r.planLineId||x.id),monthKey:planText(r.monthKey),week:planText(r.week),companyCode:planText(r.companyCode),farm:planText(r.farm),pid:planText(r.pid),description:planText(r.description),activity:planText(r.activity),targetAreaHa:planNum(r.targetAreaHa),manualActualAreaHa:planNum(r.manualActualAreaHa),sourceStatus:planText(r.sourceStatus),status:planText(r.status),type:planText(r.type),activityCategory:planText(r.activityCategory),stage:planText(r.stage),masterVariety:planText(r.masterVariety),woNumber:planText(r.woNumber),plannedShift:planText(r.plannedShift),plannedDate:planText(r.plannedDate),coaCode:planText(r.coaCode),operationCode:planText(r.operationCode),department:planText(r.department),catalogActivityId:planText(r.catalogActivityId),activityCode:planText(r.activityCode),componentsSnapshot:Array.isArray(r.componentsSnapshot)?r.componentsSnapshot:[]}}).sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.planLineId.localeCompare(b.planLineId,undefined,{numeric:true}))
       const ids=[...new Set(monthlyRows.map(row=>row.planLineId).filter(Boolean))],periodActuals:Actual[]=[]
-      for(let i=0;i<ids.length;i+=30){const part=ids.slice(i,i+30),snap=await getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_reports'),where('monthlyPlanLineId','in',part)));snap.docs.forEach(x=>{const r=x.data() as Record<string,unknown>;periodActuals.push({id:x.id,monthlyPlanLineId:planText(r.monthlyPlanLineId),pid:planText(r.pid||r.paddockRaw).toUpperCase(),activity:planText(r.activity),description:planText(r.description||r.activity),actualAreaHa:planNum(r.actualAreaHa)})})}
+      for(let i=0;i<ids.length;i+=30){const part=ids.slice(i,i+30),snap=await getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_reports'),where('monthlyPlanLineId','in',part)));snap.docs.forEach(x=>{const mapped=activeActualFromDoc(x.id,x.data() as Record<string,unknown>);if(mapped)periodActuals.push(mapped)})}
       setMonthly(monthlyRows)
       setActuals(periodActuals)
       setDaily(d.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{dailyPlanId:planText(r.dailyPlanId||x.id),monthlyPlanLineId:planText(r.monthlyPlanLineId),date:planText(r.date),shift:planText(r.shift),pid:planText(r.pid||r.paddockRaw).toUpperCase(),activity:planText(r.activity),description:planText(r.description||r.activity),areaHa:planNum(r.areaHa)}}))
@@ -184,7 +196,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
           getPlanDocsWithCache(fsQuery(collection(firestoreDb,'daily_reports'),where('monthlyPlanLineId','in',part))),
         ])
         dailySnap.docs.forEach(x=>{const r=x.data() as Record<string,unknown>;linked.push({dailyPlanId:planText(r.dailyPlanId||x.id),monthlyPlanLineId:planText(r.monthlyPlanLineId),date:planText(r.date),shift:planText(r.shift),pid:planText(r.pid||r.paddockRaw).toUpperCase(),activity:planText(r.activity),description:planText(r.description||r.activity),areaHa:planNum(r.areaHa)})})
-        actualSnap.docs.forEach(x=>{const r=x.data() as Record<string,unknown>;linkedActual.push({id:x.id,monthlyPlanLineId:planText(r.monthlyPlanLineId),pid:planText(r.pid||r.paddockRaw).toUpperCase(),activity:planText(r.activity),description:planText(r.description||r.activity),actualAreaHa:planNum(r.actualAreaHa)})})
+        actualSnap.docs.forEach(x=>{const mapped=activeActualFromDoc(x.id,x.data() as Record<string,unknown>);if(mapped)linkedActual.push(mapped)})
       }
       if(token!==activityLookupRef.current)return
       if(linked.length)setLinkedDaily(current=>{const merged=new Map<string,Daily>();[...current,...linked].forEach(row=>merged.set(row.dailyPlanId,row));return[...merged.values()]})
@@ -222,7 +234,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
           getPlanDocsWithCache(fsQuery(collection(db,'daily_reports'),where('monthlyPlanLineId','in',part))),
         ])
         dailySnap.docs.forEach(x=>{const r=x.data() as Record<string,unknown>;linked.push({dailyPlanId:planText(r.dailyPlanId||x.id),monthlyPlanLineId:planText(r.monthlyPlanLineId),date:planText(r.date),shift:planText(r.shift),pid:planText(r.pid||r.paddockRaw).toUpperCase(),activity:planText(r.activity),description:planText(r.description||r.activity),areaHa:planNum(r.areaHa)})})
-        actualSnap.docs.forEach(x=>{const r=x.data() as Record<string,unknown>;linkedActual.push({id:x.id,monthlyPlanLineId:planText(r.monthlyPlanLineId),pid:planText(r.pid||r.paddockRaw).toUpperCase(),activity:planText(r.activity),description:planText(r.description||r.activity),actualAreaHa:planNum(r.actualAreaHa)})})
+        actualSnap.docs.forEach(x=>{const mapped=activeActualFromDoc(x.id,x.data() as Record<string,unknown>);if(mapped)linkedActual.push(mapped)})
       }
       if(token!==pidLookupRef.current)return
       if(linked.length)setLinkedDaily(current=>{const merged=new Map<string,Daily>();[...current,...linked].forEach(row=>merged.set(row.dailyPlanId,row));return[...merged.values()]})
@@ -273,10 +285,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
           dailyPlanId:planText(r.dailyPlanId||x.id),monthlyPlanLineId:planText(r.monthlyPlanLineId),
           date:planText(r.date),shift:planText(r.shift),pid:planText(r.pid||r.paddockRaw).toUpperCase(),
           activity:planText(r.activity),description:planText(r.description||r.activity),areaHa:planNum(r.areaHa)})})
-        a.docs.forEach(x=>{const r=x.data() as Record<string,unknown>;linkedActual.push({
-          id:x.id,monthlyPlanLineId:planText(r.monthlyPlanLineId),
-          pid:planText(r.pid||r.paddockRaw).toUpperCase(),activity:planText(r.activity),
-          description:planText(r.description||r.activity),actualAreaHa:planNum(r.actualAreaHa)})})
+        a.docs.forEach(x=>{const mapped=activeActualFromDoc(x.id,x.data() as Record<string,unknown>);if(mapped)linkedActual.push(mapped)})
       }
       if(token!==woLookupRef.current)return
       setLinkedDaily(current=>{const merged=new Map<string,Daily>();[...current,...linked].forEach(row=>merged.set(row.dailyPlanId,row));return[...merged.values()]})
@@ -520,7 +529,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
         const linked=await getPlanDocsWithCache(fsQuery(collection(db,'daily_reports'),where('dailyPlanId','==',row.pid.persistedDailyPlanId)))
         if(linked.empty)continue
         const isMonthly=activeInfo.work.sourceType==='MONTHLY',selected=row.selected,pid=isMonthly?(selected?.pid||row.pid.pid.toUpperCase()):row.pid.pid.toUpperCase(),syncBatch=writeBatch(db)
-        linked.docs.forEach(item=>{const data=item.data() as Record<string,unknown>,actualArea=planNum(data.actualAreaHa),reportPayload:Record<string,unknown>={monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',monthlyLinkStatus:isMonthly?(selected?'LINKED':'NOT_APPLICABLE'):'NOT_APPLICABLE',plannedDailyAreaHa:row.area,dailyVarianceHa:row.area-actualArea,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username,pid,paddockRaw:pid,activity:(selected?.activity||activeInfo.work.activitySearch),description:isMonthly?(selected?.description||row.description):activeInfo.work.activitySearch};if(selected)Object.assign(reportPayload,{companyCode:selected.companyCode,farm:selected.farm});syncBatch.set(item.ref,reportPayload,{merge:true})})
+        linked.docs.forEach(item=>{const data=item.data() as Record<string,unknown>,qty=resolveActualQuantity(data),reportPayload:Record<string,unknown>={monthlyPlanLineId:isMonthly?(selected?.planLineId||''):'',monthlyLinkStatus:isMonthly?(selected?'LINKED':'NOT_APPLICABLE'):'NOT_APPLICABLE',plannedDailyAreaHa:row.area,dailyVarianceHa:qty.isArea?row.area-qty.areaHa:0,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username,pid,paddockRaw:pid,activity:(selected?.activity||activeInfo.work.activitySearch),description:isMonthly?(selected?.description||row.description):activeInfo.work.activitySearch};if(selected)Object.assign(reportPayload,{companyCode:selected.companyCode,farm:selected.farm});syncBatch.set(item.ref,reportPayload,{merge:true})})
         await syncBatch.commit()
       }
       const savedDate=state.date

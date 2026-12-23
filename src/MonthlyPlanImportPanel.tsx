@@ -11,6 +11,7 @@ import { SCHEMA_MONTHLY_PLAN, logExcelExchangeAudit } from './excelExchange'
 import ExcelExportMenu from './components/ExcelExportMenu'
 import { archiveExcelToPrivateStorage } from './qcExcelStorageClient'
 import YinYangRefreshButton from './YinYangRefreshButton'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type Props={user:User;selectedMonth?:string;selectedWeek?:string;canUploadImport?:boolean;onImported?:()=>void}
 type SheetRow=Record<string,unknown>
@@ -282,7 +283,7 @@ export default function MonthlyPlanImportPanel({user,selectedMonth,selectedWeek,
       for(let i=0;i<ids.length;i+=30){const part=ids.slice(i,i+30),[d,a]=await Promise.all([getDocs(fsQuery(collection(firestoreDb,'daily_plans'),where('monthlyPlanLineId','in',part))),getDocs(fsQuery(collection(firestoreDb,'daily_reports'),where('monthlyPlanLineId','in',part)))]);dailyDocs.push(...d.docs);actualDocs.push(...a.docs)}
       const scheduled=new Map<string,number>(),linkedActual=new Map<string,number>()
       dailyDocs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).forEach(x=>{const d=x.data() as Record<string,unknown>,id=text(d.monthlyPlanLineId);if(id)scheduled.set(id,(scheduled.get(id)||0)+num(d.areaHa))})
-      actualDocs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).forEach(x=>{const d=x.data() as Record<string,unknown>,id=text(d.monthlyPlanLineId);if(id)linkedActual.set(id,(linkedActual.get(id)||0)+num(d.actualAreaHa))})
+      actualDocs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).forEach(x=>{const d=x.data() as Record<string,unknown>,id=text(d.monthlyPlanLineId);if(id)linkedActual.set(id,(linkedActual.get(id)||0)+resolveActualQuantity(d).areaHa)})
       const exportRows=planRows.map(row=>{const dailyHa=scheduled.get(row.planLineId)||0,linkedHa=linkedActual.get(row.planLineId)||0,totalActual=linkedHa+row.manualActualAreaHa,cancelled=isCancelledRow(row),finished=isFinishedRow(row),closed=cancelled||finished,balance=closed?0:row.targetAreaHa-totalActual,progress=cancelled?100:row.targetAreaHa>0?totalActual/row.targetAreaHa*100:0,statusValue=autoStatusRow(row,totalActual);return[row.monthKey,row.week,row.planLineId,row.woNumber,row.operationCode,row.coaCode,row.department,row.plannedShift,row.plannedDate,row.activityCode,row.companyCode,row.farm,row.pid,row.description,row.activity,row.type,row.activityCategory,row.variety,row.masterVariety,row.stage,row.targetAreaHa,dailyHa,closed?0:row.targetAreaHa-dailyHa,linkedHa,row.manualActualAreaHa,totalActual,balance,Number(progress.toFixed(2)),statusValue,finished?'YA':'TIDAK',row.finishReason,cancelled?'YA':'TIDAK',row.cancelReason,row.startDate,row.endDate,row.notes]})
       const headers=['Bulan','Week','Plan Line ID','Work Order (WO)','Operation Code','COA','Departement','Shift Rencana','Tanggal Rencana','Activity Code','Company','Farm','Paddock','Description','Activity','Type','Activity Category','Variety','Master Variety','Stage','Target (Ha)','Daily (Ha)','Sisa Belum Dijadwalkan (Ha)','Actual Linked (Ha)','Progress Manual (Ha)','Actual Total (Ha)','Balance (Ha)','Progress (%)','Status','Finished','Alasan Finish','Cancelled','Alasan Cancel','Start Date','End Date','Notes']
       const sheet=XLSX.utils.aoa_to_sheet([headers,...exportRows]),workbook=XLSX.utils.book_new()

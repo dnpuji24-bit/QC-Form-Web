@@ -8,6 +8,7 @@ import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_REKONSILIASI } from './excelExchange'
+import { resolveActualQuantity } from './bkmActualSync.mjs'
 
 type Severity='ERROR'|'WARNING'|'INFO'
 type MonthlyRow={id:string;planLineId:string;monthKey:string;week:string;companyCode:string;farm:string;pid:string;description:string;activity:string;targetAreaHa:number}
@@ -21,7 +22,7 @@ function num(value:unknown){const n=Number(value||0);return Number.isFinite(n)?n
 function formatHa(value:number,digits=2){return new Intl.NumberFormat('id-ID',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value)+' Ha'}
 function monthlyFromData(id:string,data:Record<string,unknown>):MonthlyRow{return{id,planLineId:text(data.planLineId||data.planCode||id),monthKey:text(data.monthKey||data.month),week:text(data.week),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid),description:text(data.description),activity:text(data.activity),targetAreaHa:num(data.targetAreaHa)}}
 function dailyFromData(id:string,data:Record<string,unknown>):DailyRow{return{id,dailyPlanId:text(data.dailyPlanId||id),sourceType:text(data.sourceType).toUpperCase(),monthlyLinkStatus:text(data.monthlyLinkStatus).toUpperCase(),monthlyPlanLineId:text(data.monthlyPlanLineId),date:text(data.date),monthKey:text(data.monthKey),pid:text(data.pid),activity:text(data.activity),areaHa:num(data.areaHa)}}
-function actualFromData(id:string,data:Record<string,unknown>):ActualRow{return{id,actualReportId:text(data.actualReportId||id),sourceType:text(data.sourceType).toUpperCase(),dailyPlanId:text(data.dailyPlanId),dailyLinkStatus:text(data.dailyLinkStatus).toUpperCase(),monthlyPlanLineId:text(data.monthlyPlanLineId),monthlyLinkStatus:text(data.monthlyLinkStatus).toUpperCase(),date:text(data.date),monthKey:text(data.monthKey),pid:text(data.pid),activity:text(data.activity),actualAreaHa:num(data.actualAreaHa)}}
+function actualFromData(id:string,data:Record<string,unknown>):ActualRow{return{id,actualReportId:text(data.actualReportId||id),sourceType:text(data.sourceType).toUpperCase(),dailyPlanId:text(data.dailyPlanId),dailyLinkStatus:text(data.dailyLinkStatus).toUpperCase(),monthlyPlanLineId:text(data.monthlyPlanLineId),monthlyLinkStatus:text(data.monthlyLinkStatus).toUpperCase(),date:text(data.date),monthKey:text(data.monthKey),pid:text(data.pid),activity:text(data.activity),actualAreaHa:resolveActualQuantity(data).areaHa}}
 function issueId(code:string,entityType:string,entityId:string){return code+'¦'+entityType+'¦'+entityId}
 function severityRank(value:Severity){return value==='ERROR'?0:value==='WARNING'?1:2}
 
@@ -50,7 +51,7 @@ export default function PlanReconciliationPanel(){
       ])
       const mm=m.docs.map(x=>monthlyFromData(x.id,x.data() as Record<string,unknown>))
       const dd=d.docs.map(x=>dailyFromData(x.id,x.data() as Record<string,unknown>))
-      const aa=a.docs.map(x=>actualFromData(x.id,x.data() as Record<string,unknown>))
+      const aa=a.docs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).map(x=>actualFromData(x.id,x.data() as Record<string,unknown>))
       setMonthly(mm);setDaily(dd);setActual(aa);setHasResults(true)
       setMessage('Audit selesai. Rekonsiliasi hanya membaca data; tidak ada record yang diubah.')
     }catch(error){setMessage(error instanceof Error?error.message:'Rekonsiliasi gagal dimuat.')}finally{setBusy(false)}
