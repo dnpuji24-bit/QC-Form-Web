@@ -15,15 +15,23 @@ import {
 import { firebaseAuth } from './firebase'
 import { diffRecordFields, logFinalRecordChanges } from './finalRecordGovernance'
 import {
+  buildDailyPlanCascadePatch,
+  buildMaterialsPreviewForArea,
+  buildMonthlyActivityPatch,
+  buildMonthlySiblingCascadePatch,
   canCreateWorkOrderHeader,
-  filterActualReportsForWoRename,
-  filterDailyPlansForWoRename,
-  filterWithdrawalsForWoRename,
+  filterActualReportsForMonthlyCascade,
+  filterDailyPlansForMonthlyCascade,
+  filterWithdrawalsForMonthlyCascade,
+  formatComponentsAuditValue,
   isValidMonthlyWo,
   monthlyWoDocId,
   normalizeMonthlyWo,
-  patchBkmSnapshotWo,
+  normalizePlanComponents,
+  patchBkmSnapshotMonthlyCascade,
   selectSiblingPlansForWoRename,
+  type MonthlyActivityPatch,
+  type MonthlyPlanComponentItem,
   type MonthlyWoPlanLike,
 } from './monthlyWoRename.mjs'
 import type { User } from './types'
@@ -42,6 +50,12 @@ export interface WoCascadePreview {
 export interface WoCascadeResult {
   oldWo: string
   newWo: string
+  woChanged: boolean
+  oldActivity: string
+  newActivity: string
+  activityChanged: boolean
+  materialsChanged: boolean
+  materialCount: number
   counts: {
     monthly: number
     daily: number
@@ -133,6 +147,36 @@ async function commitResilientUpdates(
   return updated
 }
 
+async function commitResilientPerDocUpdates(
+  db: Firestore,
+  colName: string,
+  items: Array<{ id: string; patch: Record<string, unknown> }>,
+  skipped: string[],
+  label: string,
+): Promise<number> {
+  if (!items.length) return 0
+  let updated = 0
+  for (const part of chunks(items, 400)) {
+    try {
+      const batch = writeBatch(db)
+      part.forEach(item => batch.set(doc(db, colName, item.id), item.patch, { merge: true }))
+      await batch.commit()
+      updated += part.length
+    } catch {
+      for (const item of part) {
+        try {
+          await setDoc(doc(db, colName, item.id), item.patch, { merge: true })
+          updated += 1
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : 'ditolak'
+          skipped.push(`${label} ${item.id}: ${reason}`)
+        }
+      }
+    }
+  }
+  return updated
+}
+
 async function collectCandidateBkmIds(
   db: Firestore,
   user: User,
@@ -187,20 +231,35 @@ export async function previewMonthlyWoCascade({
   editingPlan,
   newWo,
   applyToSiblingPlans,
+  activityChanged = false,
+  activityPatch,
+  materialsChanged = false,
+  componentsSnapshot,
 }: {
   db: Firestore
   user: User
   editingPlan: MonthlyWoPlanLike
   newWo: string
   applyToSiblingPlans: boolean
+  activityChanged?: boolean
+  activityPatch?: Partial<MonthlyActivityPatch>
+  materialsChanged?: boolean
+  componentsSnapshot?: MonthlyPlanComponentItem[]
 }): Promise<WoCascadePreview> {
   const oldWoNorm = normalizeMonthlyWo(editingPlan.woNumber)
   const nextWo = normalizeMonthlyWo(newWo)
+  const woChanged = Boolean(nextWo !== oldWoNorm)
+  const normActivity = buildMonthlyActivityPatch(activityPatch || editingPlan)
+  const normComponents = normalizePlanComponents(componentsSnapshot ?? editingPlan.componentsSnapshot ?? [])
 
   const [allSameWoPlans, rawWithdrawals, woCheck] = await Promise.all([
     fetchMonthlyPlansByWo(db, editingPlan.woNumber || '', oldWoNorm),
-    fetchWithdrawalsByWo(db, editingPlan.woNumber || '', oldWoNorm),
-    checkWorkOrderConflict(db, editingPlan, nextWo),
+    woChanged || activityChanged
+      ? fetchWithdrawalsByWo(db, editingPlan.woNumber || '', oldWoNorm)
+      : Promise.resolve([]),
+    woChanged
+      ? checkWorkOrderConflict(db, editingPlan, nextWo)
+      : Promise.resolve({ exists: false, conflictCompany: '' }),
   ])
 
   const monthlySelection = selectSiblingPlansForWoRename(
@@ -211,34 +270,60 @@ export async function previewMonthlyWoCascade({
 
   const [dailyDocs, actualDocs] = await Promise.all([
     fetchByPlanLineIds(db, 'daily_plans', monthlySelection.targetPlanLineIds),
-    fetchByPlanLineIds(db, 'daily_reports', monthlySelection.targetPlanLineIds),
+    woChanged || activityChanged
+      ? fetchByPlanLineIds(db, 'daily_reports', monthlySelection.targetPlanLineIds)
+      : Promise.resolve([]),
   ])
 
-  const dailyTargets = filterDailyPlansForWoRename(dailyDocs, monthlySelection.targetPlanLineIds, nextWo)
-  const actualSplit = filterActualReportsForWoRename(actualDocs, monthlySelection.targetPlanLineIds, nextWo)
-  const withdrawalTargets = filterWithdrawalsForWoRename(rawWithdrawals, {
+  const dailyTargets = filterDailyPlansForMonthlyCascade(dailyDocs, monthlySelection.targetPlanLineIds, {
+    woChanged,
+    newWo: nextWo,
+    activityChanged,
+    activityPatch: normActivity,
+    materialsChanged,
+    componentsSnapshot: normComponents,
+  })
+  const actualSplit = filterActualReportsForMonthlyCascade(actualDocs, monthlySelection.targetPlanLineIds, {
+    woChanged,
+    newWo: nextWo,
+    activityChanged,
+    activityPatch: normActivity,
+  })
+  const withdrawalTargets = filterWithdrawalsForMonthlyCascade(rawWithdrawals, {
     oldWo: oldWoNorm,
     newWo: nextWo,
+    woChanged,
+    activityChanged,
+    nextActivity: normActivity.activity || normActivity.description,
     targetPids: monthlySelection.targetPids,
     applyToSiblingPlans,
   })
 
-  const candidateBkmIds = await collectCandidateBkmIds(db, user, actualDocs, dailyDocs, false)
   let bkmCount = 0
-  for (const bkmId of candidateBkmIds) {
-    try {
-      const snap = await getDoc(doc(db, 'foreman_work_recaps', bkmId))
-      if (!snap.exists()) continue
-      const patched = patchBkmSnapshotWo(snap.data() as Record<string, unknown>, {
-        targetPlanLineIds: monthlySelection.targetPlanLineIds,
-        targetPids: monthlySelection.targetPids,
-        oldWo: oldWoNorm,
-        newWo: nextWo,
-        applyToSiblingPlans,
-      })
-      if (patched.changed) bkmCount += 1
-    } catch {
-      // Skip BKM doc if unreadable by current role
+  if (woChanged || activityChanged) {
+    const candidateBkmIds = await collectCandidateBkmIds(db, user, actualDocs, dailyDocs, false)
+    for (const bkmId of candidateBkmIds) {
+      try {
+        const snap = await getDoc(doc(db, 'foreman_work_recaps', bkmId))
+        if (!snap.exists()) continue
+        const patched = patchBkmSnapshotMonthlyCascade(snap.data() as Record<string, unknown>, {
+          targetPlanLineIds: monthlySelection.targetPlanLineIds,
+          targetPids: monthlySelection.targetPids,
+          oldWo: oldWoNorm,
+          newWo: nextWo,
+          woChanged,
+          activityChanged,
+          nextActivity: normActivity.activity,
+          nextDescription: normActivity.description,
+          nextOperationCode: normActivity.operationCode,
+          nextCoaCode: normActivity.coaCode,
+          nextDepartment: normActivity.department,
+          applyToSiblingPlans,
+        })
+        if (patched.changed) bkmCount += 1
+      } catch {
+        // Skip BKM doc if unreadable by current role
+      }
     }
   }
 
@@ -262,6 +347,10 @@ export async function executeMonthlyWoCascade({
   monthlyPatch,
   newWo,
   applyToSiblingPlans,
+  activityChanged = false,
+  activityPatch,
+  materialsChanged = false,
+  componentsSnapshot,
 }: {
   db: Firestore
   user: User
@@ -270,19 +359,30 @@ export async function executeMonthlyWoCascade({
   monthlyPatch: Record<string, unknown>
   newWo: string
   applyToSiblingPlans: boolean
+  activityChanged?: boolean
+  activityPatch?: Partial<MonthlyActivityPatch>
+  materialsChanged?: boolean
+  componentsSnapshot?: MonthlyPlanComponentItem[]
 }): Promise<WoCascadeResult> {
   const oldWoNorm = normalizeMonthlyWo(editingPlan.woNumber)
   const nextWo = normalizeMonthlyWo(newWo)
+  const woChanged = Boolean(nextWo !== oldWoNorm)
+  const normActivity = buildMonthlyActivityPatch(activityPatch || editingPlan)
+  const normComponents = normalizePlanComponents(componentsSnapshot ?? editingPlan.componentsSnapshot ?? [])
   const skipped: string[] = []
 
-  const woCheck = await checkWorkOrderConflict(db, editingPlan, nextWo)
-  if (woCheck.conflictCompany) {
+  const woCheck = woChanged
+    ? await checkWorkOrderConflict(db, editingPlan, nextWo)
+    : { exists: true, conflictCompany: '' }
+  if (woChanged && woCheck.conflictCompany) {
     throw new Error(`Nomor WO ${nextWo} sudah digunakan oleh Company lain (${woCheck.conflictCompany}).`)
   }
 
   const [allSameWoPlans, rawWithdrawals] = await Promise.all([
     fetchMonthlyPlansByWo(db, editingPlan.woNumber || '', oldWoNorm),
-    fetchWithdrawalsByWo(db, editingPlan.woNumber || '', oldWoNorm),
+    woChanged || activityChanged
+      ? fetchWithdrawalsByWo(db, editingPlan.woNumber || '', oldWoNorm)
+      : Promise.resolve([]),
   ])
 
   const monthlySelection = selectSiblingPlansForWoRename(
@@ -293,47 +393,76 @@ export async function executeMonthlyWoCascade({
 
   const [dailyDocs, actualDocs] = await Promise.all([
     fetchByPlanLineIds(db, 'daily_plans', monthlySelection.targetPlanLineIds),
-    fetchByPlanLineIds(db, 'daily_reports', monthlySelection.targetPlanLineIds),
+    woChanged || activityChanged
+      ? fetchByPlanLineIds(db, 'daily_reports', monthlySelection.targetPlanLineIds)
+      : Promise.resolve([]),
   ])
 
-  const dailyTargets = filterDailyPlansForWoRename(dailyDocs, monthlySelection.targetPlanLineIds, nextWo)
-  const actualSplit = filterActualReportsForWoRename(actualDocs, monthlySelection.targetPlanLineIds, nextWo)
-  const withdrawalTargets = filterWithdrawalsForWoRename(rawWithdrawals, {
+  const dailyTargets = filterDailyPlansForMonthlyCascade(dailyDocs, monthlySelection.targetPlanLineIds, {
+    woChanged,
+    newWo: nextWo,
+    activityChanged,
+    activityPatch: normActivity,
+    materialsChanged,
+    componentsSnapshot: normComponents,
+  })
+  const actualSplit = filterActualReportsForMonthlyCascade(actualDocs, monthlySelection.targetPlanLineIds, {
+    woChanged,
+    newWo: nextWo,
+    activityChanged,
+    activityPatch: normActivity,
+  })
+  const withdrawalTargets = filterWithdrawalsForMonthlyCascade(rawWithdrawals, {
     oldWo: oldWoNorm,
     newWo: nextWo,
+    woChanged,
+    activityChanged,
+    nextActivity: normActivity.activity || normActivity.description,
     targetPids: monthlySelection.targetPids,
     applyToSiblingPlans,
   })
 
-  // Step A: Primary Monthly Plan + optional immutable work_orders header (create-only)
+  // Step A: Primary Monthly Plan + optional immutable work_orders header (create-only when WO changed)
+  const primaryArea = Number(monthlyPatch.targetAreaHa ?? editingPlan.targetAreaHa ?? 0)
+  const primaryPayload: Record<string, unknown> = {
+    ...monthlyPatch,
+    lastModifiedSource: 'WEB',
+    updatedAt: serverTimestamp(),
+    updatedBy: username,
+  }
+  if (woChanged) {
+    primaryPayload.woNumber = nextWo
+  }
+  if (activityChanged) {
+    Object.assign(primaryPayload, normActivity)
+  }
+  if (materialsChanged || componentsSnapshot !== undefined) {
+    primaryPayload.componentsSnapshot = normComponents
+    primaryPayload.materialsPreview = buildMaterialsPreviewForArea(normComponents, primaryArea)
+  }
+
+  const effectivePlanForHeader: MonthlyWoPlanLike = activityChanged
+    ? { ...editingPlan, ...normActivity }
+    : editingPlan
+
   const primaryBatch = writeBatch(db)
-  primaryBatch.set(
-    doc(db, 'monthly_plans', editingPlan.id),
-    {
-      ...monthlyPatch,
-      woNumber: nextWo,
-      lastModifiedSource: 'WEB',
-      updatedAt: serverTimestamp(),
-      updatedBy: username,
-    },
-    { merge: true },
-  )
-  if (!woCheck.exists && canCreateWorkOrderHeader(editingPlan, editingPlan.id, nextWo)) {
+  primaryBatch.set(doc(db, 'monthly_plans', editingPlan.id), primaryPayload, { merge: true })
+  if (woChanged && !woCheck.exists && canCreateWorkOrderHeader(effectivePlanForHeader, editingPlan.id, nextWo)) {
     primaryBatch.set(doc(db, 'work_orders', monthlyWoDocId(nextWo)), {
       woNumber: nextWo,
-      planLineId: editingPlan.planLineId,
-      companyCode: editingPlan.companyCode || '',
-      pid: editingPlan.pid || '',
-      activity: editingPlan.activity || editingPlan.description || '',
-      description: editingPlan.description || editingPlan.activity || '',
-      coaCode: editingPlan.coaCode || '',
-      operationCode: editingPlan.operationCode || '',
-      department: editingPlan.department || '',
-      plannedShift: editingPlan.plannedShift || '1',
-      monthKey: String(monthlyPatch.monthKey || editingPlan.monthKey || ''),
-      week: String(monthlyPatch.week || editingPlan.week || 'W1'),
-      targetAreaHa: Number(monthlyPatch.targetAreaHa ?? editingPlan.targetAreaHa ?? 0),
-      status: editingPlan.storedStatus || 'PLANNED',
+      planLineId: effectivePlanForHeader.planLineId,
+      companyCode: effectivePlanForHeader.companyCode || '',
+      pid: effectivePlanForHeader.pid || '',
+      activity: effectivePlanForHeader.activity || effectivePlanForHeader.description || '',
+      description: effectivePlanForHeader.description || effectivePlanForHeader.activity || '',
+      coaCode: effectivePlanForHeader.coaCode || '',
+      operationCode: effectivePlanForHeader.operationCode || '',
+      department: effectivePlanForHeader.department || '',
+      plannedShift: effectivePlanForHeader.plannedShift || '1',
+      monthKey: String(monthlyPatch.monthKey || effectivePlanForHeader.monthKey || ''),
+      week: String(monthlyPatch.week || effectivePlanForHeader.week || 'W1'),
+      targetAreaHa: Number(monthlyPatch.targetAreaHa ?? effectivePlanForHeader.targetAreaHa ?? 0),
+      status: effectivePlanForHeader.storedStatus || 'PLANNED',
       createdAt: serverTimestamp(),
       createdBy: username,
     })
@@ -342,115 +471,201 @@ export async function executeMonthlyWoCascade({
 
   let monthlyUpdated = 1
 
-  // Step B: Sibling Monthly Plans (when checkbox is enabled)
-  if (applyToSiblingPlans && monthlySelection.siblingPlans.length > 0) {
-    monthlyUpdated += await commitResilientUpdates(
+  // Step B: Sibling Monthly Plans (each recalculates materialsPreview using its own targetAreaHa)
+  if (
+    applyToSiblingPlans
+    && monthlySelection.siblingPlans.length > 0
+    && (woChanged || activityChanged || materialsChanged)
+  ) {
+    const siblingItems = monthlySelection.siblingPlans
+      .map(sibling => ({
+        id: sibling.id,
+        patch: {
+          ...buildMonthlySiblingCascadePatch(sibling, {
+            woChanged,
+            newWo: nextWo,
+            activityChanged,
+            activityPatch: normActivity,
+            materialsChanged,
+            componentsSnapshot: normComponents,
+          }),
+          lastModifiedSource: 'WEB',
+          updatedAt: serverTimestamp(),
+          updatedBy: username,
+        },
+      }))
+    monthlyUpdated += await commitResilientPerDocUpdates(
       db,
       'monthly_plans',
-      monthlySelection.siblingPlans.map(p => p.id),
-      {
-        woNumber: nextWo,
-        lastModifiedSource: 'WEB',
-        updatedAt: serverTimestamp(),
-        updatedBy: username,
-      },
+      siblingItems,
       skipped,
       'Monthly Plan',
     )
   }
 
-  // Step C: Connected Daily Plans, Actual Plans, Material Withdrawals
-  const commonPatch = {
-    woNumber: nextWo,
-    updatedAt: serverTimestamp(),
-    updatedBy: username,
-  }
-  const dailyUpdated = await commitResilientUpdates(
-    db,
-    'daily_plans',
-    dailyTargets.map(d => d.id),
-    commonPatch,
-    skipped,
-    'Daily Plan',
-  )
-  const actualUpdated = await commitResilientUpdates(
-    db,
-    'daily_reports',
-    actualSplit.eligible.map(r => r.id),
-    commonPatch,
-    skipped,
-    'Actual Plan',
-  )
-  if (actualSplit.skippedQc.length > 0) {
-    skipped.push(`${actualSplit.skippedQc.length} Actual Plan berasal dari QC (terkunci)`)
-  }
-  const withdrawalUpdated = await commitResilientUpdates(
-    db,
-    'material_withdrawals',
-    withdrawalTargets.map(w => w.id),
-    {
-      nomorWo: nextWo,
+  // Step C: Connected Daily Plans (recalculated per each daily plan's areaHa)
+  const dailyItems = dailyTargets.map(d => ({
+    id: d.id,
+    patch: {
+      ...buildDailyPlanCascadePatch(d, {
+        woChanged,
+        newWo: nextWo,
+        activityChanged,
+        activityPatch: normActivity,
+        materialsChanged,
+        componentsSnapshot: normComponents,
+      }),
       updatedAt: serverTimestamp(),
       updatedBy: username,
     },
+  }))
+  const dailyUpdated = await commitResilientPerDocUpdates(
+    db,
+    'daily_plans',
+    dailyItems,
     skipped,
-    'Pengambilan Material',
+    'Daily Plan',
   )
 
-  // Step D: Connected Rekap BKM snapshots (transactional revision increment)
-  const candidateBkmIds = await collectCandidateBkmIds(db, user, actualDocs, dailyDocs, true)
-  let bkmUpdated = 0
-  for (const bkmId of candidateBkmIds) {
-    try {
-      const updated = await runTransaction(db, async tx => {
-        const ref = doc(db, 'foreman_work_recaps', bkmId)
-        const snap = await tx.get(ref)
-        if (!snap.exists()) return false
-        const prev = snap.data() as Record<string, unknown>
-        const patched = patchBkmSnapshotWo(prev, {
-          targetPlanLineIds: monthlySelection.targetPlanLineIds,
-          targetPids: monthlySelection.targetPids,
-          oldWo: oldWoNorm,
-          newWo: nextWo,
-          applyToSiblingPlans,
-        })
-        if (!patched.changed) return false
-        const nextPayload: Record<string, unknown> = {
-          ...prev,
-          rows: patched.rows,
-          revision: Number(prev.revision || 0) + 1,
-          updatedAt: serverTimestamp(),
-        }
-        if (patched.materialEntries !== undefined) {
-          nextPayload.materialEntries = patched.materialEntries
-        }
-        tx.set(ref, nextPayload)
-        return true
-      })
-      if (updated) bkmUpdated += 1
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : 'ditolak'
-      skipped.push(`Rekap BKM ${bkmId}: ${reason}`)
+  // Connected Actual Plans (WO/Activity metadata only — NEVER overwrite actual materials)
+  let actualUpdated = 0
+  if (woChanged || activityChanged) {
+    const actualPatch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+      updatedBy: username,
+    }
+    if (woChanged) actualPatch.woNumber = nextWo
+    if (activityChanged) {
+      actualPatch.activity = normActivity.activity
+      actualPatch.description = normActivity.description
+      actualPatch.coaCode = normActivity.coaCode
+      actualPatch.operationCode = normActivity.operationCode
+      actualPatch.department = normActivity.department
+    }
+    actualUpdated = await commitResilientUpdates(
+      db,
+      'daily_reports',
+      actualSplit.eligible.map(r => r.id),
+      actualPatch,
+      skipped,
+      'Actual Plan',
+    )
+    if (actualSplit.skippedQc.length > 0) {
+      skipped.push(`${actualSplit.skippedQc.length} Actual Plan berasal dari QC (terkunci)`)
     }
   }
 
-  // Step E: Record WO change in audit log (best effort)
-  const woDiffs = diffRecordFields(
-    { woNumber: editingPlan.woNumber || '' },
-    { woNumber: nextWo },
-  )
-  if (woDiffs.length > 0) {
+  // Connected Material Withdrawals
+  let withdrawalUpdated = 0
+  if (woChanged || activityChanged) {
+    const withdrawalPatch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+      updatedBy: username,
+    }
+    if (woChanged) withdrawalPatch.nomorWo = nextWo
+    if (activityChanged) withdrawalPatch.aktivitas = normActivity.activity || normActivity.description
+    withdrawalUpdated = await commitResilientUpdates(
+      db,
+      'material_withdrawals',
+      withdrawalTargets.map(w => w.id),
+      withdrawalPatch,
+      skipped,
+      'Pengambilan Material',
+    )
+  }
+
+  // Step D: Connected Rekap BKM snapshots (transactional revision increment; never changes actual material quantities)
+  let bkmUpdated = 0
+  if (woChanged || activityChanged) {
+    const candidateBkmIds = await collectCandidateBkmIds(db, user, actualDocs, dailyDocs, true)
+    for (const bkmId of candidateBkmIds) {
+      try {
+        const updated = await runTransaction(db, async tx => {
+          const ref = doc(db, 'foreman_work_recaps', bkmId)
+          const snap = await tx.get(ref)
+          if (!snap.exists()) return false
+          const prev = snap.data() as Record<string, unknown>
+          const patched = patchBkmSnapshotMonthlyCascade(prev, {
+            targetPlanLineIds: monthlySelection.targetPlanLineIds,
+            targetPids: monthlySelection.targetPids,
+            oldWo: oldWoNorm,
+            newWo: nextWo,
+            woChanged,
+            activityChanged,
+            nextActivity: normActivity.activity,
+            nextDescription: normActivity.description,
+            nextOperationCode: normActivity.operationCode,
+            nextCoaCode: normActivity.coaCode,
+            nextDepartment: normActivity.department,
+            applyToSiblingPlans,
+          })
+          if (!patched.changed) return false
+          const nextPayload: Record<string, unknown> = {
+            ...prev,
+            rows: patched.rows,
+            revision: Number(prev.revision || 0) + 1,
+            updatedAt: serverTimestamp(),
+          }
+          if (patched.materialEntries !== undefined) {
+            nextPayload.materialEntries = patched.materialEntries
+          }
+          tx.set(ref, nextPayload)
+          return true
+        })
+        if (updated) bkmUpdated += 1
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'ditolak'
+        skipped.push(`Rekap BKM ${bkmId}: ${reason}`)
+      }
+    }
+  }
+
+  // Step E: Record WO/Activity/Bahan changes in audit log (best effort)
+  const beforeAudit: Record<string, unknown> = {}
+  const afterAudit: Record<string, unknown> = {}
+  const reasonParts: string[] = []
+  if (woChanged) {
+    beforeAudit.woNumber = editingPlan.woNumber || ''
+    afterAudit.woNumber = nextWo
+    reasonParts.push(`WO ${editingPlan.woNumber || '(kosong)'} → ${nextWo}`)
+  }
+  if (activityChanged) {
+    beforeAudit.activity = editingPlan.activity || ''
+    afterAudit.activity = normActivity.activity
+    beforeAudit.description = editingPlan.description || ''
+    afterAudit.description = normActivity.description
+    beforeAudit.coaCode = editingPlan.coaCode || ''
+    afterAudit.coaCode = normActivity.coaCode
+    beforeAudit.operationCode = editingPlan.operationCode || ''
+    afterAudit.operationCode = normActivity.operationCode
+    beforeAudit.department = editingPlan.department || ''
+    afterAudit.department = normActivity.department
+    reasonParts.push(`Activity ${editingPlan.activity || editingPlan.description || '(kosong)'} → ${normActivity.activity || normActivity.description}`)
+  }
+  if (materialsChanged) {
+    beforeAudit.materials = formatComponentsAuditValue(editingPlan.componentsSnapshot || [])
+    afterAudit.materials = formatComponentsAuditValue(normComponents)
+    reasonParts.push(`Bahan & Dosis (${normComponents.length} bahan)`)
+  }
+  const auditDiffs = diffRecordFields(beforeAudit, afterAudit)
+  if (auditDiffs.length > 0) {
     await logFinalRecordChanges(user, {
       tabel: 'monthly_plans',
       idRekaman: editingPlan.id,
-      alasan: `Ubah Nomor WO ${editingPlan.woNumber || '(kosong)'} → ${nextWo}${applyToSiblingPlans ? ' (semua baris WO sama)' : ''}`,
-      diffs: woDiffs,
+      alasan: `Ubah ${reasonParts.join(' · ')}${applyToSiblingPlans && monthlySelection.siblingPlans.length > 0 ? ' (semua baris WO sama)' : ''}`,
+      diffs: auditDiffs,
     }).catch(() => {})
   }
 
   return {
     oldWo: editingPlan.woNumber || '',
     newWo: nextWo,
+    woChanged,
+    oldActivity: editingPlan.activity || editingPlan.description || '',
+    newActivity: normActivity.activity || normActivity.description || '',
+    activityChanged,
+    materialsChanged,
+    materialCount: normComponents.length,
     counts: {
       monthly: monthlyUpdated,
       daily: dailyUpdated,

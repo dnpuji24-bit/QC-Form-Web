@@ -16,13 +16,30 @@ import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { SoftDeleteRestorePanel } from './components/SoftDeleteRestorePanel'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
-import { formatWoCascadeSummary, isValidMonthlyWo, normalizeMonthlyWo } from './monthlyWoRename.mjs'
+import {
+  arePlanComponentsEqual,
+  buildMaterialsPreviewForArea,
+  buildMonthlyActivityPatch,
+  formatMonthlyCascadeSummary,
+  hasMonthlyActivityChange,
+  isValidMonthlyWo,
+  normalizeMonthlyWo,
+  normalizePlanComponents,
+  type MonthlyPlanComponentItem,
+} from './monthlyWoRename.mjs'
 import { executeMonthlyWoCascade, previewMonthlyWoCascade, type WoCascadePreview } from './monthlyWoCascadeFirestore'
 import { resolveActualQuantity } from './bkmActualSync.mjs'
+import { ACTIVITY_COA_COLLECTION, parseCoaActivity, type CoaActivity } from './MasterActivityCatalogPanel'
+import { findCatalogForValidation } from './activityCatalogModel'
+import MonthlyActivitySmartSearch from './MonthlyActivitySmartSearch'
+import type { MonthlyActivityChoice } from './monthlyActivitySearch'
 
 type Props={user:User;selectedMonth?:string;selectedWeek?:string;compact?:boolean;refreshKey?:number;onOpenDailyPlan?:(request:{date:string;monthlyPlanLineId:string;pid:string})=>void;onOpenActualSource?:(request:{monthlyPlanLineId:string;actualReportIds:string[];label:string})=>void}
 type PlanMaterialItem={material:string;dosePerHa:number;unit:string;totalMaterial:number}
-type PlanRow={id:string;planLineId:string;woNumber:string;coaCode:string;operationCode:string;department:string;activityCode:string;plannedShift:string;plannedDate:string;year:number;monthKey:string;monthLabel:string;week:string;inputDate:string;startDate:string;endDate:string;companyCode:string;farm:string;pid:string;description:string;activity:string;targetAreaHa:number;sourceActualAreaHa:number;sourceBalanceHa:number;manualActualAreaHa:number;manualProgressNote:string;variety:string;masterVariety:string;sourceStatus:string;storedStatus:string;stage:string;notes:string;type:string;activityCategory:string;lastModifiedSource:string;cancelled:boolean;cancelReason:string;finished:boolean;finishReason:string;createdAt:string;updatedAt:string;materialsPreview:PlanMaterialItem[]}
+type EditMasterActivity={id:string;activityCode:string;description:string;activity:string;coaCode:string;catalogActivityId:string;type:string;activityCategory:string;companyScope:string;active:boolean;components:MonthlyPlanComponentItem[]}
+type EditMasterMaterial={materialName:string;activeIngredient:string;unit:string;active:boolean}
+type EditMaterialDraft={key:string;label:string;material:string;dosePerHa:string;unit:string}
+type PlanRow={id:string;planLineId:string;woNumber:string;coaCode:string;operationCode:string;department:string;activityCode:string;masterActivityId:string;catalogActivityId:string;plannedShift:string;plannedDate:string;year:number;monthKey:string;monthLabel:string;week:string;inputDate:string;startDate:string;endDate:string;companyCode:string;farm:string;pid:string;description:string;activity:string;targetAreaHa:number;sourceActualAreaHa:number;sourceBalanceHa:number;manualActualAreaHa:number;manualProgressNote:string;variety:string;masterVariety:string;sourceStatus:string;storedStatus:string;stage:string;notes:string;type:string;activityCategory:string;lastModifiedSource:string;cancelled:boolean;cancelReason:string;finished:boolean;finishReason:string;createdAt:string;updatedAt:string;componentsSnapshot:MonthlyPlanComponentItem[];materialsPreview:PlanMaterialItem[]}
 type DailyRef={id:string;dailyPlanId:string;monthlyPlanLineId:string;date:string;shift:string;foreman:string;pid:string;activity:string;description:string;areaHa:number}
 type ActualRef={id:string;monthlyPlanLineId:string;actualAreaHa:number;date:string;dailyPlanId:string;pid:string;activity:string;description:string;sourceOrigin:string;lastModifiedSource:string;qcFormType:string;qcRecordId:string;foreman:string;inputtedBy:string}
 type ImportLog={id:string;sourceFileName:string;total:number;created:number;updated:number;unchanged:number;protected:number;warnings:number;errors:number;importedBy:string;importedAt:string}
@@ -30,27 +47,29 @@ type ViewRow=PlanRow&{scheduledAreaHa:number;unallocatedAreaHa:number;linkedActu
 
 function text(value:unknown){return value===null||value===undefined?'':String(value).trim()}
 function num(value:unknown){const n=Number(value||0);return Number.isFinite(n)?n:0}
+function decimalInputNum(value:unknown){const n=Number(String(value??'').replace(',','.').trim());return Number.isFinite(n)?n:0}
 function searchKey(value:unknown){return text(value).toLowerCase().replace(/[^a-z0-9]/g,'')}
 function shortDate(value:string){if(!value)return'-';const d=new Date(value+'T00:00:00');return Number.isNaN(d.getTime())?value:d.toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}
 function dateValue(value:unknown){if(!value)return'';if(typeof value==='string')return value;if(typeof value==='object'&&value!==null&&'toDate' in value&&typeof (value as {toDate?:unknown}).toDate==='function'){try{return((value as {toDate:()=>Date}).toDate()).toISOString()}catch{return''}}return''}
+function makeEditMaterialKey(){return'mat_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7)}
 function parsePlanMaterials(data:Record<string,unknown>,targetAreaHa:number):PlanMaterialItem[]{
   const preview=Array.isArray(data.materialsPreview)?data.materialsPreview:[]
   if(preview.length){
     return preview.map(raw=>{
       const m=(raw||{}) as Record<string,unknown>
-      return{material:text(m.material||m.name),dosePerHa:num(m.dosePerHa??m.dose),unit:text(m.unit||m.uom),totalMaterial:num(m.totalMaterial??m.total)}
+      return{material:text(m.material||m.activeIngredient||m.name),dosePerHa:num(m.dosePerHa??m.dose),unit:text(m.unit||m.uom||m.doseUnit),totalMaterial:num(m.totalMaterial??m.total)}
     }).filter(m=>Boolean(m.material))
   }
   const comps=Array.isArray(data.componentsSnapshot)?data.componentsSnapshot:[]
   if(comps.length){
     return comps.map(raw=>{
-      const c=(raw||{}) as Record<string,unknown>,dose=num(c.dosePerHa??c.dose)
-      return{material:text(c.material||c.name),dosePerHa:dose,unit:text(c.unit||c.uom),totalMaterial:Number((dose*targetAreaHa).toFixed(4))}
+      const c=(raw||{}) as Record<string,unknown>,dose=num(c.dosePerHa??c.dose??c.dosage)
+      return{material:text(c.activeIngredient||c.material||c.label||c.name),dosePerHa:dose,unit:text(c.unit||c.uom),totalMaterial:Number((dose*targetAreaHa).toFixed(4))}
     }).filter(m=>Boolean(m.material))
   }
   return []
 }
-function rowFromData(id:string,data:Record<string,unknown>):PlanRow{const targetAreaHa=num(data.targetAreaHa);return{id,planLineId:text(data.planLineId||data.planCode||id),woNumber:text(data.woNumber),coaCode:text(data.coaCode),operationCode:text(data.operationCode),department:text(data.department),activityCode:text(data.activityCode),plannedShift:text(data.plannedShift),plannedDate:text(data.plannedDate),year:num(data.year),monthKey:text(data.monthKey||data.month),monthLabel:text(data.monthLabel),week:text(data.week),inputDate:text(data.inputDate),startDate:text(data.startDate),endDate:text(data.endDate),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid),description:text(data.description),activity:text(data.activity),targetAreaHa,sourceActualAreaHa:num(data.actualAreaHa),sourceBalanceHa:num(data.balanceHa),manualActualAreaHa:num(data.manualActualAreaHa),manualProgressNote:text(data.manualProgressNote),variety:text(data.variety),masterVariety:text(data.masterVariety),sourceStatus:text(data.sourceStatus),storedStatus:text(data.status),stage:text(data.stage),notes:text(data.notes),type:text(data.type),activityCategory:text(data.activityCategory),lastModifiedSource:text(data.lastModifiedSource),cancelled:data.cancelled===true,cancelReason:text(data.cancelReason),finished:data.finished===true||text(data.sourceStatus).toUpperCase()==='FINISHED',finishReason:text(data.finishReason),createdAt:dateValue(data.createdAt),updatedAt:dateValue(data.updatedAt),materialsPreview:parsePlanMaterials(data,targetAreaHa)}}
+function rowFromData(id:string,data:Record<string,unknown>):PlanRow{const targetAreaHa=num(data.targetAreaHa);const rawComponents=Array.isArray(data.componentsSnapshot)?data.componentsSnapshot:[];const componentsSnapshot=normalizePlanComponents(rawComponents);return{id,planLineId:text(data.planLineId||data.planCode||id),woNumber:text(data.woNumber),coaCode:text(data.coaCode),operationCode:text(data.operationCode),department:text(data.department),activityCode:text(data.activityCode),masterActivityId:text(data.masterActivityId),catalogActivityId:text(data.catalogActivityId),plannedShift:text(data.plannedShift),plannedDate:text(data.plannedDate),year:num(data.year),monthKey:text(data.monthKey||data.month),monthLabel:text(data.monthLabel),week:text(data.week),inputDate:text(data.inputDate),startDate:text(data.startDate),endDate:text(data.endDate),companyCode:text(data.companyCode).toUpperCase(),farm:text(data.farm),pid:text(data.pid),description:text(data.description),activity:text(data.activity),targetAreaHa,sourceActualAreaHa:num(data.actualAreaHa),sourceBalanceHa:num(data.balanceHa),manualActualAreaHa:num(data.manualActualAreaHa),manualProgressNote:text(data.manualProgressNote),variety:text(data.variety),masterVariety:text(data.masterVariety),sourceStatus:text(data.sourceStatus),storedStatus:text(data.status),stage:text(data.stage),notes:text(data.notes),type:text(data.type),activityCategory:text(data.activityCategory),lastModifiedSource:text(data.lastModifiedSource),cancelled:data.cancelled===true,cancelReason:text(data.cancelReason),finished:data.finished===true||text(data.sourceStatus).toUpperCase()==='FINISHED',finishReason:text(data.finishReason),createdAt:dateValue(data.createdAt),updatedAt:dateValue(data.updatedAt),componentsSnapshot,materialsPreview:parsePlanMaterials(data,targetAreaHa)}}
 function logFromData(id:string,data:Record<string,unknown>):ImportLog{return{id,sourceFileName:text(data.sourceFileName),total:num(data.total),created:num(data.created),updated:num(data.updated),unchanged:num(data.unchanged),protected:num(data.protected),warnings:num(data.warnings),errors:num(data.errors),importedBy:text(data.importedBy),importedAt:dateValue(data.importedAt)}}
 function formatHa(value:number,digits=2){return new Intl.NumberFormat('id-ID',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value)+' Ha'}
 function formatQty(value:number){return new Intl.NumberFormat('id-ID',{minimumFractionDigits:0,maximumFractionDigits:4}).format(value)}
@@ -90,6 +109,9 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const[editMode,setEditMode]=useState<'details'|'progress'|''>(''),[editingId,setEditingId]=useState('')
   const[editTarget,setEditTarget]=useState(''),[editMonth,setEditMonth]=useState(''),[editVariety,setEditVariety]=useState(''),[editMasterVariety,setEditMasterVariety]=useState(''),[editStage,setEditStage]=useState(''),[editFarm,setEditFarm]=useState(''),[editWeek,setEditWeek]=useState('W1'),[editNotes,setEditNotes]=useState('')
   const[editWo,setEditWo]=useState(''),[applyWoToSiblings,setApplyWoToSiblings]=useState(false),[woPreview,setWoPreview]=useState<WoCascadePreview|null>(null),[woPreviewBusy,setWoPreviewBusy]=useState(false)
+  const[editMasterActivityId,setEditMasterActivityId]=useState(''),[editSearchActivityId,setEditSearchActivityId]=useState(''),[editCatalogActivityId,setEditCatalogActivityId]=useState(''),[editActivityCode,setEditActivityCode]=useState(''),[editActivity,setEditActivity]=useState(''),[editDescription,setEditDescription]=useState(''),[editCoaCode,setEditCoaCode]=useState(''),[editOperationCode,setEditOperationCode]=useState(''),[editDepartment,setEditDepartment]=useState(''),[editType,setEditType]=useState(''),[editActivityCategory,setEditActivityCategory]=useState('')
+  const[editMaterials,setEditMaterials]=useState<EditMaterialDraft[]>([])
+  const[editMastersLoaded,setEditMastersLoaded]=useState(false),[editMastersBusy,setEditMastersBusy]=useState(false),[editMasterActivities,setEditMasterActivities]=useState<EditMasterActivity[]>([]),[editCoaCatalog,setEditCoaCatalog]=useState<CoaActivity[]>([]),[editMasterMaterials,setEditMasterMaterials]=useState<EditMasterMaterial[]>([])
   const[showAllDetails,setShowAllDetails]=useState<boolean>(()=>{try{return localStorage.getItem('qc_monthly_period_show_details_v1')==='1'}catch{return false}})
   const[expandedDetailIds,setExpandedDetailIds]=useState<string[]>([])
   const[periodSort,setPeriodSort]=useState<'paddock'|'activity'|'wo'|'recent'>('paddock')
@@ -205,19 +227,224 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const hasActiveFilter=month!=='ALL'||week!=='ALL'||company!=='ALL'||farm!=='ALL'||status!=='ALL'||activityFilter!=='ALL'||query.trim()!==''
   const editing=viewRows.find(row=>row.id===editingId)||null
 
-  function startDetails(row:ViewRow){setEditingId(row.id);setEditMode('details');setEditWo(row.woNumber);setApplyWoToSiblings(false);setWoPreview(null);setEditTarget(String(row.targetAreaHa));setEditMonth(row.monthKey);setEditVariety(row.variety);setEditMasterVariety(row.masterVariety);setEditStage(row.stage);setEditFarm(row.farm);setEditWeek(row.week||'W1');setEditNotes(row.notes);requestAnimationFrame(()=>document.getElementById('monthly-edit-panel')?.scrollIntoView({behavior:'smooth',block:'start'}))}
+  function draftMaterialsFromRow(row:ViewRow):EditMaterialDraft[]{
+    if(row.componentsSnapshot.length){
+      return row.componentsSnapshot.map(c=>({key:makeEditMaterialKey(),label:c.label||'',material:c.activeIngredient||c.material,dosePerHa:String(c.dosePerHa),unit:c.unit||''}))
+    }
+    if(row.materialsPreview.length){
+      return row.materialsPreview.map(m=>({key:makeEditMaterialKey(),label:'',material:m.material,dosePerHa:String(m.dosePerHa),unit:m.unit||''}))
+    }
+    return []
+  }
+
+  function startDetails(row:ViewRow){
+    setEditingId(row.id)
+    setEditMode('details')
+    setEditWo(row.woNumber)
+    setApplyWoToSiblings(Boolean(normalizeMonthlyWo(row.woNumber)))
+    setWoPreview(null)
+    setEditTarget(String(row.targetAreaHa))
+    setEditMonth(row.monthKey)
+    setEditVariety(row.variety)
+    setEditMasterVariety(row.masterVariety)
+    setEditStage(row.stage)
+    setEditFarm(row.farm)
+    setEditWeek(row.week||'W1')
+    setEditNotes(row.notes)
+    setEditMasterActivityId(row.masterActivityId)
+    setEditCatalogActivityId(row.catalogActivityId)
+    setEditActivityCode(row.activityCode)
+    setEditActivity(row.activity||row.description)
+    setEditDescription(row.description||row.activity)
+    setEditCoaCode(row.coaCode)
+    setEditOperationCode(row.operationCode)
+    setEditDepartment(row.department)
+    setEditType(row.type)
+    setEditActivityCategory(row.activityCategory)
+    setEditMaterials(draftMaterialsFromRow(row))
+    requestAnimationFrame(()=>document.getElementById('monthly-edit-panel')?.scrollIntoView({behavior:'smooth',block:'start'}))
+  }
   function startProgress(row:ViewRow){setEditingId(row.id);setEditMode('progress');setProgressManual(String(row.manualActualAreaHa||0));setProgressNote(row.manualProgressNote);requestAnimationFrame(()=>document.getElementById('monthly-edit-panel')?.scrollIntoView({behavior:'smooth',block:'start'}))}
-  function closeEdit(){setEditingId('');setEditMode('');setEditWo('');setApplyWoToSiblings(false);setWoPreview(null);setWoPreviewBusy(false)}
+  function closeEdit(){
+    setEditingId('');setEditMode('');setEditWo('');setApplyWoToSiblings(false);setWoPreview(null);setWoPreviewBusy(false)
+    setEditMasterActivityId('');setEditCatalogActivityId('');setEditActivityCode('');setEditActivity('');setEditDescription('')
+    setEditCoaCode('');setEditOperationCode('');setEditDepartment('');setEditType('');setEditActivityCategory('')
+    setEditMaterials([])
+  }
+
+  useEffect(()=>{
+    if(editMode!=='details'||editMastersLoaded||!firestoreDb)return
+    const db=firestoreDb
+    let cancelled=false
+    setEditMastersBusy(true)
+    void Promise.all([
+      getDocs(collection(db,'master_activities')),
+      getDocs(collection(db,ACTIVITY_COA_COLLECTION)),
+      getDocs(collection(db,'master_materials')),
+    ]).then(([actSnap,coaSnap,matSnap])=>{
+      if(cancelled)return
+      setEditMasterActivities(actSnap.docs.map(x=>{
+        const d=x.data() as Record<string,unknown>
+        return{
+          id:x.id,
+          activityCode:text(d.activityCode),
+          description:text(d.description),
+          activity:text(d.activity),
+          coaCode:text(d.coaCode),
+          catalogActivityId:text(d.catalogActivityId),
+          type:text(d.type),
+          activityCategory:text(d.activityCategory),
+          companyScope:text(d.companyScope||'GLOBAL').toUpperCase(),
+          active:d.active===true,
+          components:normalizePlanComponents(Array.isArray(d.components)?d.components:[]),
+        }
+      }))
+      setEditCoaCatalog(coaSnap.docs.map(x=>parseCoaActivity(x.id,x.data() as Record<string,unknown>)))
+      setEditMasterMaterials(matSnap.docs.map(x=>{
+        const d=x.data() as Record<string,unknown>
+        return{
+          materialName:text(d.materialName),
+          activeIngredient:text(d.activeIngredient),
+          unit:text(d.unit),
+          active:d.active!==false,
+        }
+      }).filter(m=>m.active&&(m.materialName||m.activeIngredient)).sort((a,b)=>(a.activeIngredient||a.materialName).localeCompare(b.activeIngredient||b.materialName,'id')))
+      setEditMastersLoaded(true)
+    }).catch(()=>{
+      // Keep manual Activity/Material editing usable even if masters fail to load
+    }).finally(()=>{
+      if(!cancelled)setEditMastersBusy(false)
+    })
+    return()=>{cancelled=true}
+  },[editMode,editMastersLoaded])
+
+  const editScopedActivities=useMemo(()=>{
+    const comp=editing?.companyCode||''
+    return editMasterActivities
+      .filter(x=>x.active&&(!comp||x.companyScope==='GLOBAL'||x.companyScope===comp))
+      .sort((a,b)=>(a.description||a.activity).localeCompare(b.description||b.activity,'id'))
+  },[editMasterActivities,editing?.companyCode])
+
+  const editActivityChoices=useMemo<MonthlyActivityChoice[]>(()=>editScopedActivities.map(item=>{
+    const mapped=findCatalogForValidation(editCoaCatalog,{catalogActivityId:item.catalogActivityId,activity:item.activity,coaCode:item.coaCode})
+    return{id:item.id,description:item.description,activity:item.activity,activityCode:item.activityCode,coaCode:mapped?.coaCode||item.coaCode||'',operationCode:mapped?.operationCode||'',department:mapped?.department||'',activityCategory:item.activityCategory}
+  }),[editScopedActivities,editCoaCatalog])
+
+  const selectedEditMasterActivity=useMemo(()=>{
+    if(!editMasterActivityId)return null
+    return editMasterActivities.find(x=>x.id===editMasterActivityId)||null
+  },[editMasterActivities,editMasterActivityId])
+
+  const editMaterialSuggestions=useMemo(()=>{
+    const map=new Map<string,{label:string;unit:string;meta:string}>()
+    for(const m of editMasterMaterials){
+      const keyName=(m.activeIngredient||m.materialName).trim()
+      if(!keyName)continue
+      const k=keyName.toLowerCase()
+      if(!map.has(k)){
+        const meta=[m.materialName&&m.materialName!==keyName?m.materialName:'',m.unit].filter(Boolean).join(' · ')
+        map.set(k,{label:keyName,unit:m.unit,meta})
+      }
+    }
+    return[...map.values()]
+  },[editMasterMaterials])
+
+  function applyEditMasterActivity(activityId:string){
+    setEditSearchActivityId(activityId)
+    if(!activityId)return
+    setEditMasterActivityId(activityId)
+    const chosen=editMasterActivities.find(x=>x.id===activityId)
+    if(!chosen)return
+    const mapped=findCatalogForValidation(editCoaCatalog,{catalogActivityId:chosen.catalogActivityId,activity:chosen.activity,coaCode:chosen.coaCode})
+    setEditActivity(chosen.activity||chosen.description)
+    setEditDescription(chosen.description||chosen.activity)
+    setEditActivityCode(chosen.activityCode)
+    setEditCatalogActivityId(mapped?.id||chosen.catalogActivityId||'')
+    setEditCoaCode(mapped?.coaCode||chosen.coaCode||'')
+    setEditOperationCode(mapped?.operationCode||'')
+    setEditDepartment(mapped?.department||'')
+    setEditType(chosen.type)
+    setEditActivityCategory(chosen.activityCategory)
+    const hasFilledMaterial=editMaterials.some(m=>text(m.material)||decimalInputNum(m.dosePerHa)>0)
+    if(!hasFilledMaterial&&chosen.components.length>0){
+      setEditMaterials(chosen.components.map(c=>({key:makeEditMaterialKey(),label:c.label||'',material:c.activeIngredient||c.material,dosePerHa:String(c.dosePerHa),unit:c.unit||''})))
+    }
+  }
+
+  function applyMasterActivityComponents(){
+    if(!selectedEditMasterActivity||!selectedEditMasterActivity.components.length)return
+    setEditMaterials(selectedEditMasterActivity.components.map(c=>({key:makeEditMaterialKey(),label:c.label||'',material:c.activeIngredient||c.material,dosePerHa:String(c.dosePerHa),unit:c.unit||''})))
+  }
+
+  function addEditMaterialRow(){
+    setEditMaterials(curr=>[...curr,{key:makeEditMaterialKey(),label:'',material:'',dosePerHa:'',unit:''}])
+  }
+
+  function updateEditMaterialRow(key:string,patch:Partial<EditMaterialDraft>){
+    setEditMaterials(curr=>curr.map(row=>{
+      if(row.key!==key)return row
+      const next={...row,...patch}
+      if(patch.material!==undefined&&!text(next.unit)){
+        const match=editMaterialSuggestions.find(s=>s.label.toLowerCase()===text(patch.material).toLowerCase())
+        if(match?.unit)next.unit=match.unit
+      }
+      return next
+    }))
+  }
+
+  function removeEditMaterialRow(key:string){
+    setEditMaterials(curr=>curr.filter(row=>row.key!==key))
+  }
+
+  const editActivityPatchObj=useMemo(()=>buildMonthlyActivityPatch({
+    activity:editActivity,
+    description:editDescription,
+    masterActivityId:editMasterActivityId,
+    catalogActivityId:editCatalogActivityId,
+    activityCode:editActivityCode,
+    coaCode:editCoaCode,
+    operationCode:editOperationCode,
+    department:editDepartment,
+    type:editType,
+    activityCategory:editActivityCategory,
+  }),[editActivity,editDescription,editMasterActivityId,editCatalogActivityId,editActivityCode,editCoaCode,editOperationCode,editDepartment,editType,editActivityCategory])
+
+  const editNormalizedComponents=useMemo(()=>normalizePlanComponents(
+    editMaterials.map((m,i)=>({
+      sequence:i+1,
+      label:m.label||`Bahan ${i+1}`,
+      activeIngredient:text(m.material),
+      material:text(m.material),
+      dosePerHa:decimalInputNum(m.dosePerHa),
+      unit:text(m.unit),
+    })),
+  ),[editMaterials])
+
+  const editComponentsSig=useMemo(()=>editNormalizedComponents.map(c=>`${c.material.toLowerCase()}|${c.dosePerHa.toFixed(4)}|${c.unit.toLowerCase()}`).sort().join(';;'),[editNormalizedComponents])
+  const editActivityChanged=Boolean(editing&&editMode==='details'&&hasMonthlyActivityChange(editing,editActivityPatchObj))
+  const editMaterialsChanged=Boolean(editing&&editMode==='details'&&!arePlanComponentsEqual(editing.componentsSnapshot,editNormalizedComponents))
 
   useEffect(()=>{
     if(!editing||editMode!=='details'||!firestoreDb){setWoPreview(null);setWoPreviewBusy(false);return}
     const oldNorm=normalizeMonthlyWo(editing.woNumber),newNorm=normalizeMonthlyWo(editWo)
-    if(newNorm===oldNorm||!isValidMonthlyWo(newNorm)){setWoPreview(null);setWoPreviewBusy(false);return}
+    const woChanged=newNorm!==oldNorm
+    if(!woChanged&&!editActivityChanged&&!editMaterialsChanged){setWoPreview(null);setWoPreviewBusy(false);return}
+    if(woChanged&&!isValidMonthlyWo(newNorm)){setWoPreview(null);setWoPreviewBusy(false);return}
     const db=firestoreDb
     let cancelled=false
     setWoPreviewBusy(true)
     const timer=window.setTimeout(()=>{
-      void previewMonthlyWoCascade({db,user,editingPlan:editing,newWo:newNorm,applyToSiblingPlans:applyWoToSiblings}).then(res=>{
+      void previewMonthlyWoCascade({
+        db,
+        user,
+        editingPlan:editing,
+        newWo:woChanged?newNorm:oldNorm,
+        applyToSiblingPlans:applyWoToSiblings,
+        activityChanged:editActivityChanged,
+        activityPatch:editActivityPatchObj,
+        materialsChanged:editMaterialsChanged,
+        componentsSnapshot:editNormalizedComponents,
+      }).then(res=>{
         if(!cancelled)setWoPreview(res)
       }).catch(()=>{
         if(!cancelled)setWoPreview(null)
@@ -226,7 +453,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
       })
     },320)
     return()=>{cancelled=true;window.clearTimeout(timer)}
-  },[editing?.id,editing?.woNumber,editMode,editWo,applyWoToSiblings])
+  },[editing?.id,editing?.woNumber,editMode,editWo,applyWoToSiblings,editActivityChanged,editActivityPatchObj,editMaterialsChanged,editComponentsSig])
   function focusActivity(activity:string){
     setActivityFilter(activity)
     setQuery('')
@@ -271,32 +498,91 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     }catch(error){setMessage(error instanceof Error?error.message:'Export Excel Monthly Plan gagal.')}finally{setExporting(false)}
   }
 
-  async function saveDetails(e:FormEvent){e.preventDefault();if(!editing)return;const target=num(editTarget);if(target<=0){setMessage('Target harus lebih dari 0 Ha.');return}if(!/^\d{4}-\d{2}$/.test(editMonth)){setMessage('Bulan Monthly Plan tidak valid.');return}
+  async function saveDetails(e:FormEvent){
+    e.preventDefault()
+    if(!editing)return
+    const target=num(editTarget)
+    if(target<=0){setMessage('Target harus lebih dari 0 Ha.');return}
+    if(!/^\d{4}-\d{2}$/.test(editMonth)){setMessage('Bulan Monthly Plan tidak valid.');return}
+    const nextActivity=text(editActivity)||text(editDescription)
+    if(!nextActivity){setMessage('Activity / Deskripsi wajib diisi.');return}
+    const invalidMatIdx=editMaterials.findIndex(m=>{
+      const hasName=Boolean(text(m.material)),hasDose=decimalInputNum(m.dosePerHa)>0
+      return (hasName&&!hasDose)||(!hasName&&hasDose)
+    })
+    if(invalidMatIdx>=0){
+      setMessage('Baris bahan #'+(invalidMatIdx+1)+' belum lengkap. Isi nama bahan dan dosis > 0 (atau hapus baris tersebut).')
+      return
+    }
     const oldWoNorm=normalizeMonthlyWo(editing.woNumber),newWoNorm=normalizeMonthlyWo(editWo),woChanged=newWoNorm!==oldWoNorm
     if(woChanged){
       if(!isValidMonthlyWo(newWoNorm)){setMessage('Format Nomor WO tidak valid. Gunakan huruf, angka, /, -, _ atau titik (maks. 80 karakter).');return}
       if(woPreview?.workOrderConflictCompany){setMessage('Nomor WO '+newWoNorm+' sudah digunakan oleh Company lain ('+woPreview.workOrderConflictCompany+').');return}
     }
+    const activityPatch=buildMonthlyActivityPatch({
+      activity:nextActivity,
+      description:text(editDescription)||nextActivity,
+      masterActivityId:editMasterActivityId,
+      catalogActivityId:editCatalogActivityId,
+      activityCode:editActivityCode,
+      coaCode:editCoaCode,
+      operationCode:editOperationCode,
+      department:editDepartment,
+      type:editType,
+      activityCategory:editActivityCategory,
+    })
+    const activityChanged=hasMonthlyActivityChange(editing,activityPatch)
+    const componentsSnapshot=editNormalizedComponents
+    const materialsChanged=!arePlanComponentsEqual(editing.componentsSnapshot,componentsSnapshot)
+    const hasCascadeChange=woChanged||activityChanged||materialsChanged
+
     if(target<editing.systemActualAreaHa-0.0001&&!window.confirm('Target baru lebih kecil dari total Actual saat ini ('+formatHa(editing.systemActualAreaHa)+'). Status akan menjadi OVER ACTUAL. Tetap simpan?'))return
     if(editMonth!==editing.monthKey&&editing.scheduledAreaHa>0&&!window.confirm('Monthly Plan ini sudah mempunyai Daily Plan '+formatHa(editing.scheduledAreaHa)+'. Memindahkan bulan tidak mengubah tanggal Daily yang sudah dibuat dan link tetap dipertahankan. Tetap pindahkan ke '+editMonth+'?'))return
-    if(woChanged){
+    if(hasCascadeChange){
+      const changedLabels:string[]=[]
+      if(woChanged)changedLabels.push('Nomor WO "'+(editing.woNumber||'(kosong)')+'" → "'+newWoNorm+'"')
+      if(activityChanged)changedLabels.push('Activity "'+(editing.activity||editing.description||'(kosong)')+'" → "'+(activityPatch.activity||activityPatch.description)+'"')
+      if(materialsChanged)changedLabels.push('Bahan & Dosis ('+(componentsSnapshot.length?componentsSnapshot.length+' bahan':'dikosongkan')+')')
       const scopeLabel=applyWoToSiblings&&woPreview&&woPreview.siblingCount>0?' (beserta '+woPreview.siblingCount+' baris Monthly Plan lain dengan WO sama)':' (hanya baris '+editing.planLineId+')'
-      const previewLine=woPreview?'\nPerkiraan data tersambung yang ikut disesuaikan: '+woPreview.dailyCount+' Daily Plan, '+woPreview.actualCount+' Actual Plan, '+woPreview.withdrawalCount+' Pengambilan Material, '+woPreview.bkmCount+' Rekap BKM'+(woPreview.skippedQcCount>0?' ('+woPreview.skippedQcCount+' Actual QC terkunci)':'')+'.':''
-      if(!window.confirm('Ubah Nomor WO dari "'+(editing.woNumber||'(kosong)')+'" menjadi "'+newWoNorm+'"'+scopeLabel+'?'+previewLine+'\n\nLanjutkan?'))return
+      const previewParts:string[]=[]
+      if(woPreview){
+        if(woPreview.dailyCount>0)previewParts.push(woPreview.dailyCount+' Daily Plan')
+        if(woPreview.actualCount>0)previewParts.push(woPreview.actualCount+' Actual Plan')
+        if(woPreview.withdrawalCount>0)previewParts.push(woPreview.withdrawalCount+' Pengambilan Material')
+        if(woPreview.bkmCount>0)previewParts.push(woPreview.bkmCount+' Rekap BKM')
+      }
+      const previewLine=previewParts.length?'\nPerkiraan data tersambung yang ikut disesuaikan: '+previewParts.join(', ')+(woPreview&&woPreview.skippedQcCount>0?' ('+woPreview.skippedQcCount+' Actual QC terkunci)':'')+'.':''
+      if(!window.confirm('Simpan perubahan '+changedLabels.join(', ')+scopeLabel+'?'+previewLine+'\n\nLanjutkan?'))return
     }
     setBusy(true)
     try{
       const{db,username}=await writerContext(user),dates=weekDates(editMonth,editWeek),[nextYear,nextMonthNumber]=editMonth.split('-').map(Number),nextMonthLabel=new Date(nextYear,nextMonthNumber-1,1).toLocaleString('id-ID',{month:'short'})
-      const patch={targetAreaHa:target,year:nextYear,monthNumber:nextMonthNumber,monthKey:editMonth,monthLabel:nextMonthLabel,variety:editVariety,masterVariety:editMasterVariety||editVariety,stage:editStage,farm:editFarm,week:editWeek,startDate:dates.start,endDate:dates.end,notes:editNotes,balanceHa:Math.max(target-editing.systemActualAreaHa,0),calculatedBalanceHa:target-editing.systemActualAreaHa}
-      if(woChanged){
-        const res=await executeMonthlyWoCascade({db,user,username,editingPlan:editing,monthlyPatch:patch,newWo:newWoNorm,applyToSiblingPlans:applyWoToSiblings})
-        setMessage(formatWoCascadeSummary(res))
+      const patch:Record<string,unknown>={targetAreaHa:target,year:nextYear,monthNumber:nextMonthNumber,monthKey:editMonth,monthLabel:nextMonthLabel,variety:editVariety,masterVariety:editMasterVariety||editVariety,stage:editStage,farm:editFarm,week:editWeek,startDate:dates.start,endDate:dates.end,notes:editNotes,balanceHa:Math.max(target-editing.systemActualAreaHa,0),calculatedBalanceHa:target-editing.systemActualAreaHa}
+      if(hasCascadeChange){
+        const res=await executeMonthlyWoCascade({
+          db,
+          user,
+          username,
+          editingPlan:editing,
+          monthlyPatch:patch,
+          newWo:woChanged?newWoNorm:oldWoNorm,
+          applyToSiblingPlans:applyWoToSiblings,
+          activityChanged,
+          activityPatch,
+          materialsChanged,
+          componentsSnapshot,
+        })
+        setMessage(formatMonthlyCascadeSummary(res))
       }else{
+        if(editing.componentsSnapshot.length>0){
+          patch.materialsPreview=buildMaterialsPreviewForArea(editing.componentsSnapshot,target)
+        }
         await setDoc(doc(db,'monthly_plans',editing.id),{...patch,lastModifiedSource:'WEB',updatedAt:serverTimestamp(),updatedBy:username},{merge:true})
-        setMessage('Monthly '+editing.planLineId+' berhasil diedit'+(editMonth!==editing.monthKey?' dan dipindahkan ke '+editMonth+' · '+editWeek:'')+'. Plan ID/PID/Activity tetap agar link Daily dan Actual tidak putus.')
+        setMessage('Monthly '+editing.planLineId+' berhasil diedit'+(editMonth!==editing.monthKey?' dan dipindahkan ke '+editMonth+' · '+editWeek:'')+'. Plan ID dan PID tetap agar link Daily dan Actual tidak putus.')
       }
       closeEdit();await load()
-    }catch(error){setMessage(error instanceof Error?error.message:'Edit Monthly Plan gagal.')}finally{setBusy(false)}}
+    }catch(error){setMessage(error instanceof Error?error.message:'Edit Monthly Plan gagal.')}finally{setBusy(false)}
+  }
 
   async function saveProgress(e:FormEvent){e.preventDefault();if(!editing)return;const manual=num(progressManual);if(manual<0){setMessage('Progress manual tidak boleh negatif.');return}const total=editing.linkedActualAreaHa+manual;if(total>editing.targetAreaHa+0.0001&&!window.confirm('Total Actual setelah update menjadi '+formatHa(total)+', melebihi target '+formatHa(editing.targetAreaHa)+'. Tetap simpan?'))return
     setBusy(true)
@@ -396,49 +682,102 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const oldWoForUi=editing?normalizeMonthlyWo(editing.woNumber):''
   const newWoForUi=normalizeMonthlyWo(editWo)
   const isWoChangedUi=Boolean(editing&&editMode==='details'&&newWoForUi!==oldWoForUi)
+  const hasAnyCascadeUi=Boolean(editing&&editMode==='details'&&(isWoChangedUi||editActivityChanged||editMaterialsChanged))
+  const editTargetNumUi=num(editTarget)
   const editPanel=editing&&editMode?<form id="monthly-edit-panel" className="panel daily-single-form monthly-inline-edit-panel" onSubmit={editMode==='details'?saveDetails:saveProgress}>
-    <div className="daily-form-toolbar"><div><div className="eyebrow">{editMode==='details'?'EDIT MONTHLY PLAN':'UPDATE PROGRESS MANUAL'}</div><h3>{editing.planLineId} · {editing.pid}</h3><p className="muted">{editMode==='details'?'Periode, Nomor WO, target dan atribut dapat diubah. Perubahan Nomor WO otomatis menyesuaikan data Daily Plan, Actual Plan, Pengambilan Material, dan Rekap BKM yang terhubung.':'Progress manual adalah progress historis/eksternal yang belum memiliki Actual Plan.'}</p></div><button type="button" onClick={closeEdit}>Batal</button></div>
+    <div className="daily-form-toolbar"><div><div className="eyebrow">{editMode==='details'?'EDIT MONTHLY PLAN':'UPDATE PROGRESS MANUAL'}</div><h3>{editing.planLineId} · {editing.pid}</h3><p className="muted">{editMode==='details'?'Periode, Nomor WO, Activity, Bahan/Dosis, target dan atribut dapat diubah. Perubahan WO, Activity, atau Bahan dapat disinkronkan ke seluruh Monthly Plan lain yang terhubung (WO sama) beserta data turunannya.':'Progress manual adalah progress historis/eksternal yang belum memiliki Actual Plan.'}</p></div><button type="button" onClick={closeEdit}>Batal</button></div>
     {editMode==='details'?<>
-      <div className="daily-form-group"><div className="daily-form-group-title"><span>01</span><div><strong>Periode, Nomor WO &amp; Target</strong><small>Ubah periode atau Nomor WO tanpa memutus Plan ID, PID, dan Activity.</small></div></div><div className="plan-grid monthly-edit-period-grid">
+      <div className="daily-form-group"><div className="daily-form-group-title"><span>01</span><div><strong>Periode, Nomor WO &amp; Target</strong><small>Ubah periode, target luas baris ini, atau Nomor WO tanpa memutus Plan ID dan PID.</small></div></div><div className="plan-grid monthly-edit-period-grid">
         <label><span>Bulan</span><input type="month" value={editMonth} onChange={e=>setEditMonth(e.target.value)}/></label>
         <label><span>Week</span><select value={editWeek} onChange={e=>setEditWeek(e.target.value)}>{['W1','W2','W3','W4'].map(x=><option key={x}>{x}</option>)}</select></label>
         <label><span>Target Luas (Ha)</span><input type="number" min="0.0001" step="0.0001" value={editTarget} onChange={e=>setEditTarget(e.target.value)}/></label>
         <label><span>Nomor WO</span><input aria-label="Edit Nomor WO" value={editWo} onChange={e=>setEditWo(e.target.value.toUpperCase())} placeholder="Contoh: WO_931" maxLength={80} autoComplete="off"/></label>
-      </div>
-      {isWoChangedUi&&<div className="monthly-wo-cascade-box" role="status" aria-live="polite">
-        <div className="monthly-wo-cascade-head">
-          <strong>Sinkronisasi Otomatis Perubahan No. WO</strong>
-          <span className="monthly-wo-cascade-route">{editing.woNumber||'(kosong)'} → {newWoForUi||'(kosong)'}</span>
+      </div></div>
+
+      <div className="daily-form-group"><div className="daily-form-group-title"><span>02</span><div><strong>Activity &amp; Klasifikasi</strong><small>Pilih dari Master Activity atau ubah nama Activity &amp; Deskripsi secara manual. CoA/Operation Code mengikuti Master Klasifikasi.{editMastersBusy?' (Memuat master…)':''}</small></div></div>
+        <div className="monthly-edit-activity-picker">
+          <MonthlyActivitySmartSearch options={editActivityChoices} value={editSearchActivityId} disabled={busy} onSelect={applyEditMasterActivity}/>
         </div>
-        {!isValidMonthlyWo(newWoForUi)?<div className="monthly-wo-conflict-note">Format Nomor WO tidak valid. Gunakan huruf, angka, /, -, _ atau titik (maks. 80 karakter).</div>
-        :woPreview?.workOrderConflictCompany?<div className="monthly-wo-conflict-note">Nomor WO {newWoForUi} sudah digunakan oleh Company lain ({woPreview.workOrderConflictCompany}).</div>
-        :woPreviewBusy?<p className="monthly-wo-cascade-note">Memeriksa data tersambung untuk WO ini…</p>
+        <div className="plan-grid monthly-edit-activity-grid">
+          <label><span>Activity</span><input aria-label="Edit Activity" value={editActivity} onChange={e=>setEditActivity(e.target.value)} placeholder="Contoh: SPRAYING HERBISIDA" required/></label>
+          <label><span>Deskripsi Activity</span><input aria-label="Edit Deskripsi Activity" value={editDescription} onChange={e=>setEditDescription(e.target.value)} placeholder="Deskripsi kegiatan pada laporan"/></label>
+        </div>
+        <div className="monthly-edit-activity-meta">
+          <span>Operation: <b>{editOperationCode||'-'}</b></span>
+          <span>CoA: <b>{editCoaCode||'-'}</b></span>
+          <span>Dept: <b>{editDepartment||'-'}</b></span>
+          <span>ACT: <b>{editActivityCode||'-'}</b></span>
+        </div>
+      </div>
+
+      <div className="daily-form-group">
+        <div className="monthly-edit-materials-head">
+          <div className="daily-form-group-title"><span>03</span><div><strong>Bahan / Material &amp; Dosis</strong><small>Dosis per Ha akan disinkronkan ke Monthly Plan terhubung &amp; Daily Plan dengan total otomatis mengikuti luas masing-masing baris.</small></div></div>
+          <div className="monthly-edit-materials-actions">
+            <span className="monthly-count-badge">{editNormalizedComponents.length} bahan</span>
+            {selectedEditMasterActivity&&selectedEditMasterActivity.components.length>0&&<button type="button" className="monthly-secondary-cta" disabled={busy} onClick={applyMasterActivityComponents}>↺ Pakai Bahan Master Activity</button>}
+            <button type="button" className="monthly-secondary-cta" disabled={busy} onClick={addEditMaterialRow}>＋ Tambah Bahan</button>
+          </div>
+        </div>
+        <datalist id="monthly-edit-material-options">
+          {editMaterialSuggestions.map(item=><option key={item.label} value={item.label}>{item.meta}</option>)}
+        </datalist>
+        <datalist id="monthly-edit-unit-options">
+          {['L','ml','Kg','Gram','Sak','Pcs','Botol','Zak'].map(u=><option key={u} value={u}/>)}
+        </datalist>
+        {editMaterials.length>0?<div className="monthly-edit-materials-list">
+          {editMaterials.map((row,idx)=>{
+            const doseVal=decimalInputNum(row.dosePerHa)
+            const totalVal=doseVal>0&&editTargetNumUi>0?Number((doseVal*editTargetNumUi).toFixed(4)):0
+            return <div className="monthly-edit-material-row" key={row.key}>
+              <label><span>Nama Bahan #{idx+1}</span><input list="monthly-edit-material-options" value={row.material} onChange={e=>updateEditMaterialRow(row.key,{material:e.target.value})} placeholder="Pilih atau ketik nama bahan"/></label>
+              <label><span>Dosis / Ha</span><input type="number" min="0" step="0.0001" value={row.dosePerHa} onChange={e=>updateEditMaterialRow(row.key,{dosePerHa:e.target.value})} placeholder="0"/></label>
+              <label><span>Satuan</span><input list="monthly-edit-unit-options" value={row.unit} onChange={e=>updateEditMaterialRow(row.key,{unit:e.target.value})} placeholder="L / Kg / ml"/></label>
+              <div className="monthly-edit-material-total"><span>Total ({formatHa(editTargetNumUi)})</span><strong>{totalVal>0?`${formatQty(totalVal)} ${row.unit||''}`.trim():'-'}</strong></div>
+              <button type="button" className="monthly-edit-material-remove" aria-label="Hapus bahan" title="Hapus bahan" disabled={busy} onClick={()=>removeEditMaterialRow(row.key)}>×</button>
+            </div>
+          })}
+        </div>:<p className="muted monthly-edit-materials-empty">Belum ada bahan pada Monthly Plan ini. Klik <strong>＋ Tambah Bahan</strong> untuk menambahkan bahan &amp; dosis.</p>}
+      </div>
+
+      {hasAnyCascadeUi&&<div className="monthly-wo-cascade-box" role="status" aria-live="polite">
+        <div className="monthly-wo-cascade-head">
+          <strong>Sinkronisasi Otomatis Perubahan Monthly Plan</strong>
+          <div className="monthly-wo-cascade-routes">
+            {isWoChangedUi&&<span className="monthly-wo-cascade-route">WO: {editing.woNumber||'(kosong)'} → {newWoForUi||'(kosong)'}</span>}
+            {editActivityChanged&&<span className="monthly-wo-cascade-route">Activity: {editing.activity||editing.description||'(kosong)'} → {editActivity||editDescription||'(kosong)'}</span>}
+            {editMaterialsChanged&&<span className="monthly-wo-cascade-route">Bahan: {editNormalizedComponents.length>0?editNormalizedComponents.length+' bahan':'dikosongkan'}</span>}
+          </div>
+        </div>
+        {isWoChangedUi&&!isValidMonthlyWo(newWoForUi)?<div className="monthly-wo-conflict-note">Format Nomor WO tidak valid. Gunakan huruf, angka, /, -, _ atau titik (maks. 80 karakter).</div>
+        :isWoChangedUi&&woPreview?.workOrderConflictCompany?<div className="monthly-wo-conflict-note">Nomor WO {newWoForUi} sudah digunakan oleh Company lain ({woPreview.workOrderConflictCompany}).</div>
+        :woPreviewBusy?<p className="monthly-wo-cascade-note">Memeriksa data tersambung untuk perubahan ini…</p>
         :woPreview?<>
           <div className="monthly-wo-cascade-chips">
             <span className="monthly-wo-cascade-chip is-active">{woPreview.targetMonthlyCount} Monthly Plan</span>
             <span className={'monthly-wo-cascade-chip'+(woPreview.dailyCount>0?' is-active':'')}>{woPreview.dailyCount} Daily Plan</span>
-            <span className={'monthly-wo-cascade-chip'+(woPreview.actualCount>0?' is-active':'')}>{woPreview.actualCount} Actual Plan</span>
-            <span className={'monthly-wo-cascade-chip'+(woPreview.withdrawalCount>0?' is-active':'')}>{woPreview.withdrawalCount} Pengambilan Material</span>
-            <span className={'monthly-wo-cascade-chip'+(woPreview.bkmCount>0?' is-active':'')}>{woPreview.bkmCount} Rekap BKM</span>
+            {(isWoChangedUi||editActivityChanged)&&<span className={'monthly-wo-cascade-chip'+(woPreview.actualCount>0?' is-active':'')}>{woPreview.actualCount} Actual Plan</span>}
+            {(isWoChangedUi||editActivityChanged)&&<span className={'monthly-wo-cascade-chip'+(woPreview.withdrawalCount>0?' is-active':'')}>{woPreview.withdrawalCount} Pengambilan Material</span>}
+            {(isWoChangedUi||editActivityChanged)&&<span className={'monthly-wo-cascade-chip'+(woPreview.bkmCount>0?' is-active':'')}>{woPreview.bkmCount} Rekap BKM</span>}
             {woPreview.skippedQcCount>0&&<span className="monthly-wo-cascade-chip is-warn">{woPreview.skippedQcCount} Actual QC terkunci</span>}
           </div>
           {woPreview.siblingCount>0&&<label className="monthly-wo-sibling-check">
             <input type="checkbox" checked={applyWoToSiblings} onChange={e=>setApplyWoToSiblings(e.target.checked)}/>
-            <span>Terapkan juga ke <strong>{woPreview.siblingCount} baris Monthly Plan lain</strong> dengan WO &ldquo;{editing.woNumber}&rdquo; beserta seluruh data terhubungnya</span>
+            <span>Terapkan perubahan ke <strong>{woPreview.siblingCount} baris Monthly Plan lain</strong> yang terhubung (WO &ldquo;{editing.woNumber}&rdquo;) beserta seluruh data terkaitnya</span>
           </label>}
         </>:null}
-        <p className="monthly-wo-cascade-note">Plan ID, PID, dan Activity tetap dikunci sehingga seluruh relasi data tetap utuh.</p>
+        <p className="monthly-wo-cascade-note">Plan ID dan PID tetap dikunci agar relasi Daily &amp; Actual tetap utuh. Total bahan setiap baris dihitung otomatis mengikuti luas masing-masing.</p>
       </div>}
-      </div>
-      <div className="daily-form-group"><div className="daily-form-group-title"><span>02</span><div><strong>Detail Paddock</strong><small>Variety, stage, farm dan keterangan.</small></div></div><div className="plan-grid monthly-edit-detail-grid">
+
+      <div className="daily-form-group"><div className="daily-form-group-title"><span>04</span><div><strong>Detail Paddock</strong><small>Variety, stage, farm dan keterangan (khusus baris ini).</small></div></div><div className="plan-grid monthly-edit-detail-grid">
         <label><span>Variety</span><input value={editVariety} onChange={e=>setEditVariety(e.target.value)}/></label>
         <label><span>Master Variety</span><input value={editMasterVariety} onChange={e=>setEditMasterVariety(e.target.value)}/></label>
         <label><span>Stage</span><input value={editStage} onChange={e=>setEditStage(e.target.value)}/></label>
         <label><span>Farm</span><input value={editFarm} onChange={e=>setEditFarm(e.target.value)}/></label>
         <label className="plan-span-2"><span>Keterangan</span><input value={editNotes} onChange={e=>setEditNotes(e.target.value)}/></label>
       </div></div>
-      <div className="daily-form-group monthly-edit-locked"><div className="daily-form-group-title"><span>03</span><div><strong>Identitas Terkunci</strong><small>Dipertahankan agar Daily dan Actual tetap terhubung.</small></div></div><div className="plan-grid">
-        <label><span>Plan ID</span><input value={editing.planLineId} readOnly/></label><label><span>PID</span><input value={editing.pid} readOnly/></label><label><span>Activity</span><input value={editing.activity||editing.description} readOnly/></label>
+      <div className="daily-form-group monthly-edit-locked"><div className="daily-form-group-title"><span>05</span><div><strong>Identitas Terkunci</strong><small>Dipertahankan agar Daily dan Actual tetap terhubung.</small></div></div><div className="plan-grid">
+        <label><span>Plan ID</span><input value={editing.planLineId} readOnly/></label><label><span>PID</span><input value={editing.pid} readOnly/></label>
       </div></div>
     </>:<div className="daily-form-group"><div className="daily-form-group-title"><span>01</span><div><strong>Progress Manual</strong><small>Ditambahkan ke Actual Plan terhubung.</small></div></div><div className="plan-grid">
       <label><span>Actual dari Actual Plan</span><input value={formatHa(editing.linkedActualAreaHa)} readOnly/></label>
