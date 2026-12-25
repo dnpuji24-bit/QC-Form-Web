@@ -106,7 +106,7 @@ function monthlyPidMatches(row:Monthly,input:string){
   const code=paddockKey(input),compact=compactPaddockKey(input)
   if(!code)return false
   const full=paddockKey(row.pid),short=shortPaddockCode(row.pid),fullCompact=compactPaddockKey(full),shortCompact=compactPaddockKey(short)
-  return full.startsWith(code)||short.startsWith(code)||fullCompact.startsWith(compact)||shortCompact.startsWith(compact)
+  return full.startsWith(code)||short.startsWith(code)||fullCompact.startsWith(compact)||shortCompact.startsWith(compact)||full.includes(code)||fullCompact.includes(compact)
 }
 function smartMonthlyChoices(rows:Monthly[],input:string,activity:string){
   const compatible=rows.filter(row=>monthlyActivityCompatible(row,activity,rows)),q=searchKey(input)
@@ -205,12 +205,12 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
   }
   async function loadMonthlyPid(input:string){
     if(!firestoreDb)return
-    const q=searchKey(input),code=paddockKey(input),compact=compactPaddockKey(input)
+    const rawPid=planText(input).toUpperCase(),q=searchKey(input),code=paddockKey(input),compact=compactPaddockKey(input)
     if(!q||q.length<2||!code)return
-    const candidatePids=[...new Set([...availableMonthly.map(row=>row.pid),...paddocks.map(row=>row.pid)].filter(pid=>{
+    const candidatePids=[...new Set([rawPid,code,...[...availableMonthly.map(row=>row.pid),...paddocks.map(row=>row.pid)].filter(pid=>{
       const full=paddockKey(pid),short=shortPaddockCode(pid),fullCompact=compactPaddockKey(full),shortCompact=compactPaddockKey(short)
-      return full.startsWith(code)||short.startsWith(code)||fullCompact.startsWith(compact)||shortCompact.startsWith(compact)
-    }).map(pid=>paddockKey(pid)))]
+      return full.startsWith(code)||short.startsWith(code)||fullCompact.startsWith(compact)||shortCompact.startsWith(compact)||full.includes(code)||fullCompact.includes(compact)
+    }).map(pid=>paddockKey(pid))].filter(Boolean))]
     if(!candidatePids.length)return
     const lookupKey=candidatePids.sort().join('|')
     if(loadedPidKeysRef.current.has(lookupKey))return

@@ -89,3 +89,31 @@ test('WO_931 repeated date/shift rows produce distinct Monthly line identities',
  assert.equal(new Set(lines.map(x=>x.woNumber)).size,1)
  assert.equal(new Set(ids).size,10)
 })
+
+test('Monthly Plan supports free-text PID/Paddock outside Master Paddock with list badge and Daily lookup',()=>{
+ // Case-insensitive custom outside-paddock identity
+ const idA=monthlyWorkIdentity({pid:'JALAN UTAMA',masterActivityId:'act-1',catalogActivityId:'op-1',plannedShift:'1',varieties:[]})
+ const idB=monthlyWorkIdentity({pid:'jalan utama',masterActivityId:'act-1',catalogActivityId:'op-1',plannedShift:'1',varieties:[]})
+ const idC=monthlyWorkIdentity({pid:'CAMP-1',masterActivityId:'act-1',catalogActivityId:'op-1',plannedShift:'1',varieties:[]})
+ assert.equal(idA,idB)
+ assert.notEqual(idA,idC)
+
+ // Entry panel allows non-master PID and persists outsidePaddock / masterPending flags
+ assert.doesNotMatch(entry,/!x\.paddock/)
+ assert.doesNotMatch(entry,/info\.paddock!/)
+ assert.match(entry,/outsidePaddock:!p/)
+ assert.match(entry,/masterPending:!p/)
+ assert.match(entry,/Luar Master Paddock/)
+ assert.match(entry,/Luar Paddock/)
+ assert.match(entry,/Pilih PID atau ketik lokasi luar paddock/)
+
+ // List panel parses and displays outside-paddock badge
+ assert.match(list,/outsidePaddock:data\.outsidePaddock===true\|\|data\.masterPending===true/)
+ assert.match(list,/monthly-card-outside-pill/)
+
+ // Daily Plan lookup matches custom non-master PIDs across months
+ const daily=read('src/DailyPlanWebEntryPanel.tsx')
+ assert.match(daily,/full\.includes\(code\)\|\|fullCompact\.includes\(compact\)/)
+ assert.match(daily,/const rawPid=planText\(input\)\.toUpperCase\(\)/)
+})
+

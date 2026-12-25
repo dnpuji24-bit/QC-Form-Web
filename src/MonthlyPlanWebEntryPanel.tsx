@@ -59,7 +59,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
       coaCode:mapped?.coaCode||'',operationCode:mapped?.operationCode||'',
       department:mapped?.department||'',activityCategory:item.activityCategory}
   }),[activityOptions,coaCatalog])
-  const lineInfo=useMemo(()=>draft.lines.map(line=>{const paddock=paddocks.find(x=>x.pid===line.pid.toUpperCase())||null,activity=activityOptions.find(x=>x.id===line.activityId)||null,target=planNum(line.target),materials=materialLinesFromComponents(activity?.components||[],target),varietyOptions=paddock?(paddock.varietyBreakdown.length?paddock.varietyBreakdown:(paddock.variety?[{variety:paddock.variety,areaHa:paddock.plantAreaHa}]:[])):[],requested=(line.varieties||[]).filter(name=>varietyOptions.some(option=>option.variety===name)),selectedVarieties=requested.length?requested:(varietyOptions.length===1?[varietyOptions[0].variety]:[]),selectedVarietyDetails=varietyOptions.filter(option=>selectedVarieties.includes(option.variety)),selectedPlantArea=selectedVarietyDetails.reduce((sum,item)=>sum+item.areaHa,0);const mapped=activity?findCatalogForValidation(coaCatalog,{catalogActivityId:activity.catalogActivityId,activity:activity.activity,coaCode:activity.coaCode}):undefined;return{line,paddock,activity,coaCode:mapped?.coaCode||'',catalogActivityId:mapped?.id||activity?.catalogActivityId||'',operationCode:mapped?.operationCode||'',department:mapped?.department||'',target,materials,varietyOptions,selectedVarieties,selectedVarietyDetails,selectedPlantArea}}),[draft.lines,paddocks,activityOptions,coaCatalog])
+  const lineInfo=useMemo(()=>draft.lines.map(line=>{const pidValue=planText(line.pid).toUpperCase(),paddock=pidValue?(paddocks.find(x=>x.pid===pidValue)||null):null,isOutsidePaddock=Boolean(pidValue&&!paddock),activity=activityOptions.find(x=>x.id===line.activityId)||null,target=planNum(line.target),materials=materialLinesFromComponents(activity?.components||[],target),varietyOptions=paddock?(paddock.varietyBreakdown.length?paddock.varietyBreakdown:(paddock.variety?[{variety:paddock.variety,areaHa:paddock.plantAreaHa}]:[])):[],requested=(line.varieties||[]).filter(name=>varietyOptions.some(option=>option.variety===name)),selectedVarieties=requested.length?requested:(varietyOptions.length===1?[varietyOptions[0].variety]:[]),selectedVarietyDetails=varietyOptions.filter(option=>selectedVarieties.includes(option.variety)),selectedPlantArea=selectedVarietyDetails.reduce((sum,item)=>sum+item.areaHa,0);const mapped=activity?findCatalogForValidation(coaCatalog,{catalogActivityId:activity.catalogActivityId,activity:activity.activity,coaCode:activity.coaCode}):undefined;return{line,pidValue,paddock,isOutsidePaddock,activity,coaCode:mapped?.coaCode||'',catalogActivityId:mapped?.id||activity?.catalogActivityId||'',operationCode:mapped?.operationCode||'',department:mapped?.department||'',target,materials,varietyOptions,selectedVarieties,selectedVarietyDetails,selectedPlantArea}}),[draft.lines,paddocks,activityOptions,coaCatalog])
   const dates=weekDates(draft.month,draft.week)
   const totalArea=lineInfo.reduce((s,x)=>s+x.target,0)
   const totalMaterials=aggregateMaterials(lineInfo.map(x=>x.materials))
@@ -82,15 +82,15 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
     const seen:Array<{identity:string;shift:string}>=[]
     const dupes:{label:string;index:number}[]=[]
     lineInfo.forEach((info,index)=>{
-      if(!info.line.pid||!info.activity)return
+      if(!info.pidValue||!info.activity)return
       // Same WO may occur on many lines. Only reject indistinguishable work
       // rows; ALL overlaps either individual shift on the same date.
-      const identity=monthlyWorkIdentity({pid:info.line.pid,masterActivityId:info.activity.id,
+      const identity=monthlyWorkIdentity({pid:info.pidValue,masterActivityId:info.activity.id,
         catalogActivityId:info.catalogActivityId,plannedShift:'ALL',
         plannedDate:info.line.plannedDate||'',varieties:info.selectedVarieties})
       const shift=info.line.plannedShift||'1'
       if(seen.some(x=>x.identity===identity&&(x.shift===shift||x.shift==='ALL'||shift==='ALL')))
-        dupes.push({label:info.line.pid+' · '+info.activity.description+' · '+
+        dupes.push({label:info.pidValue+' · '+info.activity.description+' · '+
           (info.line.plannedDate||'tanpa tanggal')+' · '+(shift==='ALL'?'Semua Shift':'Shift '+shift),index})
       else seen.push({identity,shift})
     })
@@ -101,17 +101,17 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
   async function save(e:FormEvent){
     e.preventDefault()
     if(!draft.month||!draft.week||!draft.company){setMessage('BELUM TERSIMPAN · Bulan, Week, dan Company wajib diisi.');return}
-    const invalidIndex=lineInfo.findIndex(x=>(Boolean(x.line.plannedDate)&&(x.line.plannedDate<dates.start||x.line.plannedDate>dates.end))||!x.paddock||!x.activity||!/^\d{1,20}$/.test(x.coaCode)||!normalizedWo(x.line.woNumber||'')||!['1','2','ALL'].includes(x.line.plannedShift||'1')||x.target<=0||(x.varietyOptions.length>0&&x.selectedVarieties.length===0))
+    const invalidIndex=lineInfo.findIndex(x=>(Boolean(x.line.plannedDate)&&(x.line.plannedDate<dates.start||x.line.plannedDate>dates.end))||!x.pidValue||x.pidValue.length>80||!x.activity||!/^\d{1,20}$/.test(x.coaCode)||!normalizedWo(x.line.woNumber||'')||!['1','2','ALL'].includes(x.line.plannedShift||'1')||x.target<=0||(x.varietyOptions.length>0&&x.selectedVarieties.length===0))
     if(invalidIndex>=0){
       const x=lineInfo[invalidIndex]
-      const reason=!x.paddock?'Paddock tidak valid.':!x.activity?'Activity tidak ACTIVE.':!x.coaCode?'CoA belum diatur pada Master Activity.':!x.line.woNumber?'Nomor WO wajib diisi.':x.target<=0?'Target harus lebih dari 0 Ha.':x.line.plannedDate&&(x.line.plannedDate<dates.start||x.line.plannedDate>dates.end)?'Tanggal Rencana harus berada dalam periode '+dates.start+' s.d. '+dates.end+'.':'Periksa Shift Rencana dan varietas.'
+      const reason=!x.pidValue?'PID / Paddock wajib diisi.':x.pidValue.length>80?'PID / Paddock maksimal 80 karakter.':!x.activity?'Activity tidak ACTIVE.':!x.coaCode?'CoA belum diatur pada Master Activity.':!x.line.woNumber?'Nomor WO wajib diisi.':x.target<=0?'Target harus lebih dari 0 Ha.':x.line.plannedDate&&(x.line.plannedDate<dates.start||x.line.plannedDate>dates.end)?'Tanggal Rencana harus berada dalam periode '+dates.start+' s.d. '+dates.end+'.':'Periksa Shift Rencana dan varietas.'
       setMessage('BELUM TERSIMPAN · Pekerjaan '+(invalidIndex+1)+': '+reason);focusLine(invalidIndex);return
     }
     const badWo=lineInfo.findIndex(x=>!(/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(normalizedWo(x.line.woNumber))))
     if(badWo>=0){setMessage('BELUM TERSIMPAN · Format WO '+(badWo+1)+' tidak valid. Gunakan huruf, angka, /, -, _ atau titik; maksimum 80 karakter.');focusLine(badWo);return}
     const dupes=duplicateKeys();if(dupes.length){setMessage('BELUM TERSIMPAN · Baris pekerjaan identik (PID, Activity, Tanggal, Shift, varietas): '+dupes.map(x=>x.label).join(', '));return}
     const duplicates=lineInfo.filter(x=>existing.some(row=>{
-      if(row.monthKey!==draft.month||row.week!==draft.week||row.pid!==x.line.pid.toUpperCase())return false
+      if(row.monthKey!==draft.month||row.week!==draft.week||row.pid!==x.pidValue)return false
       // Distinct scheduled dates do not collide; ALL overlaps Shift 1 and 2.
       if(row.plannedDate&&x.line.plannedDate&&row.plannedDate!==x.line.plannedDate)return false
       if(!row.plannedShift)return false
@@ -148,16 +148,16 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
         }
         if(monthlySnaps.some(x=>x.exists()))throw new Error('Nomor MP berubah karena input pengguna lain. Refresh data Monthly lalu coba ulang.')
         prepared.forEach(({info,planLineId,woNumber},index)=>{
-          const p=info.paddock!,a=info.activity!,plannedShift=info.line.plannedShift||'1',plannedDate=info.line.plannedDate||''
+          const p=info.paddock,pidValue=info.pidValue,a=info.activity!,plannedShift=info.line.plannedShift||'1',plannedDate=info.line.plannedDate||''
           transaction.set(monthlyRefs[index],{
             planLineId,year,monthNumber,monthKey:draft.month,monthLabel:new Date(year,monthNumber-1,1).toLocaleString('id-ID',{month:'short'}),
             inputDate:new Date().toISOString().slice(0,10),startDate:dates.start,endDate:dates.end,week:draft.week,plannedDate,
-            description:a.description,pid:p.pid,targetAreaHa:info.target,variety:info.selectedVarieties.join(', ')||p.variety,
+            description:a.description,pid:pidValue,outsidePaddock:!p,masterPending:!p,targetAreaHa:info.target,variety:info.selectedVarieties.join(', ')||p?.variety||'',
             selectedVarieties:info.selectedVarieties,selectedVarietyDetails:info.selectedVarietyDetails,
             sourceStatus:'Belum dikerjakan',status:'PLANNED',actualAreaHa:0,balanceHa:info.target,calculatedBalanceHa:info.target,
-            activity:a.activity,notes:info.line.notes,companyCode:draft.company,farm:p.farm||draft.farm,stage:p.stage,
-            areaPaddockHa:p.areaPaddockHa,plantAreaHa:p.plantAreaHa,selectedPlantAreaHa:info.selectedPlantArea,
-            masterVariety:p.variety,masterVarietyBreakdown:p.varietyBreakdown,masterActivityId:a.id,activityCode:a.activityCode,
+            activity:a.activity,notes:info.line.notes,companyCode:draft.company,farm:p?.farm||draft.farm||'',stage:p?.stage||'',
+            areaPaddockHa:p?.areaPaddockHa||0,plantAreaHa:p?.plantAreaHa||0,selectedPlantAreaHa:info.selectedPlantArea,
+            masterVariety:p?.variety||'',masterVarietyBreakdown:p?.varietyBreakdown||[],masterActivityId:a.id,activityCode:a.activityCode,
             coaCode:info.coaCode,catalogActivityId:info.catalogActivityId,operationCode:info.operationCode,department:info.department,woNumber,plannedShift,
             type:a.type,activityCategory:a.activityCategory,componentsSnapshot:a.components,materialsPreview:info.materials,
             sourceOrigin:'WEB',lastModifiedSource:'WEB',createdAt:serverTimestamp(),createdBy:username,
@@ -169,9 +169,9 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
         uniqueWos.forEach((wo,index)=>{
           if(woSnaps[index].exists())return
           const first=prepared.find(item=>item.woNumber===wo)!
-          const p=first.info.paddock!,a=first.info.activity!
+          const a=first.info.activity!
           transaction.set(woRefs[index],{
-            woNumber:wo,planLineId:first.planLineId,companyCode:draft.company,pid:p.pid,
+            woNumber:wo,planLineId:first.planLineId,companyCode:draft.company,pid:first.info.pidValue,
             masterActivityId:a.id,activity:a.activity,description:a.description,
             activityCode:a.activityCode,coaCode:first.info.coaCode,catalogActivityId:first.info.catalogActivityId,
             operationCode:first.info.operationCode,department:first.info.department,
@@ -180,7 +180,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
           })
         })
       })
-      setExisting(rows=>[...rows,...prepared.map(x=>({planLineId:x.planLineId,monthKey:draft.month,week:draft.week,pid:x.info.paddock!.pid,activity:x.info.activity!.activity,catalogActivityId:x.info.catalogActivityId,masterActivityId:x.info.activity!.id,plannedShift:x.info.line.plannedShift||'1',plannedDate:x.info.line.plannedDate||''}))])
+      setExisting(rows=>[...rows,...prepared.map(x=>({planLineId:x.planLineId,monthKey:draft.month,week:draft.week,pid:x.info.pidValue,activity:x.info.activity!.activity,catalogActivityId:x.info.catalogActivityId,masterActivityId:x.info.activity!.id,plannedShift:x.info.line.plannedShift||'1',plannedDate:x.info.line.plannedDate||''}))])
       clearPlanDraft(draftKey);setDraft(current=>({...current,lines:[blankLine()]}))
       setMessage(prepared.length+' baris Monthly Plan tersimpan untuk '+new Set(prepared.map(item=>item.woNumber)).size+' nomor WO. Total target '+planHa(totalArea)+'.')
       onSaved?.()
@@ -240,7 +240,8 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
           <div className="plan-work-head">
             <div className="monthly-work-head-title">
               <span className="monthly-work-num-badge">PEKERJAAN {String(index+1).padStart(2,'0')}</span>
-              <strong>{info.line.pid||'Pilih PID'}{info.activity?' · '+info.activity.description:''}{info.line.woNumber?' · WO '+info.line.woNumber:''}</strong>
+              <strong>{info.pidValue||'Pilih PID'}{info.activity?' · '+info.activity.description:''}{info.line.woNumber?' · WO '+info.line.woNumber:''}</strong>
+              {info.isOutsidePaddock&&<span className="monthly-outside-paddock-badge">Luar Paddock</span>}
             </div>
             <div className="row-actions">
               <button type="button" className="monthly-work-dup-btn" onClick={()=>addLine(info.line)}>Duplikat</button>
@@ -249,7 +250,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
           </div>
           <div className="plan-grid">
             <label><span>Nomor WO (boleh berulang)</span><input value={info.line.woNumber||''} onChange={e=>patchLine(info.line.id,{woNumber:e.target.value.toUpperCase()})} placeholder="Contoh: WO_931" autoComplete="off" maxLength={80}/></label>
-            <label><span>PID / Paddock</span><input list={'monthly-pids-'+info.line.id} value={info.line.pid} onChange={e=>patchLine(info.line.id,{pid:e.target.value.toUpperCase(),varieties:[]})} placeholder="Cari atau pilih PID"/><datalist id={'monthly-pids-'+info.line.id}>{pidOptions.map(x=><option key={x.pid} value={x.pid}>{x.farm} · {x.variety}</option>)}</datalist></label>
+            <label><span>PID / Paddock</span><input list={'monthly-pids-'+info.line.id} value={info.line.pid} onChange={e=>patchLine(info.line.id,{pid:e.target.value.toUpperCase(),varieties:[]})} placeholder="Pilih PID atau ketik lokasi luar paddock" maxLength={80}/><datalist id={'monthly-pids-'+info.line.id}>{pidOptions.map(x=><option key={x.pid} value={x.pid}>{x.farm} · {x.variety}</option>)}</datalist><small>Pilih dari Master Paddock atau ketik bebas (mis. JALAN UTAMA, CAMP, NURSERY) untuk pekerjaan di luar paddock.</small></label>
             <MonthlyActivitySmartSearch options={activityChoices} value={info.line.activityId} disabled={busy} onSelect={id=>patchLine(info.line.id,{activityId:id})}/>
             <label><span>Shift Rencana WO</span><select value={info.line.plannedShift||'1'} onChange={e=>patchLine(info.line.id,{plannedShift:e.target.value})}><option value="1">Shift 1</option><option value="2">Shift 2</option><option value="ALL">Semua Shift (Shift 1 & 2)</option></select><small>Semua Shift: pekerjaan dapat dilaksanakan di Shift 1 atau 2. Target tidak otomatis dikalikan dua; shift aktual ditentukan saat Daily Plan/QC.</small></label>
             <label><span>Tanggal Rencana (opsional)</span><input type="date" min={dates.start} max={dates.end} value={info.line.plannedDate||''} onChange={e=>patchLine(info.line.id,{plannedDate:e.target.value})}/><small>Isi jika WO yang sama berisi pekerjaan pada beberapa tanggal.</small></label>
@@ -262,6 +263,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
             <div className="plan-inline-info"><span>Farm <strong>{info.paddock.farm||'-'}</strong></span><span>Plant Area Total <strong>{planHa(info.paddock.plantAreaHa)}</strong></span><span>Stage <strong>{info.paddock.stage||'-'}</strong></span><span>Target <strong>{planHa(info.target)}</strong>{info.target>info.paddock.plantAreaHa&&<small className="monthly-over-area-note"> · boleh &gt; Plant Area</small>}</span></div>
             <div className="monthly-variety-selector"><div className="monthly-variety-head"><div><span className="eyebrow">VARIETAS APLIKASI</span><strong>{info.selectedVarieties.length?info.selectedVarieties.join(', '):'Pilih varietas'}</strong><small>Bisa memilih lebih dari satu varietas. Target plan tidak dibatasi oleh luas plant.</small></div>{info.varietyOptions.length>1&&<div className="row-actions"><button type="button" onClick={()=>selectAllVarieties(info.line.id,info.varietyOptions.map(x=>x.variety))}>Pilih Semua</button><button type="button" onClick={()=>clearVarieties(info.line.id)}>Kosongkan</button></div>}</div><div className="monthly-variety-chips">{info.varietyOptions.map(option=>{const selected=info.selectedVarieties.includes(option.variety);return <button type="button" key={option.variety} className={'monthly-variety-chip '+(selected?'selected':'')} aria-pressed={selected} onClick={()=>toggleVariety(info.line.id,option.variety,info.varietyOptions.map(x=>x.variety))}><span>{selected?'✓':'+'}</span><strong>{option.variety}</strong><small>{planHa(option.areaHa)}</small></button>})}{!info.varietyOptions.length&&<span className="muted">Varietas belum tersedia pada Master Paddock.</span>}</div>{info.selectedVarieties.length>0&&<div className="monthly-selected-variety-total">Luas varietas dipilih <strong>{planHa(info.selectedPlantArea)}</strong>{info.target>info.selectedPlantArea&&<span>Target lebih besar dari luas varietas dipilih tetap diperbolehkan.</span>}</div>}</div>
           </>}
+          {info.isOutsidePaddock&&<div className="plan-inline-info monthly-outside-paddock-info"><span>Status <strong className="monthly-outside-paddock-text">Luar Master Paddock</strong></span><span>Lokasi / PID <strong>{info.pidValue}</strong></span><span>Farm <strong>{draft.farm||'-'}</strong></span><span>Target <strong>{planHa(info.target)}</strong></span><small className="monthly-outside-paddock-note">PID di luar Master Paddock tetap dapat disimpan tanpa varietas dan tetap terhubung ke Daily Plan &amp; Actual Plan.</small></div>}
           {info.activity&&<div className="plan-material-mini"><strong>{info.activity.description}</strong><span>WO {info.line.woNumber||'(belum diisi)'} · Shift Rencana {info.line.plannedShift||'1'} · Operation {info.operationCode||'belum dipetakan'} · CoA {info.coaCode||'belum dipetakan'}</span><span>{info.materials.length} material · target {planHa(info.target)}</span>{info.materials.map(m=><small key={m.material}>{m.material}: {m.dosePerHa} {m.unit}/Ha → <b>{m.totalMaterial.toLocaleString('id-ID',{maximumFractionDigits:4})} {m.unit}</b></small>)}</div>}
         </div>)}</div>
         <div className="monthly-add-work-footer"><button type="button" className="monthly-add-work-button" onClick={()=>addPaddockForWork(draft.lines[draft.lines.length-1])}><span>＋</span><strong>Tambah Paddock dengan WO yang sama</strong><small>WO, activity, shift dan tanggal mengikuti baris terakhir dan dapat disesuaikan.</small></button><button type="button" className="monthly-add-work-button" onClick={()=>addLine()}><span>＋</span><strong>Tambah Pekerjaan</strong><small>Tambahkan PID / Activity berikutnya</small></button></div>

@@ -1675,3 +1675,54 @@ html[data-contrast="high"] .monthly-edit-activity-meta > span > b {
   color: #000000 !important;
 }
 
+/* --- Outside-Paddock (Luar Master Paddock) Badges & Notice --- */
+.monthly-outside-paddock-badge,
+.monthly-card-outside-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.monthly-outside-paddock-info {
+  border: 1px solid #f59e0b !important;
+  background: #fffbeb !important;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.monthly-outside-paddock-text {
+  color: #92400e;
+}
+
+.monthly-outside-paddock-note {
+  flex: 1 1 100%;
+  font-size: 11.5px;
+  color: #78350f;
+  line-height: 1.4;
+}
+
+html[data-contrast="high"] .monthly-outside-paddock-badge,
+html[data-contrast="high"] .monthly-card-outside-pill,
+html[data-contrast="high"] .monthly-outside-paddock-info {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+}
+
+html[data-contrast="high"] .monthly-outside-paddock-text,
+html[data-contrast="high"] .monthly-outside-paddock-note {
+  color: #000000 !important;
+}
+
+
