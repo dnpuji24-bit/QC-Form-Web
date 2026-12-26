@@ -144,6 +144,14 @@
         { "fieldPath": "department", "order": "ASCENDING" },
         { "fieldPath": "operationCode", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "foreman_work_recaps",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerUid", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

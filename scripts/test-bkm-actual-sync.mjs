@@ -314,3 +314,97 @@ test('Daily Plan keeps open Monthly Plan selectable when linked BKM Actuals are 
   assert.match(src,/resolveActualQuantity\(/,`${file} must use resolveActualQuantity`)
  }
 })
+
+test('BKM Data Rekap date-range filter, inputter account resolution, sorting, and composite index',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {resolve}=await import('node:path')
+ const {normalizeBkmDateRange,resolveBkmInputterAccount,sortBkmRecapsForList}=await import('../src/bkmActualSync.mjs')
+
+ // Date range validation
+ assert.deepEqual(normalizeBkmDateRange('2026-12-20'),{valid:true,from:'2026-12-20',to:'2026-12-20',error:''})
+ assert.deepEqual(normalizeBkmDateRange('2026-12-01','2026-12-26'),{valid:true,from:'2026-12-01',to:'2026-12-26',error:''})
+ assert.equal(normalizeBkmDateRange('2026-12-27','2026-12-01').valid,false)
+ assert.match(normalizeBkmDateRange('2026-12-27','2026-12-01').error,/tidak boleh lebih besar/)
+ assert.equal(normalizeBkmDateRange('26-12-2026','2026-12-26').valid,false)
+ assert.equal(normalizeBkmDateRange('','2026-12-26').valid,false)
+
+ // Inputter account resolution fallbacks
+ assert.deepEqual(
+  resolveBkmInputterAccount({ownerUid:'u12345678',profile:{fullName:'Budi Santoso',username:'budi_asisten',email:'budi@test.id',role:'asisten'}}),
+  {label:'Budi Santoso',username:'budi_asisten',role:'Asisten'},
+ )
+ assert.deepEqual(
+  resolveBkmInputterAccount({ownerUid:'u12345678',profile:{username:'owner_unm',email:'owner@test.id',role:'owner'}}),
+  {label:'owner_unm',username:'',role:'Owner'},
+ )
+ assert.deepEqual(
+  resolveBkmInputterAccount({ownerUid:'u12345678',profile:{fullName:'Siti',email:'siti@test.id',role:'mandor_spraying'}}),
+  {label:'Siti',username:'siti@test.id',role:'Mandor Spraying'},
+ )
+ assert.deepEqual(
+  resolveBkmInputterAccount({ownerUid:'u12345678',profile:{email:'akun@test.id'}}),
+  {label:'akun@test.id',username:'',role:''},
+ )
+ assert.deepEqual(
+  resolveBkmInputterAccount({ownerUid:'u12345678',profile:null,fallbackUsername:'synced_user'}),
+  {label:'synced_user',username:'',role:''},
+ )
+ assert.deepEqual(
+  resolveBkmInputterAccount({ownerUid:'abcdef123456',profile:null}),
+  {label:'UID abcdef12',username:'',role:''},
+ )
+
+ // Stored doc fallback (non-Owner viewer without users/{uid} read access)
+ assert.deepEqual(
+  resolveBkmInputterAccount({ownerUid:'other99999',profile:{fullName:'Budi Santoso',username:'budi_asisten',role:'asisten'}}),
+  {label:'Budi Santoso',username:'budi_asisten',role:'Asisten'},
+ )
+
+ // Sorting: date DESC, company ASC, numeric number ASC
+ const sorted=sortBkmRecapsForList([
+  {id:'1',date:'2026-12-20',company:'GPA',number:'BKM-10'},
+  {id:'2',date:'2026-12-25',company:'MNM',number:'BKM-2'},
+  {id:'3',date:'2026-12-25',company:'GPA',number:'BKM-10'},
+  {id:'4',date:'2026-12-25',company:'GPA',number:'BKM-2'},
+ ])
+ assert.deepEqual(sorted.map(x=>x.id),['4','3','2','1'])
+
+ // Static contracts
+ const root=resolve(new URL('..',import.meta.url).pathname)
+ const read=p=>readFileSync(resolve(root,p),'utf8')
+ const ws=read('src/BkmWorkspace.tsx')
+ assert.match(ws,/Dari Tanggal/)
+ assert.match(ws,/Sampai Tanggal/)
+ assert.match(ws,/Diinput Oleh/)
+ assert.match(ws,/bkm-inputter-cell/)
+ assert.match(ws,/Hari ini/)
+ assert.match(ws,/7 Hari/)
+ assert.match(ws,/Bulan ini/)
+ assert.match(ws,/isForeignRecap/)
+ assert.match(ws,/canCreateOrEditBkm/)
+ assert.match(ws,/mode hanya-baca/)
+
+ const fsSrc=read('src/bkmFirestore.ts')
+ assert.match(fsSrc,/getUserProfileDoc/)
+ assert.match(fsSrc,/where\('date','>=',from\)/)
+ assert.match(fsSrc,/where\('date','<=',to\)/)
+ assert.match(fsSrc,/inputtedBy:/)
+ assert.match(fsSrc,/inputtedByUsername:/)
+ assert.match(fsSrc,/inputtedByRole:/)
+ assert.match(fsSrc,/storedProfile/)
+
+ const rulesSrc=read('firestore.rules')
+ assert.match(rulesSrc,/allow get, list: if bkmView\(\);/)
+ assert.match(rulesSrc,/allow update: if bkmEdit\(\) && validBkmSnapshot\(\)\s*&& \(role\(\) == 'owner' \|\| resource\.data\.ownerUid == request\.auth\.uid\)/)
+ assert.match(rulesSrc,/'inputtedBy','inputtedByUsername','inputtedByRole'/)
+
+ const indexes=JSON.parse(read('firestore.indexes.json'))
+ const hasBkmIndex=indexes.indexes.some(idx=>
+  idx.collectionGroup==='foreman_work_recaps'
+  && idx.fields?.length===2
+  && idx.fields[0].fieldPath==='ownerUid'
+  && idx.fields[1].fieldPath==='date',
+ )
+ assert.equal(hasBkmIndex,true,'firestore.indexes.json must include foreman_work_recaps (ownerUid, date) index')
+})
+

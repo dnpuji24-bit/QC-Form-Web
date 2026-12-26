@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing'
-import {doc,setDoc,getDoc,updateDoc,deleteDoc,serverTimestamp} from 'firebase/firestore'
+import {doc,setDoc,getDoc,getDocs,collection,query,where,updateDoc,deleteDoc,serverTimestamp} from 'firebase/firestore'
 import {runQcReportCorrection} from '../src/qcOwnerFertilizerFirestore.mjs'
 import {archiveQcReportInFirestore} from '../src/qcReportArchiveFirestore.mjs'
 const env=await initializeTestEnvironment({projectId:'demo-qc-bkm',firestore:{host:'127.0.0.1',port:8085,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}})
@@ -23,16 +23,31 @@ try{
   })
  })
  const db=(uid,email)=>env.authenticatedContext(uid,email?{email}:undefined).firestore()
+ const unauthDb=env.unauthenticatedContext().firestore()
  const ref=(uid,id='recap1')=>doc(db(uid),'foreman_work_recaps',id)
  const data=uid=>({schemaVersion:1,ownerUid:uid,revision:1,date:'2026-11-27',company:'GPA',division:'UnM',number:'',rows:[{bkm:'',filterWo:'',candidate:{pid:'J-012'}}],createdAt:serverTimestamp(),updatedAt:serverTimestamp()})
  await assertSucceeds(setDoc(ref('asisten1'),data('asisten1')))
  await assertSucceeds(getDoc(ref('asisten1')))
  await assertSucceeds(getDoc(ref('owner1')))
- await assertFails(getDoc(ref('asisten2')))
+ // Cross-role read visibility: approved roles with data_plan_actual view/edit can read & list other accounts' recaps.
+ await assertSucceeds(getDoc(ref('asisten2')))
+ await assertSucceeds(getDocs(query(collection(db('asisten2'),'foreman_work_recaps'),where('date','==','2026-11-27'))))
+ await assertSucceeds(getDoc(ref('manager1')))
+ await assertSucceeds(getDocs(query(collection(db('manager1'),'foreman_work_recaps'),where('date','==','2026-11-27'))))
+ // Unauthorized role and unauthenticated context remain blocked.
  await assertFails(getDoc(ref('mandor1')))
+ await assertFails(getDocs(query(collection(db('mandor1'),'foreman_work_recaps'),where('date','==','2026-11-27'))))
+ await assertFails(getDoc(doc(unauthDb,'foreman_work_recaps','recap1')))
+ // Write/update ownership remains locked to creator or owner.
  await assertFails(setDoc(ref('manager1','recap2'),data('manager1')))
+ await assertFails(updateDoc(ref('manager1'),{revision:2,number:'hijack-mgr',updatedAt:serverTimestamp()}))
+ await assertFails(updateDoc(ref('asisten2'),{revision:2,number:'hijack-as2',updatedAt:serverTimestamp()}))
  await assertFails(setDoc(ref('asisten2','recap2'),data('asisten1')))
  await assertFails(updateDoc(ref('asisten1'),{revision:2,ownerUid:'asisten2',updatedAt:serverTimestamp()}))
+ // Optional inputter snapshot metadata validation.
+ await assertSucceeds(setDoc(ref('asisten1','recap_meta'),{...data('asisten1'),inputtedBy:'Budi Santoso',inputtedByUsername:'budi_asisten',inputtedByRole:'asisten'}))
+ await assertFails(setDoc(ref('asisten1','recap_meta_bad_name'),{...data('asisten1'),inputtedBy:'x'.repeat(121)}))
+ await assertFails(setDoc(ref('asisten1','recap_meta_bad_role'),{...data('asisten1'),inputtedByRole:'r'.repeat(61)}))
  await assertSucceeds(updateDoc(ref('owner1'),{revision:2,number:'BKM-1',updatedAt:serverTimestamp()}))
  await assertFails(updateDoc(ref('asisten1'),{revision:2,number:'stale',updatedAt:serverTimestamp()}))
  await assertFails(deleteDoc(ref('owner1')))

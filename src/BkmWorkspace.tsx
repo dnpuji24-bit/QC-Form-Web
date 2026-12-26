@@ -41,6 +41,12 @@ function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|
  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }
 const today=()=>witToday()
+function shiftIsoDate(baseIso:string,deltaDays:number){
+ const d=new Date(baseIso+'T00:00:00Z')
+ if(Number.isNaN(d.getTime()))return baseIso
+ d.setUTCDate(d.getUTCDate()+deltaDays)
+ return d.toISOString().slice(0,10)
+}
 const makeRowKey=()=>((globalThis.crypto?.randomUUID?.()||'r_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)).replace(/[^A-Za-z0-9_-]/g,'').slice(0,24))
 const blank=(extraCount=0):BkmInputRow=>({rowKey:makeRowKey(),filterWo:'',candidate:null,bkm:'',shift:'',note:'',extra:Array(extraCount).fill(''),hiManual:true,hiOverride:null,hkOverride:null,operationFields:{}})
 const initial=(format?:BkmGlobalFormat):BkmDocument=>{
@@ -471,6 +477,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [loadedDate,setLoadedDate]=useState('')
  const [loadedAt,setLoadedAt]=useState('')
  const [saved,setSaved]=useState<BkmDocument[]>([])
+ const [filterDateFrom,setFilterDateFrom]=useState(()=>report.date||today())
+ const [filterDateTo,setFilterDateTo]=useState(()=>report.date||today())
  const [view,setView]=useState<'input'|'data'|'preview'>('input')
  const [sheetTitle,setSheetTitle]=useState(()=>report.sheetTitle||globalFormat.sheetTitle||'REKAP BUKU KERJA MANDOR')
  const [pdfLayout,setPdfLayout]=useState<BkmPdfLayoutConfig>(()=>globalFormat.pdfLayout)
@@ -522,7 +530,9 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  useEffect(()=>()=>{if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)},[])
  const [error,setError]=useState('')
  const requestId=useRef(0)
- const editable=canEditAccess(user,'data_plan_actual')
+ const canCreateOrEditBkm=canEditAccess(user,'data_plan_actual')
+ const isForeignRecap=Boolean(report.id&&report.ownerUid&&report.ownerUid!==uid&&user.role!=='owner')
+ const editable=canCreateOrEditBkm&&!isForeignRecap
  const [online,setOnline]=useState(()=>navigator.onLine)
  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[])
  const serverAvailable=online&&!offlineOnly
@@ -680,6 +690,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    [key]:value,
    ...(key==='date'||key==='company'?{
     id:'',revision:0,actualSync:undefined,operationTotal:undefined,
+    ownerUid:undefined,inputtedByLabel:undefined,inputtedByUsername:undefined,inputtedByRole:undefined,
     rows:Array.from({length:10},()=>blank(globalFormat.operationColumns.length)),
     operationColumns:[...globalFormat.operationColumns],
     materialColumns:[...globalFormat.materialColumns],
@@ -687,7 +698,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    }:{}),
   }))
   if(key==='date'||key==='company')setDirtySinceSync(false)
-  if(key==='date'){requestId.current++;setBusy(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('');setSaved([])}
+  if(key==='date'){requestId.current++;setBusy(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('')}
  }
  function patch(i:number,rowPatch:Partial<BkmInputRow>){
   markDirty()
@@ -818,20 +829,33 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    setSyncingActual(false);setBusy(false)
   }
  }
- async function showSaved(){
+ async function showSaved(from=filterDateFrom,to=filterDateTo){
   if(!serverAvailable){setError('Data Rekap server membutuhkan koneksi.');return}
+  if(!from||!to){setError('Pilih Tanggal Dari dan Tanggal Sampai.');return}
+  if(from>to){setError('Tanggal Dari tidak boleh lebih besar dari Tanggal Sampai.');return}
   setView('data');setBusy(true);setError('')
-  try{setSaved(await listBkm(report.date))}
+  try{setSaved(await listBkm(from,to))}
   catch(e){setError(e instanceof Error?e.message:'Data Rekap belum dapat dibaca.')}
   finally{setBusy(false)}
  }
+ function applyDatePreset(preset:'today'|'7d'|'month'){
+  const end=today()
+  const start=preset==='today'?end:preset==='7d'?shiftIsoDate(end,-6):end.slice(0,7)+'-01'
+  setFilterDateFrom(start)
+  setFilterDateTo(end)
+  void showSaved(start,end)
+ }
  function openSaved(doc:BkmDocument){
   const rows=ensureBkmRowKeys(doc.rows)
+  const foreign=Boolean(doc.id&&doc.ownerUid&&doc.ownerUid!==uid&&user.role!=='owner')
   setReport({...doc,rows})
   if(doc.sheetTitle)setSheetTitle(doc.sheetTitle)
   setDirtySinceSync(false)
   setView('input')
-  setCandidates([]);setLoadedDate('');setMessage('Snapshot tersimpan dibuka. Muat sumber bila ingin memperbarui angka.')
+  setCandidates([]);setLoadedDate('')
+  setMessage(foreign
+   ?`Rekap milik ${doc.inputtedByLabel||'akun lain'} dibuka dalam mode hanya-baca (dapat dilihat, dicetak PDF, dan diekspor Excel).`
+   :'Snapshot tersimpan dibuka. Muat sumber bila ingin memperbarui angka.')
  }
  function editMaterial(i:number,patch:Partial<BkmMaterialEntry>){
   markDirty()
@@ -930,7 +954,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    setPdfBusy(false)
   }
  }
- const savedPager=useProgressiveRows(saved,{getId:d=>d.id,resetKey:report.date})
+ const savedPager=useProgressiveRows(saved,{getId:d=>d.id,resetKey:`${filterDateFrom}|${filterDateTo}`})
+ const activeRangeLabel=filterDateFrom===filterDateTo?filterDateFrom:`${filterDateFrom} s/d ${filterDateTo}`
  return <section className="bkm-workspace">
   {noticeHolder}
   {!serverAvailable&&<Alert type="warning" showIcon title="Mode offline · Rekap BKM aktif memakai draft & antrean lokal" description="Draft tetap dapat diedit, diekspor, dicetak, dan disimpan ke antrean kirim otomatis untuk dikirim saat sinyal kembali. Pengiriman ke Actual Plan memerlukan koneksi online."/>}
@@ -939,6 +964,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     <div className="bkm-eyebrow-row">
      <span className="bkm-eyebrow-pill">DATA UnM · REKAP BKM</span>
      <span className="bkm-count-badge">{selected.length} pekerjaan · {report.date}</span>
+     {report.id&&report.inputtedByLabel&&<span className="bkm-count-badge">Diinput: {report.inputtedByLabel}</span>}
      {report.actualSync&&<span className={'bkm-sync-badge '+(hasPendingSync?'pending':'synced')}>
       {hasPendingSync?`Actual (${report.actualSync.syncedCount}) · Belum dikirim`:`Actual tersinkron (${report.actualSync.syncedCount})`}
      </span>}
@@ -967,23 +993,44 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   {view==='data'?<div className="bkm-data-panel">
    <div className="bkm-data-toolbar">
     <div className="bkm-data-toolbar-controls">
-     <label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label>
-     <button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={busy} onClick={()=>void showSaved()}>{busy?'Memuat…':'Cari rekap'}</button>
+     <label>Dari Tanggal <input type="date" aria-label="Dari Tanggal" disabled={busy} value={filterDateFrom} max={filterDateTo||undefined} onChange={e=>setFilterDateFrom(e.target.value)}/></label>
+     <label>Sampai Tanggal <input type="date" aria-label="Sampai Tanggal" disabled={busy} value={filterDateTo} min={filterDateFrom||undefined} onChange={e=>setFilterDateTo(e.target.value)}/></label>
+     <button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={busy} onClick={()=>void showSaved(filterDateFrom,filterDateTo)}>{busy?'Memuat…':'Cari rekap'}</button>
     </div>
-    <span className="bkm-count-badge">{saved.length} rekap ditemukan</span>
+    <div className="bkm-data-toolbar-meta">
+     <div className="bkm-data-presets" role="group" aria-label="Pilih rentang tanggal cepat">
+      <button type="button" className="bkm-data-preset-btn" disabled={busy} onClick={()=>applyDatePreset('today')}>Hari ini</button>
+      <button type="button" className="bkm-data-preset-btn" disabled={busy} onClick={()=>applyDatePreset('7d')}>7 Hari</button>
+      <button type="button" className="bkm-data-preset-btn" disabled={busy} onClick={()=>applyDatePreset('month')}>Bulan ini</button>
+     </div>
+     <span className="bkm-count-badge">{saved.length} rekap ditemukan</span>
+    </div>
    </div>
    <div className="bkm-data-table-wrap">
     <table className="bkm-data-table">
-     <thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Pekerjaan</th><th>Actual Plan</th><th>Aksi</th></tr></thead>
-     <tbody>{busy&&!saved.length?<TableSkeletonRows columns={7} rows={5}/>:savedPager.visibleRows.map(d=><tr key={d.id}><td>{d.number||'—'}</td><td><strong>{d.company}</strong></td><td>{d.division}</td><td>{d.date}</td><td>{actualRows(d).length}</td><td>{d.actualSync?<span className="bkm-sync-badge synced">Terkirim ({d.actualSync.syncedCount})</span>:<span className="bkm-sync-badge">Belum dikirim</span>}</td><td><button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={()=>openSaved(d)}>Buka</button></td></tr>)}</tbody>
+     <thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Diinput Oleh</th><th>Pekerjaan</th><th>Actual Plan</th><th>Aksi</th></tr></thead>
+     <tbody>{busy&&!saved.length?<TableSkeletonRows columns={8} rows={5}/>:savedPager.visibleRows.map(d=>{
+      const subParts=[d.inputtedByUsername?`@${d.inputtedByUsername}`:'',d.inputtedByRole||''].filter(Boolean)
+      return <tr key={d.id}>
+       <td>{d.number||'—'}</td>
+       <td><strong>{d.company}</strong></td>
+       <td>{d.division}</td>
+       <td>{d.date}</td>
+       <td><div className="bkm-inputter-cell"><strong>{d.inputtedByLabel||'—'}</strong>{subParts.length>0&&<small>{subParts.join(' · ')}</small>}</div></td>
+       <td>{actualRows(d).length}</td>
+       <td>{d.actualSync?<span className="bkm-sync-badge synced">Terkirim ({d.actualSync.syncedCount})</span>:<span className="bkm-sync-badge">Belum dikirim</span>}</td>
+       <td><button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={()=>openSaved(d)}>Buka</button></td>
+      </tr>
+     })}</tbody>
     </table>
    </div>
-   {!saved.length&&!busy&&<p className="bkm-empty-state">Belum ada rekap yang ditampilkan pada tanggal ini.</p>}
+   {!saved.length&&!busy&&<p className="bkm-empty-state">Belum ada rekap yang ditampilkan untuk {activeRangeLabel}.</p>}
    <TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/>
   </div>:view==='preview'?<Paper report={report} sheetTitle={sheetTitle} pdfLayout={pdfLayout} onPdfLayoutChange={updatePdfLayout} onResetLayout={resetPdfLayout} pdfBusy={pdfBusy} onDownloadPdf={el=>void exportDirectPdf(el)} onPrintBrowser={printBrowserWithLayout} onEditMaterial={editable&&!busy?()=>{
    focusMaterial.current=true
    setView('input')
-  }:undefined}/>:<>
+   }:undefined}/>:<>
+   {isForeignRecap&&<Alert type="info" showIcon title={`Mode hanya-baca · Rekap milik ${report.inputtedByLabel||'akun lain'}`} description="Anda dapat melihat isi rekap, membuka Preview PDF, mencetak, dan mengekspor Excel. Hanya pembuat rekap atau Owner yang dapat mengubah, menyimpan, atau mengirim ulang ke Actual Plan." action={canCreateOrEditBkm?<Button size="small" className="bkm-secondary-cta ux-bounce-glass" disabled={busy} onClick={()=>{setReport(initial(globalFormat));setDirtySinceSync(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('')}}>Rekap baru</Button>:undefined}/>}
    <div className="bkm-sheet-title-wrap">
     <h2 className="prd-sr-only">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2>
     <Input variant="borderless" className="bkm-sheet-title bkm-sheet-title-input" aria-label="Judul Rekap BKM" disabled={busy||!editable} maxLength={120} value={sheetTitle} onChange={e=>setSheetTitle(e.target.value)} onBlur={()=>{const next=(sheetTitle.trim()||'REKAP BUKU KERJA MANDOR');if(next!==sheetTitle)setSheetTitle(next);if(next!==globalFormat.sheetTitle)persistGlobalFormat({sheetTitle:next,operationColumns,materialColumns,pdfLayout},false)}} placeholder="REKAP BUKU KERJA MANDOR"/>
@@ -996,16 +1043,16 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     <div className={'bkm-kpi-card ux-bounce-glass '+(report.actualSync?(hasPendingSync?'is-warn':'is-positive'):'')}><span>Status Actual Plan</span><strong>{report.actualSync?(hasPendingSync?'Perlu Kirim Ulang':'Terkirim'):'Belum Dikirim'}</strong><small>{report.actualSync?`${report.actualSync.syncedCount} baris aktif`:'Klik Kirim ke Actual Plan'}</small></div>
    </div>
    <div className="bkm-header-fields">
-    <label>No <Input disabled={busy} value={report.number} maxLength={120} onChange={e=>patchHeader('number',e.target.value)} placeholder="Opsional"/></label>
-    <label>PT <Select disabled={busy} showSearch value={report.company||undefined} placeholder="Pilih PT" options={[...new Set([...companies,report.company].filter(Boolean))].map(value=>({value,label:value}))} onChange={v=>patchHeader('company',v)}/></label>
-    <label>Divisi <Input disabled={busy} value={report.division} maxLength={120} onChange={e=>patchHeader('division',e.target.value)}/></label>
-    <label>Tanggal <input type="date" disabled={busy} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label>
+    <label>No <Input disabled={busy||!editable} value={report.number} maxLength={120} onChange={e=>patchHeader('number',e.target.value)} placeholder="Opsional"/></label>
+    <label>PT <Select disabled={busy||!editable} showSearch value={report.company||undefined} placeholder="Pilih PT" options={[...new Set([...companies,report.company].filter(Boolean))].map(value=>({value,label:value}))} onChange={v=>patchHeader('company',v)}/></label>
+    <label>Divisi <Input disabled={busy||!editable} value={report.division} maxLength={120} onChange={e=>patchHeader('division',e.target.value)}/></label>
+    <label>Tanggal <input type="date" disabled={busy||!editable} value={report.date} onChange={e=>patchHeader('date',e.target.value)}/></label>
    </div>
    <div className="bkm-toolbar bkm-input-toolbar">
     <div className="bkm-input-actions">
-     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy} loading={busy&&!saving&&!syncingActual} onClick={()=>void load()}><span className="bkm-desktop-label">Muat sumber tanggal</span><span className="bkm-mobile-label">Muat sumber</span></Button>
+     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy||!editable} loading={busy&&!saving&&!syncingActual} onClick={()=>void load()}><span className="bkm-desktop-label">Muat sumber tanggal</span><span className="bkm-mobile-label">Muat sumber</span></Button>
      <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Simpan draft lokal" disabled={busy||!editable} onClick={localSave}><span className="bkm-desktop-label">Simpan draft lokal</span><span className="bkm-mobile-label">Draft lokal</span></Button>
-     <Tooltip title={saving?'Sedang menyimpan':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':!serverAvailable?'Offline: masuk antrean kirim otomatis':'Simpan Rekap BKM (belum memposting ke Actual Plan)'}><span><Button className={'bkm-icon-button bkm-save-button ux-bounce-glass'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
+     <Tooltip title={saving?'Sedang menyimpan':isForeignRecap?'Hanya pembuat rekap atau Owner yang dapat mengubah rekap ini':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':!serverAvailable?'Offline: masuk antrean kirim otomatis':'Simpan Rekap BKM (belum memposting ke Actual Plan)'}><span><Button className={'bkm-icon-button bkm-save-button ux-bounce-glass'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
      <Button className="bkm-sync-actual-btn ux-bounce-glass" type="primary" icon={<ToolbarIcon name="send"/>} loading={syncingActual} disabled={!canSyncActual} onClick={openSyncConfirm}>
       {report.actualSync?'Perbarui Actual Plan':'Kirim ke Actual Plan'}
      </Button>
@@ -1122,8 +1169,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    <div className="bkm-toolbar bkm-table-footer-bar">
     <Button className="bkm-secondary-cta ux-bounce-glass" disabled={!editable||report.rows.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,rows:[...old.rows,blank(operationColumns.length)]}))}}>+ Tambah baris</Button>
     <Button className="bkm-secondary-cta ux-bounce-glass" disabled={!editable||report.rows.length<=1} onClick={()=>{const last=report.rows.at(-1);if(!last||(!bkmOperationCandidate(last,report.company)&&!bkmOperationIncomplete(last,report.company))||window.confirm('Hapus isian pada baris terakhir?')){markDirty();setReport(old=>({...old,rows:old.rows.slice(0,-1)}))}}}>Hapus baris terakhir</Button>
-    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Buat rekap baru? Format kolom & draft lokal tetap tersimpan.')){setReport(initial(globalFormat));setDirtySinceSync(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('')}}}>Rekap baru</Button>
-    <Input style={{width:180}} value={newOpColumn} onChange={e=>setNewOpColumn(e.target.value)} maxLength={60} placeholder="Kolom tambahan Operation"/>
+    <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!canCreateOrEditBkm} onClick={()=>{if(window.confirm('Buat rekap baru? Format kolom & draft lokal tetap tersimpan.')){setReport(initial(globalFormat));setDirtySinceSync(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('')}}}>Rekap baru</Button>
+    <Input style={{width:180}} disabled={busy||!editable} value={newOpColumn} onChange={e=>setNewOpColumn(e.target.value)} maxLength={60} placeholder="Kolom tambahan Operation"/>
     <Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newOpColumn.trim()||operationColumns.length>=8||[...opHeaders,...operationColumns,'Aksi'].some(v=>v.toLowerCase()===newOpColumn.trim().toLowerCase())} onClick={addOperationColumn}>+ Tambah kolom Operation</Button>
    </div>
    <datalist id="bkm-master-materials">{materialDatalistOptions.map((name,i)=><option key={i} value={name}/>)}</datalist>
@@ -1206,7 +1253,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     </div></td>
     <td className="bkm-auto bkm-add-col-td"/>
    </tr>})}</tbody></table></div>
-   <div className="bkm-toolbar bkm-table-footer-bar bkm-material-footer"><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}}>+ Tambah baris Material</Button><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan data dari Pengambilan Material & hitung ulang HI/SHI?')){markDirty();setReport(old=>({...old,materialEntries:withdrawalMaterialGrid(old)}))}}}>Ambil Material dari Pengambilan</Button><Input style={{width:180}} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
+   <div className="bkm-toolbar bkm-table-footer-bar bkm-material-footer"><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||gridMaterials.length>=100} onClick={()=>{markDirty();setReport(old=>({...old,materialEntries:[...materialGrid(old),blankMaterial(old.materialColumns?.length||0)]}))}}>+ Tambah baris Material</Button><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable} onClick={()=>{if(window.confirm('Ganti isian Material dengan data dari Pengambilan Material & hitung ulang HI/SHI?')){markDirty();setReport(old=>({...old,materialEntries:withdrawalMaterialGrid(old)}))}}}>Ambil Material dari Pengambilan</Button><Input style={{width:180}} disabled={busy||!editable} value={newColumn} onChange={e=>setNewColumn(e.target.value)} maxLength={60} placeholder="Nama kolom tambahan"/><Button className="bkm-secondary-cta ux-bounce-glass" disabled={busy||!editable||!newColumn.trim()||materialColumns.length>=8||[...matHeaders,...materialColumns,'Aksi'].some(v=>v.toLowerCase()===newColumn.trim().toLowerCase())} onClick={addMaterialColumn}>+ Tambah kolom</Button></div>
    {!validMaterials&&<Alert type="warning" title="Lengkapi Paddock, Nama Material dan UoM pada setiap baris Material yang diisi."/>}
   </>}
   <Modal open={syncModalOpen} title={report.actualSync?'Perbarui Actual Plan dari Rekap BKM':'Kirim Rekap BKM ke Actual Plan'} onCancel={()=>{if(!syncingActual)setSyncModalOpen(false)}} onOk={()=>void executeSyncActual()} okText={syncingActual?'Mengirim…':(report.actualSync?'Perbarui Actual Plan':'Kirim ke Actual Plan')} cancelText="Batal" confirmLoading={syncingActual} okButtonProps={{disabled:!syncPreview.entries.length&&!syncPreview.toSoftDelete.length}}>

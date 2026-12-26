@@ -1270,7 +1270,7 @@ service cloud.firestore {
     }
     function validBkmSnapshot() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['schemaVersion','ownerUid','revision','date','company','division','number','rows','operationColumns','materialEntries','materialColumns','operationTotal','sheetTitle','actualSync','createdAt','updatedAt'])
+      return d.keys().hasOnly(['schemaVersion','ownerUid','revision','date','company','division','number','rows','operationColumns','materialEntries','materialColumns','operationTotal','sheetTitle','actualSync','inputtedBy','inputtedByUsername','inputtedByRole','createdAt','updatedAt'])
         && d.keys().hasAll(['schemaVersion','ownerUid','revision','date','company','division','number','rows','createdAt','updatedAt'])
         && d.schemaVersion == 1 && d.ownerUid is string
         && d.revision is int && d.revision > 0
@@ -1287,6 +1287,9 @@ service cloud.firestore {
         && (!d.keys().hasAny(['operationTotal']) || validBkmTotal(d.operationTotal))
         && (!d.keys().hasAny(['sheetTitle']) || (d.sheetTitle is string && d.sheetTitle.size() <= 120))
         && (!d.keys().hasAny(['actualSync']) || validBkmActualSync(d.actualSync))
+        && (!d.keys().hasAny(['inputtedBy']) || (d.inputtedBy is string && d.inputtedBy.size() <= 120))
+        && (!d.keys().hasAny(['inputtedByUsername']) || (d.inputtedByUsername is string && d.inputtedByUsername.size() <= 120))
+        && (!d.keys().hasAny(['inputtedByRole']) || (d.inputtedByRole is string && d.inputtedByRole.size() <= 60))
         && d.updatedAt == request.time;
     }
     function validBkmTotal(value) {
@@ -1323,7 +1326,7 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
     match /foreman_work_recaps/{reportId} {
-      allow get, list: if bkmView() && (role() == 'owner' || resource.data.ownerUid == request.auth.uid);
+      allow get, list: if bkmView();
       allow create: if bkmEdit() && validBkmSnapshot()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.revision == 1 && request.resource.data.createdAt == request.time;

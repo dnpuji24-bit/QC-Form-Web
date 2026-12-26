@@ -297,3 +297,76 @@ export function buildBkmActualPlan({
     activeIds,
   }
 }
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+const BKM_ROLE_LABELS = {
+  owner: 'Owner',
+  asisten: 'Asisten',
+  manager: 'Manager',
+  admin: 'Admin',
+  mandor_spraying: 'Mandor Spraying',
+  mandor_fertilizer: 'Mandor Fertilizer',
+}
+
+function formatBkmRole(rawRole) {
+  const value = text(rawRole)
+  if (!value) return ''
+  const lower = value.toLowerCase()
+  if (BKM_ROLE_LABELS[lower]) return BKM_ROLE_LABELS[lower]
+  return value
+    .replaceAll('_', ' ')
+    .replace(/\b\w/g, char => char.toUpperCase())
+}
+
+export function normalizeBkmDateRange(dateFrom, dateTo) {
+  const from = text(dateFrom)
+  const to = text(dateTo) || from
+  if (!ISO_DATE_RE.test(from) || !ISO_DATE_RE.test(to)) {
+    return {
+      valid: false,
+      from,
+      to,
+      error: 'Format tanggal tidak valid. Gunakan YYYY-MM-DD.',
+    }
+  }
+  if (from > to) {
+    return {
+      valid: false,
+      from,
+      to,
+      error: 'Tanggal Dari tidak boleh lebih besar dari Tanggal Sampai.',
+    }
+  }
+  return { valid: true, from, to, error: '' }
+}
+
+export function resolveBkmInputterAccount({ ownerUid = '', profile = null, fallbackUsername = '' } = {}) {
+  const uid = text(ownerUid)
+  const fullName = text(profile?.fullName)
+  const username = text(profile?.username)
+  const email = text(profile?.email)
+  const role = formatBkmRole(profile?.role)
+  const fallback = text(fallbackUsername)
+
+  const label = fullName || username || email || fallback || (uid ? `UID ${uid.slice(0, 8)}` : '—')
+  let handle = ''
+  if (username && username.toLowerCase() !== label.toLowerCase()) {
+    handle = username
+  } else if (fullName && !username && email && email.toLowerCase() !== label.toLowerCase()) {
+    handle = email
+  }
+
+  return { label, username: handle, role }
+}
+
+export function sortBkmRecapsForList(docs = []) {
+  return [...(Array.isArray(docs) ? docs : [])].sort((a, b) => {
+    const dateCmp = text(b?.date).localeCompare(text(a?.date))
+    if (dateCmp !== 0) return dateCmp
+    const companyCmp = text(a?.company).localeCompare(text(b?.company), 'id', { numeric: true })
+    if (companyCmp !== 0) return companyCmp
+    return text(a?.number).localeCompare(text(b?.number), 'id', { numeric: true })
+  })
+}
+

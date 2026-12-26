@@ -547,6 +547,62 @@
   font-weight: 600;
 }
 
+.bkm-data-toolbar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bkm-data-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bkm-data-preset-btn {
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(4, 102, 69, 0.24);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--color-primary-active, #0f4d38);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.bkm-data-preset-btn:hover:not(:disabled) {
+  background: #eefaf3;
+  border-color: var(--color-primary, #046645);
+  color: var(--color-primary, #046645);
+}
+
+.bkm-data-preset-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bkm-inputter-cell {
+  display: grid;
+  gap: 2px;
+  min-width: 130px;
+}
+
+.bkm-inputter-cell strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
+}
+
+.bkm-inputter-cell small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted, #455252);
+}
+
 .bkm-data-table-wrap {
   overflow: auto;
   border-radius: 13px;
@@ -557,7 +613,7 @@
 .bkm-data-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 680px;
+  min-width: 760px;
   font-size: 13px;
   color: var(--color-text, #0f172a);
 }
@@ -870,11 +926,17 @@ html[data-contrast="high"] .bkm-count-badge {
 }
 
 html[data-contrast="high"] .bkm-workspace .bkm-mat-match-bar,
-html[data-contrast="high"] .bkm-mat-match-pill {
+html[data-contrast="high"] .bkm-mat-match-pill,
+html[data-contrast="high"] .bkm-data-preset-btn {
   background: #ffffff !important;
   color: #000000 !important;
   border: 2px solid #000000 !important;
   box-shadow: none !important;
+}
+
+html[data-contrast="high"] .bkm-inputter-cell strong,
+html[data-contrast="high"] .bkm-inputter-cell small {
+  color: #000000 !important;
 }
 
 /* --- Print Isolation (Keep Physical Paper Authentic) --- */

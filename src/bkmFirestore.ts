@@ -6,14 +6,15 @@ import {canSyncVerifiedNativeUid} from './nativeOfflineRuntime'
 import {buildBkmCandidates,type BkmCandidate,type BkmSource} from './bkmAggregation.mjs'
 import {bkmValidQuantity,type BkmActivity,type BkmPaddock} from './bkmRealization.mjs'
 import {bkmOperationRows,bkmOperationIncomplete,operationFieldLimits,type BkmOperationFields} from './bkmOperation'
-import {buildBkmActualPlan,ensureBkmRowKeys} from './bkmActualSync.mjs'
+import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmDateRange,resolveBkmInputterAccount,sortBkmRecapsForList} from './bkmActualSync.mjs'
 import {normalizeBkmPdfLayout,type BkmPdfLayoutConfig} from './bkmPdfLayout.mjs'
 import {hasMaterial} from './bkmMaterial'
+import {getUserProfileDoc,type FirestoreUserProfile} from './userRepository'
 export type BkmInputRow={rowKey?:string;filterWo:string;candidate:BkmCandidate|null;bkm:string;shift?:string;note:string;extra?:string[];activityFilter?:string;hiOverride?:number|null;hiManual?:boolean;hkOverride?:number|null;operationFields?:Partial<BkmOperationFields>}
 export type BkmMaterialEntry={pid:string;code:string;name:string;unit:string;hi:number|null;shi:number|null;wo:string;bkm:string;note:string;extra:string[]}
 export type BkmTotalInput={uom:string;hiOverride:number|null}
 export type BkmActualSyncSummary={syncedAt:string;syncedBy:string;syncedCount:number;syncedActualIds:string[];revision:number}
-export type BkmDocument={id:string;revision:number;date:string;company:string;division:string;number:string;sheetTitle?:string;rows:BkmInputRow[];operationColumns?:string[];materialEntries?:BkmMaterialEntry[];materialColumns?:string[];operationTotal?:BkmTotalInput;actualSync?:BkmActualSyncSummary}
+export type BkmDocument={id:string;revision:number;date:string;company:string;division:string;number:string;sheetTitle?:string;rows:BkmInputRow[];operationColumns?:string[];materialEntries?:BkmMaterialEntry[];materialColumns?:string[];operationTotal?:BkmTotalInput;actualSync?:BkmActualSyncSummary;ownerUid?:string;inputtedByLabel?:string;inputtedByUsername?:string;inputtedByRole?:string}
 export type BkmFormatConfig={schemaVersion:1;sheetTitle:string;operationColumns:string[];materialColumns:string[];pdfLayout:BkmPdfLayoutConfig;updatedBy?:string}
 const COLLECTION='foreman_work_recaps'
 const FORMAT_COLLECTION='foreman_work_recap_formats'
@@ -83,13 +84,70 @@ export async function loadBkmCandidates(date:string,excludeBkmDocId=''){
  const masterPaddocks:BkmPaddock[]=paddocks.filter(d=>d.active!==false&&text(d.pid)&&text(d.companyCode)).map(d=>({pid:text(d.pid).toUpperCase(),company:text(d.companyCode).toUpperCase(),farm:text(d.farm),area:d.areaPlantedHa!=null&&Number.isFinite(Number(d.areaPlantedHa))?Number(d.areaPlantedHa):null}))
  return {masterActivities,masterPaddocks,masterMaterials:materials.filter(m=>m.active!==false).map(m=>({code:text(m.materialCode||m.materialNumber||m.noMaterial),name:text(m.materialName),unit:text(m.unit)})).filter(m=>m.name),withdrawals,bkmActuals,candidates:buildBkmCandidates({date,daily,actual,history,monthly,paddocks,materials,withdrawals,bkmActuals,excludeBkmDocId}),sourceCount:daily.length+actual.length,loadedAt:new Date().toISOString()}
 }
-export async function listBkm(date:string){
- assertDate(date)
+export async function listBkm(dateFrom:string,dateTo?:string):Promise<BkmDocument[]>{
+ const range=normalizeBkmDateRange(dateFrom,dateTo??dateFrom)
+ if(!range.valid)throw Error(range.error)
+ const {from,to}=range
  const {db,uid,user,assertUid}=await context()
  const base=collection(db,COLLECTION)
- const snap=await getDocsFromServer(user.role==='owner'?query(base,where('date','==',date),limit(200)):query(base,where('ownerUid','==',uid),where('date','==',date),limit(200)))
+ const sameDay=from===to
+ const q=sameDay
+  ?query(base,where('date','==',from),limit(300))
+  :query(base,where('date','>=',from),where('date','<=',to),limit(500))
+ const snap=await getDocsFromServer(q)
  assertUid()
- return snap.docs.map(d=>{const v=d.data();return {id:d.id,revision:Number(v.revision),date:text(v.date),company:text(v.company),division:text(v.division),number:text(v.number),sheetTitle:text(v.sheetTitle)||undefined,rows:v.rows as BkmInputRow[],operationColumns:Array.isArray(v.operationColumns)?v.operationColumns as string[]:undefined,materialEntries:Array.isArray(v.materialEntries)?v.materialEntries as BkmMaterialEntry[]:undefined,materialColumns:Array.isArray(v.materialColumns)?v.materialColumns as string[]:undefined,operationTotal:v.operationTotal as BkmTotalInput|undefined,actualSync:v.actualSync&&typeof v.actualSync==='object'?v.actualSync as BkmActualSyncSummary:undefined}}).sort((a,b)=>a.number.localeCompare(b.number,'id',{numeric:true}))
+ const docs=snap.docs
+ const profileMap=new Map<string,FirestoreUserProfile|null>()
+ profileMap.set(uid,{fullName:user.fullName,username:user.username,email:user.email,role:user.role})
+ if(user.role==='owner'){
+  const missingUids=unique(docs.map(d=>text(d.data().ownerUid))).filter(id=>!profileMap.has(id))
+  await Promise.all(missingUids.map(async ownerId=>{
+   try{
+    const pSnap=await getUserProfileDoc(ownerId,{db})
+    profileMap.set(ownerId,pSnap.exists()?pSnap.data() as FirestoreUserProfile:null)
+   }catch{
+    profileMap.set(ownerId,null)
+   }
+  }))
+  assertUid()
+ }
+ const mapped:BkmDocument[]=docs.map(d=>{
+  const v=d.data()
+  const ownerUid=text(v.ownerUid)
+  const actualSync=v.actualSync&&typeof v.actualSync==='object'?v.actualSync as BkmActualSyncSummary:undefined
+  const storedProfile:FirestoreUserProfile|null=(text(v.inputtedBy)||text(v.inputtedByUsername)||text(v.inputtedByRole))
+   ?{
+     fullName:text(v.inputtedBy)||undefined,
+     username:text(v.inputtedByUsername)||undefined,
+     role:text(v.inputtedByRole)||undefined,
+    }
+   :null
+  const account=resolveBkmInputterAccount({
+   ownerUid,
+   profile:profileMap.get(ownerUid)||storedProfile,
+   fallbackUsername:actualSync?.syncedBy,
+  })
+  return {
+   id:d.id,
+   revision:Number(v.revision),
+   date:text(v.date),
+   company:text(v.company),
+   division:text(v.division),
+   number:text(v.number),
+   sheetTitle:text(v.sheetTitle)||undefined,
+   rows:v.rows as BkmInputRow[],
+   operationColumns:Array.isArray(v.operationColumns)?v.operationColumns as string[]:undefined,
+   materialEntries:Array.isArray(v.materialEntries)?v.materialEntries as BkmMaterialEntry[]:undefined,
+   materialColumns:Array.isArray(v.materialColumns)?v.materialColumns as string[]:undefined,
+   operationTotal:v.operationTotal as BkmTotalInput|undefined,
+   actualSync,
+   ownerUid:ownerUid||undefined,
+   inputtedByLabel:account.label,
+   inputtedByUsername:account.username||undefined,
+   inputtedByRole:account.role||undefined,
+  }
+ })
+ return sortBkmRecapsForList(mapped)
 }
 export async function saveBkm(input:BkmDocument){
  assertDate(input.date)
@@ -121,6 +179,14 @@ export async function saveBkm(input:BkmDocument){
  const operationTotal=input.operationTotal
  if(operationTotal&&(!operationTotal.uom.trim()||operationTotal.uom.length>operationFieldLimits.uom||
   !bkmValidQuantity(operationTotal.hiOverride)))throw Error('Periksa satuan dan angka Total HI.')
+ const actorInputtedBy=text(user.fullName||user.username||user.email).slice(0,120)
+ const actorInputtedByUsername=text(user.username).slice(0,120)
+ const actorInputtedByRole=text(user.role).slice(0,60)
+ const actorInputterFields={
+  ...(actorInputtedBy?{inputtedBy:actorInputtedBy}:{}),
+  ...(actorInputtedByUsername?{inputtedByUsername:actorInputtedByUsername}:{}),
+  ...(actorInputtedByRole?{inputtedByRole:actorInputtedByRole}:{}),
+ }
  const sheetTitle=text(input.sheetTitle).slice(0,120)
  const reportFields={
   ...(operationColumns.length?{operationColumns}:{}),
@@ -134,22 +200,47 @@ export async function saveBkm(input:BkmDocument){
  // Rules reject any collision because revision 1 cannot update existing data.
  if(!input.id){
   assertUid()
-  await setDoc(ref,{schemaVersion:1,ownerUid:uid,revision:1,date:input.date,company:input.company.toUpperCase(),division:input.division,number:input.number,rows,...reportFields,updatedAt:serverTimestamp(),createdAt:serverTimestamp()})
+  await setDoc(ref,{schemaVersion:1,ownerUid:uid,revision:1,date:input.date,company:input.company.toUpperCase(),division:input.division,number:input.number,rows,...reportFields,...actorInputterFields,updatedAt:serverTimestamp(),createdAt:serverTimestamp()})
   assertUid()
-  return {id,revision:1,rows}
+  const account=resolveBkmInputterAccount({ownerUid:uid,profile:{fullName:user.fullName,username:user.username,email:user.email,role:user.role}})
+  return {id,revision:1,rows,ownerUid:uid,inputtedByLabel:account.label,inputtedByUsername:account.username||undefined,inputtedByRole:account.role||undefined}
  }
- const revision=await runTransaction(db,async tx=>{
+ const savedMeta=await runTransaction(db,async tx=>{
   assertUid()
   const prev=await tx.get(ref)
   if(prev.exists()&&(prev.data().ownerUid!==uid&&user.role!=='owner'||prev.data().revision!==input.revision))throw Error('Dokumen telah berubah atau bukan milik akun ini. Muat ulang Data Rekap.')
   if(!prev.exists()&&input.id)throw Error('Dokumen tidak ditemukan.')
-  const revision=(prev.exists()?Number(prev.data().revision):0)+1
-  const value={schemaVersion:1,ownerUid:prev.exists()?prev.data().ownerUid:uid,revision,date:input.date,company:input.company.toUpperCase(),division:input.division,number:input.number,rows,...reportFields,updatedAt:serverTimestamp(),createdAt:prev.exists()?prev.data().createdAt:serverTimestamp()}
+  const prevData=prev.exists()?prev.data():null
+  const ownerUid=prevData?text(prevData.ownerUid):uid
+  const revision=(prevData?Number(prevData.revision):0)+1
+  const prevInputtedBy=prevData?text(prevData.inputtedBy).slice(0,120):''
+  const prevInputtedByUsername=prevData?text(prevData.inputtedByUsername).slice(0,120):''
+  const prevInputtedByRole=prevData?text(prevData.inputtedByRole).slice(0,60):''
+  const hasPrevInputter=Boolean(prevInputtedBy||prevInputtedByUsername||prevInputtedByRole)
+  const inputterFields=hasPrevInputter
+   ?{
+     ...(prevInputtedBy?{inputtedBy:prevInputtedBy}:{}),
+     ...(prevInputtedByUsername?{inputtedByUsername:prevInputtedByUsername}:{}),
+     ...(prevInputtedByRole?{inputtedByRole:prevInputtedByRole}:{}),
+    }
+   :(ownerUid===uid?actorInputterFields:{})
+  const value={schemaVersion:1,ownerUid,revision,date:input.date,company:input.company.toUpperCase(),division:input.division,number:input.number,rows,...reportFields,...inputterFields,updatedAt:serverTimestamp(),createdAt:prevData?prevData.createdAt:serverTimestamp()}
   tx.set(ref,value)
-  return revision
+  return {revision,ownerUid,inputterFields}
  })
  assertUid()
- return {id,revision,rows}
+ return {
+  id,
+  revision:savedMeta.revision,
+  rows,
+  ownerUid:savedMeta.ownerUid||undefined,
+  ...(savedMeta.ownerUid===uid&&!input.inputtedByLabel
+   ?(() => {
+     const account=resolveBkmInputterAccount({ownerUid:uid,profile:{fullName:user.fullName,username:user.username,email:user.email,role:user.role}})
+     return {inputtedByLabel:account.label,inputtedByUsername:account.username||undefined,inputtedByRole:account.role||undefined}
+    })()
+   :{}),
+ }
 }
 
 export async function loadBkmFormat():Promise<BkmFormatConfig|null>{

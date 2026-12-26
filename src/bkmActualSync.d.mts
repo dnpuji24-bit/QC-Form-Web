@@ -77,3 +77,36 @@ export function buildBkmActualPlan(input: {
   username?: string
   existingSyncedIds?: string[]
 }): BkmActualPlanResult
+
+export type BkmDateRangeResult = {
+  valid: boolean
+  from: string
+  to: string
+  error: string
+}
+
+export function normalizeBkmDateRange(
+  dateFrom: string,
+  dateTo?: string,
+): BkmDateRangeResult
+
+export type BkmInputterAccount = {
+  label: string
+  username: string
+  role: string
+}
+
+export function resolveBkmInputterAccount(input?: {
+  ownerUid?: string
+  profile?: {
+    fullName?: unknown
+    username?: unknown
+    email?: unknown
+    role?: unknown
+  } | null
+  fallbackUsername?: string
+}): BkmInputterAccount
+
+export function sortBkmRecapsForList<T extends { date?: string; company?: string; number?: string }>(
+  docs: T[],
+): T[]

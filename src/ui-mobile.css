@@ -571,6 +571,32 @@
     gap: 6px !important;
   }
 
+  .bkm-workspace .bkm-data-toolbar-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+
+  .bkm-workspace .bkm-data-toolbar-controls > label {
+    min-width: 0;
+  }
+
+  .bkm-workspace .bkm-data-toolbar-controls > button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .bkm-workspace .bkm-data-toolbar-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .bkm-workspace .bkm-data-preset-btn {
+    min-height: 36px;
+    padding: 5px 10px;
+  }
+
   .bkm-workspace .bkm-pdf-controls .ux-glass-trigger,
   .bkm-workspace .bkm-data-toolbar input[type="date"],
   .bkm-workspace .bkm-primary-cta,
