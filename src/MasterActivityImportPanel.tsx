@@ -49,7 +49,6 @@ function sameArray(a:unknown,b:unknown){return JSON.stringify(canonical(a??[]))=
 function sameText(a:unknown,b:unknown){return String(a??'')===String(b??'')}
 function companyFromData(id:string,data:Record<string,unknown>):CompanyRecord{return{id,code:text(data.code||id).toUpperCase(),name:text(data.name),prefixes:Array.isArray(data.prefixes)?data.prefixes.map(item=>text(item).toUpperCase()).filter(Boolean):[],active:data.active!==false}}
 function reviewComponentKey(component:ActivityComponent){return`${normalized(component.activeIngredient)}|${Number(component.dosePerHa).toFixed(8)}|${normalized(component.unit)}`}
-function reviewRecipeSignature(components:ActivityComponent[]){return components.map(reviewComponentKey).sort().join('||')}
 function componentsFromData(value:unknown):ActivityComponent[]{if(!Array.isArray(value))return[];return value.map((item,index)=>{const row=(item&&typeof item==='object'?item:{}) as Record<string,unknown>;return{sequence:Number(row.sequence)||index+1,label:text(row.label)||`Bahan ${index+1}`,activeIngredient:text(row.activeIngredient),dosePerHa:Number(row.dosePerHa)||0,unit:text(row.unit)}}).filter(item=>item.activeIngredient&&item.dosePerHa>0&&item.unit)}
 
 async function firebaseWriterContext(appUser:User){
@@ -74,9 +73,7 @@ async function countPostImportReviewIssues(){
   let count=0
   const descriptionMap=new Map<string,number>();activitySnap.docs.forEach(item=>{const data=item.data() as Record<string,unknown>,key=normalized(text(data.description));if(key)descriptionMap.set(key,(descriptionMap.get(key)||0)+1)});descriptionMap.forEach(total=>{if(total>1)count++})
   const materialMap=new Map<string,number>();materialSnap.docs.forEach(item=>{const data=item.data() as Record<string,unknown>,key=normalized(text(data.materialName));if(key)materialMap.set(key,(materialMap.get(key)||0)+1)});materialMap.forEach(total=>{if(total>1)count++})
-  const recipeMap=new Map<string,number>()
-  activitySnap.docs.forEach(item=>{const data=item.data() as Record<string,unknown>,components=componentsFromData(data.components);if(!components.length)return;const signature=reviewRecipeSignature(components);recipeMap.set(signature,(recipeMap.get(signature)||0)+1);const own=new Set<string>();let duplicateInside=false;components.forEach(component=>{const key=reviewComponentKey(component);if(own.has(key))duplicateInside=true;own.add(key)});if(duplicateInside)count++})
-  recipeMap.forEach(total=>{if(total>1)count++})
+  activitySnap.docs.forEach(item=>{const data=item.data() as Record<string,unknown>,components=componentsFromData(data.components);if(!components.length)return;const own=new Set<string>();let duplicateInside=false;components.forEach(component=>{const key=reviewComponentKey(component);if(own.has(key))duplicateInside=true;own.add(key)});if(duplicateInside)count++})
   return count
 }
 

@@ -31,6 +31,7 @@ import './monthly-plan-modern.css'
 import './daily-actual-plan-modern.css'
 import './material-withdrawal-modern.css'
 import './bkm-modern.css'
+import './master-activity-modern.css'
 import './ui-desktop.css'
 import './ui-mobile.css'
 

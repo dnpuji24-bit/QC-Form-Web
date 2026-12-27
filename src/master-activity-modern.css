@@ -1,0 +1,548 @@
+/* ==========================================================================
+ * QC Form Web — Master Activity Compact Modern UI/UX (Shared Base Layer)
+ *
+ * Desktop-only (>= 800px) rules live in src/ui-desktop.css.
+ * Smartphone-only (<= 799px) rules live in src/ui-mobile.css.
+ * Keep responsive smartphone breakpoints strictly inside src/ui-mobile.css.
+ * ========================================================================== */
+
+.master-activity-manage {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* --- Single Slim Top Bar: 3 Sub-Tabs + Safety Pill + Info (i) + Refresh --- */
+.mam-top-bar {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 248, 245, 0.92));
+  box-shadow: 0 3px 12px rgba(0, 31, 31, 0.04);
+}
+
+.mam-sub-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mam-sub-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.mam-sub-tabs.mam-export-tabs {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  padding: 4px;
+  margin: 0 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 248, 245, 0.92));
+  box-shadow: 0 3px 10px rgba(0, 31, 31, 0.04);
+}
+
+.mam-sub-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted, #455252);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.mam-sub-tab:hover:not(:disabled) {
+  background: #eefaf3;
+  border-color: rgba(4, 102, 69, 0.2);
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.mam-sub-tab.is-active {
+  background: var(--color-positive-soft, #c4f5db);
+  border-color: rgba(4, 102, 69, 0.36);
+  color: var(--color-primary, #046645);
+  box-shadow: 0 3px 10px rgba(4, 102, 69, 0.14);
+}
+
+.mam-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.07);
+  color: inherit;
+}
+
+.mam-sub-tab.is-active .mam-tab-count {
+  background: rgba(4, 102, 69, 0.14);
+}
+
+.mam-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.mam-safety-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid #9bd6b5;
+  background: #eafaf1;
+  color: var(--color-primary, #046645);
+  transition: filter 140ms ease, box-shadow 140ms ease;
+}
+
+.mam-safety-pill:hover {
+  filter: brightness(0.97);
+}
+
+.mam-safety-pill.is-warn {
+  border-color: #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.mam-safety-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  flex: 0 0 7px;
+}
+
+.master-activity-manage .mam-info-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  font-size: 12.5px;
+}
+
+.master-activity-manage .mam-info-popover {
+  right: 0;
+  left: auto;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+}
+
+/* --- Actionable / Error Banner --- */
+.mam-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 7px 10px 7px 12px;
+  border-radius: 10px;
+  border: 1px solid #b7e8cf;
+  background: #eefaf3;
+  color: var(--color-primary-active, #0f4d38);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: pre-line;
+}
+
+.mam-alert.is-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.mam-alert-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mam-alert-close:hover {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+/* --- Collapsible Safety Drawer --- */
+.mam-safety-drawer.panel,
+.mam-review-panel.panel,
+.mam-comp-panel.panel,
+.mam-form-panel.panel,
+.mam-table-panel.panel {
+  margin-top: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.mam-safety-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.mam-safety-drawer-head strong {
+  font-size: 13px;
+  color: var(--color-text, #001f1f);
+}
+
+.mam-safety-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: #92400e;
+}
+
+.mam-safety-ok-text {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-muted, #455252);
+}
+
+/* --- Compact Inputs / Buttons inside Master Activity Manage --- */
+.master-activity-manage input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.master-activity-manage select {
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.master-activity-manage label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+}
+
+.master-activity-manage label > small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-subtle, #6a7878);
+  line-height: 1.25;
+}
+
+.mam-btn-primary,
+.mam-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mam-btn-primary {
+  border: 1px solid var(--color-primary, #046645);
+  background: linear-gradient(135deg, var(--color-primary, #046645) 0%, #0b8058 100%);
+  color: #ffffff;
+}
+
+.mam-btn-primary:disabled,
+.mam-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mam-btn-secondary {
+  border: 1px solid #cbd8d0;
+  background: #f5f8f6;
+  color: var(--color-text, #001f1f);
+}
+
+.mam-btn-secondary:hover:not(:disabled) {
+  background: #eafaf1;
+  border-color: #9bd6b5;
+  color: var(--color-primary-active, #0f4d38);
+}
+
+/* --- Compact Composition Editor --- */
+.mam-comp-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.mam-comp-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.mam-comp-picker-field {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+
+.mam-comp-picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mam-comp-count-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #d5e0d9;
+  background: #f5f8f6;
+  color: var(--color-text-muted, #455252);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mam-comp-list {
+  display: grid;
+  gap: 6px;
+}
+
+.mam-comp-row {
+  display: grid;
+  grid-template-columns: 32px minmax(220px, 2fr) minmax(110px, 0.85fr) minmax(105px, 0.85fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #d5e0d9;
+  background: #fbfcfb;
+}
+
+.mam-comp-index {
+  width: 28px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--color-positive-soft, #c4f5db);
+  color: var(--color-primary, #046645);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.mam-comp-remove-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  background: #fff5f5;
+  color: #b91c1c;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mam-comp-remove-btn:hover {
+  background: #fee2e2;
+}
+
+.mam-comp-empty {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px dashed #cbd8d0;
+  background: #f9fbfa;
+  color: var(--color-text-muted, #455252);
+  font-size: 12.5px;
+}
+
+.mam-comp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #edf2ee;
+}
+
+.mam-comp-footer-note {
+  font-size: 11.5px;
+  color: var(--color-text-subtle, #6a7878);
+}
+
+/* --- Compact Validation & Material Form --- */
+.mam-form-panel {
+  display: grid;
+  gap: 9px;
+}
+
+.mam-form-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mam-form-head h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text, #001f1f);
+}
+
+.mam-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 10px;
+  align-items: start;
+}
+
+.mam-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* --- Compact Table Panel --- */
+.mam-table-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mam-table-head h3 {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--color-text, #001f1f);
+}
+
+.mam-table-search {
+  width: 280px;
+  max-width: 100%;
+}
+
+.mam-table-panel .table-wrap th {
+  padding: 8px 10px;
+  font-size: 11px;
+}
+
+.mam-table-panel .table-wrap td {
+  padding: 7px 10px;
+  font-size: 12.5px;
+  vertical-align: middle;
+}
+
+.mam-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.mam-status-pill.is-active {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.mam-status-pill.is-inactive {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.mam-table-panel .row-actions button {
+  padding: 4px 9px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+/* --- High-Contrast Overrides --- */
+html[data-contrast="high"] .mam-top-bar,
+html[data-contrast="high"] .mam-sub-tabs.mam-export-tabs,
+html[data-contrast="high"] .mam-sub-tab.is-active,
+html[data-contrast="high"] .mam-safety-pill,
+html[data-contrast="high"] .mam-alert,
+html[data-contrast="high"] .mam-comp-row,
+html[data-contrast="high"] .mam-comp-index,
+html[data-contrast="high"] .mam-comp-empty,
+html[data-contrast="high"] .mam-status-pill,
+html[data-contrast="high"] .mam-safety-drawer.panel,
+html[data-contrast="high"] .mam-comp-panel.panel,
+html[data-contrast="high"] .mam-form-panel.panel,
+html[data-contrast="high"] .mam-table-panel.panel {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .mam-btn-primary {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}
+
+html[data-contrast="high"] .mam-btn-secondary,
+html[data-contrast="high"] .mam-comp-remove-btn {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+}
+
+html[data-contrast="high"] .mam-safety-list,
+html[data-contrast="high"] .mam-safety-ok-text,
+html[data-contrast="high"] .mam-comp-footer-note {
+  color: #000000 !important;
+}

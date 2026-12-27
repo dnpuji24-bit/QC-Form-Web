@@ -364,10 +364,10 @@ export default function MasterActivityWorkspace({user}:Props){
       ]}
     />
     {view==='list'?<MasterActivityListPanel user={user} readOnly={!canEditAccess(user,'data_master_activity_list')}/>:view==='manage'?(canEditAccess(user,'data_master_activity_manage')?<MasterActivityManagePanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Kelola Master dinonaktifkan.</div></div>):view==='resource'?(canEditAccess(user,'data_master_activity_resources')?<MasterOperationalResourcePanel user={user}/>:<div className="panel"><div className="alert">Mode Hanya Lihat: Master Resource dinonaktifkan.</div></div>):(canEditAccess(user,'data_master_activity_import')?<>
-      <div className="segmented" role="tablist" aria-label="Pilih target Export atau Import">
-        <button type="button" className={exportTarget==='activity'?'active':''} onClick={()=>setExportTarget('activity')}>Master Activity</button>
-        <button type="button" className={exportTarget==='unit'?'active':''} onClick={()=>setExportTarget('unit')}>Jenis Unit / Equipment</button>
-        <button type="button" className={exportTarget==='unit_number'?'active':''} onClick={()=>setExportTarget('unit_number')}>Nomor Unit</button>
+      <div className="mam-sub-tabs mam-export-tabs" role="tablist" aria-label="Pilih target Export atau Import">
+        <button type="button" className={'mam-sub-tab'+(exportTarget==='activity'?' is-active':'')} onClick={()=>setExportTarget('activity')}>Master Activity</button>
+        <button type="button" className={'mam-sub-tab'+(exportTarget==='unit'?' is-active':'')} onClick={()=>setExportTarget('unit')}>Jenis Unit / Equipment</button>
+        <button type="button" className={'mam-sub-tab'+(exportTarget==='unit_number'?' is-active':'')} onClick={()=>setExportTarget('unit_number')}>Nomor Unit</button>
       </div>
       {exportTarget==='activity'?<MasterActivityImportPanel user={user} onOpenManage={()=>setView('manage')}/>:<ResourceExportImportPanel user={user} target={exportTarget} onOpenResource={()=>setView('resource')}/>}
     </>:<div className="panel"><div className="alert">Mode Hanya Lihat: Export / Import dinonaktifkan.</div></div>)}

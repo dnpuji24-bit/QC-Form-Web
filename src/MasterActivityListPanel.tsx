@@ -36,7 +36,6 @@ function formatDose(value:number){return new Intl.NumberFormat('id-ID',{minimumF
 function formatDateTime(value:string){if(!value)return'-';const date=new Date(value);return Number.isNaN(date.getTime())?value:date.toLocaleString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}
 function doseKey(value:number){return String(Number(Number(value).toFixed(8)))}
 function componentKey(component:ActivityComponent){return normalize(component.activeIngredient)+'|'+doseKey(component.dosePerHa)+'|'+normalize(component.unit)}
-function recipeSignature(components:ActivityComponent[]){return components.map(componentKey).sort().join('||')}
 async function writerContext(appUser:User){
   const db=firestoreDb,auth=firebaseAuth
   if(!db||!auth)throw new Error('Firebase belum tersedia.')
@@ -115,13 +114,15 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
   async function saveCompositionEdit(){
     if(!selected){setMessage('Pilih Activity terlebih dahulu.');return}
     const cleaned=editComponents.map((component,index)=>({...component,sequence:index+1,dosePerHa:Number(component.dosePerHa),unit:component.unit.trim()}))
+    const ownKeys=new Set<string>()
     for(const component of cleaned){
       if(!Number.isFinite(component.dosePerHa)||component.dosePerHa<=0||!component.unit){setMessage('DITOLAK: Dosis / Ha harus lebih dari 0 dan Satuan wajib diisi.');return}
+      const key=componentKey(component)
+      if(ownKeys.has(key)){setMessage('DITOLAK: '+component.activeIngredient+' dosis '+formatDose(component.dosePerHa)+' '+component.unit+'/Ha sudah ada di Activity ini.');return}
+      ownKeys.add(key)
       const matchingMaterial=materials.some(material=>material.active&&normalize(material.activeIngredient)===normalize(component.activeIngredient)&&normalize(material.unit)===normalize(component.unit))
       if(!matchingMaterial){setMessage('DITOLAK: '+component.activeIngredient+' belum memiliki Master Bahan ACTIVE dengan satuan '+component.unit+'. Ubah satuan Master Bahan terlebih dahulu atau pilih satuan yang tersedia.');return}
     }
-    const signature=recipeSignature(cleaned),conflict=activities.find(row=>row.id!==selected.id&&row.active&&recipeSignature(row.components)===signature)
-    if(conflict){setMessage('DITOLAK: kombinasi Bahan Aktif + Dosis + Satuan identik dengan Activity ACTIVE "'+conflict.description+'".');return}
     setBusy(true);setMessage('Menyimpan perubahan dosis dan satuan…')
     try{
       const context=await writerContext(user)
