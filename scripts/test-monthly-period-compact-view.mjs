@@ -34,4 +34,22 @@ test('Monthly Plan compact view CSS overrides legacy 3-column grid and keeps mob
   const mobile = readRepo('src/ui-mobile.css')
   assert.match(mobile, /\.monthly-plan-workspace \.monthly-period-viewbar/)
   assert.match(mobile, /\.monthly-plan-workspace \.monthly-card-summary-row/)
+  assert.match(mobile, /\.monthly-plan-workspace \.monthly-top-command-bar/)
+  assert.match(mobile, /\.monthly-plan-workspace \.monthly-kpi-panel \.monthly-kpi-strip[\s\S]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/)
+
+  const ws = readRepo('src/MonthlyPlanWorkspace.tsx')
+  assert.match(ws, /monthly-top-command-bar/)
+  assert.match(ws, /monthly-top-period-controls/)
+  assert.match(ws, /monthly-info-btn/)
+  assert.match(ws, /onSummaryChange=\{handlePlanSummaryChange\}/)
+
+  const list = readRepo('src/MonthlyPlanListPanel.tsx')
+  assert.match(list, /monthly-kpi-panel/)
+  assert.match(list, /monthly-activity-toggle-btn/)
+  assert.match(list, /useState\(false\)/)
+  assert.match(list, /monthly-unified-toolbar/)
+  assert.match(list, /monthly-kpi-card is-actual/)
+
+  assert.match(css, /\.monthly-top-command-bar\b/)
+  assert.match(css, /\.monthly-kpi-panel\s+\.monthly-kpi-card\s*\{[\s\S]*border:\s*1px\s+solid/)
 })

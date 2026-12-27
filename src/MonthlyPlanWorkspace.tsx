@@ -1,10 +1,11 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MonthlyPlanImportPanel from './MonthlyPlanImportPanel'
 import MonthlyPlanListPanel from './MonthlyPlanListPanel'
 import MonthlyPlanMasterSyncPanel from './MonthlyPlanMasterSyncPanel'
 import MonthlyPlanPdfReport from './MonthlyPlanPdfReport'
 import MonthlyPlanWebEntryPanel from './MonthlyPlanWebEntryPanel'
 import PageTabs from './components/PageTabs'
+import YinYangRefreshButton from './YinYangRefreshButton'
 import type { User } from './types'
 import { canEditAccess, canViewAccess } from './accessControl'
 import { witNowParts } from './witTime'
@@ -30,14 +31,42 @@ export default function MonthlyPlanWorkspace({user,onOpenDailyPlan,onOpenActualS
   const[week,setWeek]=useState<string>(initialWeek)
   const[entryWeek,setEntryWeek]=useState<string>(initialWeek)
   const[refreshKey,setRefreshKey]=useState(0)
+  const[planMeta,setPlanMeta]=useState({monthTotal:0,filteredCount:0,busy:false})
+  const[infoOpen,setInfoOpen]=useState(false)
+  const infoWrapRef=useRef<HTMLDivElement>(null)
 
   const canPlan=canViewAccess(user,'data_plan_monthly')
   const editPlan=canEditAccess(user,'data_plan_monthly')
   const canImport=canViewAccess(user,'data_plan_monthly_import')
   const editImport=canEditAccess(user,'data_plan_monthly_import')
 
+  useEffect(()=>{
+    if(!infoOpen)return
+    const onDocClick=(e:MouseEvent)=>{
+      if(infoWrapRef.current&&!infoWrapRef.current.contains(e.target as Node))setInfoOpen(false)
+    }
+    const onKey=(e:KeyboardEvent)=>{
+      if(e.key==='Escape')setInfoOpen(false)
+    }
+    document.addEventListener('click',onDocClick)
+    document.addEventListener('keydown',onKey)
+    return()=>{
+      document.removeEventListener('click',onDocClick)
+      document.removeEventListener('keydown',onKey)
+    }
+  },[infoOpen])
+
+  const handlePlanSummaryChange=useCallback((next:{monthTotal:number;filteredCount:number;busy:boolean})=>{
+    setPlanMeta(prev=>
+      prev.monthTotal===next.monthTotal&&prev.filteredCount===next.filteredCount&&prev.busy===next.busy
+        ?prev
+        :next
+    )
+  },[])
+
   const setView=useCallback((next:View)=>{
     if(next==='entry')setEntryMounted(true)
+    if(next!=='plan')setInfoOpen(false)
     setRequestedView(next)
   },[])
 
@@ -64,40 +93,52 @@ export default function MonthlyPlanWorkspace({user,onOpenDailyPlan,onOpenActualS
   const activeEntryWeek=week==='ALL'?entryWeek:week
 
   return <section className="plan-subworkspace monthly-plan-workspace">
-    <PageTabs<View>
-      ariaLabel="Menu Monthly Plan"
-      className="monthly-sub-tabs"
-      value={view}
-      onChange={setView}
-      options={tabs}
-    />
-
-    {view==='plan'&&<div key="plan" className="period-workspace ui-view-transition">
-      <div className="panel monthly-period-bar-card">
-        <div className="monthly-period-bar">
-          <label className="monthly-period-field">
-            <span>Periode Bulan</span>
-            <input
-              type="month"
-              aria-label="Periode Bulan"
-              value={monthKey}
-              onChange={e=>{if(/^\d{4}-\d{2}$/.test(e.target.value))setMonthKey(e.target.value)}}
-            />
-          </label>
-          <label className="monthly-period-field">
-            <span>Week</span>
-            <select aria-label="Week" value={week} onChange={e=>{const next=e.target.value;setWeek(next);if((WEEKS as readonly string[]).includes(next))setEntryWeek(next)}}>
-              <option value="ALL">Semua Week (W1–W4)</option>
-              {WEEKS.map(x=><option key={x} value={x}>{x}</option>)}
-            </select>
-          </label>
-          <div className="monthly-period-badge">
-            <span>PERIODE AKTIF</span>
-            <strong>{formatMonthLabel(monthKey)} · {week==='ALL'?'Semua Week':week}</strong>
+    <div className="monthly-top-command-bar">
+      <PageTabs<View>
+        ariaLabel="Menu Monthly Plan"
+        className="monthly-sub-tabs"
+        value={view}
+        onChange={setView}
+        options={tabs}
+      />
+      {view==='plan'&&<div className="monthly-top-period-controls">
+        <input
+          type="month"
+          className="monthly-top-month-input"
+          aria-label="Periode Bulan"
+          value={monthKey}
+          onChange={e=>{if(/^\d{4}-\d{2}$/.test(e.target.value))setMonthKey(e.target.value)}}
+        />
+        <select
+          className="monthly-top-week-select"
+          aria-label="Week"
+          value={week}
+          onChange={e=>{const next=e.target.value;setWeek(next);if((WEEKS as readonly string[]).includes(next))setEntryWeek(next)}}
+        >
+          <option value="ALL">Semua W</option>
+          {WEEKS.map(x=><option key={x} value={x}>{x}</option>)}
+        </select>
+        <div ref={infoWrapRef} className={'ua-info-wrap monthly-info-wrap'+(infoOpen?' is-open':'')} onMouseLeave={()=>setInfoOpen(false)}>
+          <button
+            type="button"
+            className="ua-info-btn monthly-info-btn ux-bounce-glass"
+            aria-label="Informasi Monthly Plan"
+            aria-expanded={infoOpen}
+            onClick={e=>{e.stopPropagation();setInfoOpen(v=>!v)}}
+          >i</button>
+          <div className="ua-info-popover monthly-info-popover" role="tooltip">
+            <strong>MONTHLY PLAN · PLAN PER PERIODE</strong>
+            <div style={{marginTop:4}}>Periode aktif: <b>{formatMonthLabel(monthKey)} · {week==='ALL'?'Semua Week':week}</b></div>
+            <div style={{marginTop:4}}>Monthly {monthKey}: <b>{planMeta.monthTotal} Plan Line</b> ({planMeta.filteredCount} tampil pada filter aktif).</div>
+            <div style={{marginTop:6}}>Actual sistem = Actual Plan terhubung + progress manual/historis.</div>
+            <div style={{marginTop:6}}>Pencarian cepat mengabaikan tanda &lsquo;-&rsquo; &amp; spasi dan mencari lintas bulan &amp; week di seluruh Firestore.</div>
           </div>
         </div>
-      </div>
+        <YinYangRefreshButton busy={planMeta.busy} label="Refresh" compact onClick={()=>setRefreshKey(x=>x+1)}/>
+      </div>}
+    </div>
 
+    {view==='plan'&&<div key="plan" className="period-workspace ui-view-transition">
       {!editPlan&&<div className="alert">Mode Hanya Lihat: input, edit, update, cancel, dan hapus Monthly Plan dinonaktifkan.</div>}
 
       <MonthlyPlanListPanel
@@ -106,6 +147,7 @@ export default function MonthlyPlanWorkspace({user,onOpenDailyPlan,onOpenActualS
         selectedWeek={week}
         compact
         refreshKey={refreshKey}
+        onSummaryChange={handlePlanSummaryChange}
         onOpenDailyPlan={onOpenDailyPlan}
         onOpenActualSource={onOpenActualSource}
       />

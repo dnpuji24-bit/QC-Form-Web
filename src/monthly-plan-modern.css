@@ -1725,4 +1725,358 @@ html[data-contrast="high"] .monthly-outside-paddock-note {
   color: #000000 !important;
 }
 
+/* --- Compact Unified Command Bar, Bordered KPI Panel & Unified Toolbar --- */
+.monthly-plan-workspace {
+  gap: 8px;
+}
+
+.monthly-plan-workspace .period-workspace {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.monthly-period-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.monthly-top-command-bar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 248, 245, 0.92));
+  box-shadow: 0 3px 12px rgba(0, 31, 31, 0.04);
+}
+
+.monthly-top-command-bar .monthly-sub-tabs.prd-page-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: 4px;
+}
+
+.monthly-top-command-bar .monthly-sub-tabs .prd-page-tab {
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  border-radius: 9px;
+}
+
+.monthly-top-period-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.monthly-plan-workspace .monthly-top-period-controls .monthly-top-month-input,
+.monthly-plan-workspace .monthly-top-period-controls .monthly-top-week-select,
+.monthly-plan-workspace .monthly-top-period-controls .ux-glass-trigger {
+  min-height: 32px !important;
+  height: 32px !important;
+  padding: 3px 9px !important;
+  font-size: 12.5px !important;
+  border-radius: 9px !important;
+}
+
+.monthly-plan-workspace .monthly-top-period-controls .monthly-top-month-input {
+  width: 158px;
+}
+
+.monthly-plan-workspace .monthly-top-period-controls .monthly-top-week-select {
+  width: 102px;
+}
+
+.monthly-plan-workspace .monthly-info-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  font-size: 12.5px;
+}
+
+.monthly-plan-workspace .monthly-info-popover {
+  right: 0;
+  left: auto;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+}
+
+.monthly-status-banner-closable {
+  margin: 0;
+  padding: 7px 10px 7px 12px;
+  font-size: 12.5px;
+}
+
+.monthly-status-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.monthly-status-close:hover {
+  background: rgba(0, 31, 31, 0.08);
+}
+
+.monthly-kpi-panel {
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle, #ebe7e1);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.monthly-kpi-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.monthly-kpi-panel .monthly-kpi-strip {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-top: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.monthly-kpi-panel .monthly-kpi-card {
+  display: grid;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd8d0;
+  background: #f9fbfa;
+  box-shadow: none;
+  min-width: 0;
+}
+
+.monthly-kpi-panel .monthly-kpi-card.is-actual {
+  border-color: #9bd6b5;
+  background: #f3fcf7;
+}
+
+.monthly-kpi-panel .monthly-kpi-card.is-actual > strong {
+  color: var(--color-primary, #046645);
+}
+
+.monthly-kpi-panel .monthly-kpi-card > span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monthly-kpi-panel .monthly-kpi-card > strong {
+  font-size: 14.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monthly-kpi-panel .monthly-kpi-card > small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monthly-activity-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid #cbd8d0;
+  background: #f5f8f6;
+  color: var(--color-text, #001f1f);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.monthly-activity-toggle-btn:hover,
+.monthly-activity-toggle-btn.is-open {
+  background: #eafaf1;
+  border-color: #9bd6b5;
+  color: var(--color-primary-active, #0f4d38);
+}
+
+.monthly-activity-chevron {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.monthly-activity-drawer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle, #ebe7e1);
+}
+
+.monthly-period-viewbar.monthly-unified-toolbar {
+  margin-top: 0;
+  padding: 7px 10px;
+  gap: 8px;
+  border-radius: 13px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.monthly-period-viewbar.monthly-unified-toolbar.source-search-active {
+  border-color: rgba(4, 102, 69, 0.45);
+  background: linear-gradient(155deg, rgba(240, 253, 246, 0.98), rgba(232, 249, 240, 0.92));
+}
+
+.monthly-unified-search {
+  flex: 1 1 200px;
+  min-width: 170px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.monthly-plan-workspace .monthly-unified-toolbar input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+.monthly-plan-workspace .monthly-unified-toolbar .ant-input,
+.monthly-plan-workspace .monthly-unified-toolbar select,
+.monthly-plan-workspace .monthly-unified-toolbar .ux-glass-trigger {
+  min-height: 32px !important;
+  height: 32px !important;
+  padding: 4px 9px !important;
+  font-size: 12.5px !important;
+  border-radius: 9px !important;
+}
+
+.monthly-unified-clear-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid #cbd8d0;
+  background: #ffffff;
+  color: var(--color-text-muted, #455252);
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.monthly-unified-clear-btn:hover {
+  background: #eefaf3;
+  border-color: var(--color-primary, #046645);
+  color: var(--color-primary, #046645);
+}
+
+.monthly-unified-selects {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.monthly-toolbar-sep {
+  width: 1px;
+  height: 22px;
+  background: #dce4df;
+  flex: 0 0 1px;
+}
+
+.monthly-unified-toolbar .monthly-sort-pill {
+  padding: 4px 9px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.monthly-unified-toolbar .monthly-detail-mode-toggle > button {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.monthly-source-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid #b7e8cf;
+  background: #eefaf3;
+  color: var(--color-primary-active, #0f4d38);
+  font-size: 12px;
+}
+
+.monthly-source-reset-btn {
+  border: 0;
+  background: transparent;
+  color: var(--color-primary, #046645);
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.monthly-period-card-list {
+  gap: 6px;
+  margin-top: 0;
+}
+
+.monthly-period-card {
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+/* High-contrast overrides for compact Monthly Plan chrome */
+html[data-contrast="high"] .monthly-top-command-bar,
+html[data-contrast="high"] .monthly-kpi-panel,
+html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card,
+html[data-contrast="high"] .monthly-activity-toggle-btn,
+html[data-contrast="high"] .monthly-period-viewbar.monthly-unified-toolbar,
+html[data-contrast="high"] .monthly-source-search-bar {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card > span,
+html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card > strong,
+html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card > small,
+html[data-contrast="high"] .monthly-source-reset-btn {
+  color: #000000 !important;
+}
+
+
 

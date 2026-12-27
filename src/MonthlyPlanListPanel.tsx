@@ -34,7 +34,7 @@ import { findCatalogForValidation } from './activityCatalogModel'
 import MonthlyActivitySmartSearch from './MonthlyActivitySmartSearch'
 import type { MonthlyActivityChoice } from './monthlyActivitySearch'
 
-type Props={user:User;selectedMonth?:string;selectedWeek?:string;compact?:boolean;refreshKey?:number;onOpenDailyPlan?:(request:{date:string;monthlyPlanLineId:string;pid:string})=>void;onOpenActualSource?:(request:{monthlyPlanLineId:string;actualReportIds:string[];label:string})=>void}
+type Props={user:User;selectedMonth?:string;selectedWeek?:string;compact?:boolean;refreshKey?:number;onSummaryChange?:(summary:{monthTotal:number;filteredCount:number;busy:boolean})=>void;onOpenDailyPlan?:(request:{date:string;monthlyPlanLineId:string;pid:string})=>void;onOpenActualSource?:(request:{monthlyPlanLineId:string;actualReportIds:string[];label:string})=>void}
 type PlanMaterialItem={material:string;dosePerHa:number;unit:string;totalMaterial:number}
 type EditMasterActivity={id:string;activityCode:string;description:string;activity:string;coaCode:string;catalogActivityId:string;type:string;activityCategory:string;companyScope:string;active:boolean;components:MonthlyPlanComponentItem[]}
 type EditMasterMaterial={materialName:string;activeIngredient:string;unit:string;active:boolean}
@@ -102,7 +102,7 @@ const EXPORT_WEEKS=['W1','W2','W3','W4'] as const
 function ExcelIcon(){return <svg className="monthly-excel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="3" width="14.5" height="18" rx="2.2" fill="currentColor" opacity=".18"/><path d="M11 6h7v2h-7zm0 4h7v2h-7zm0 4h7v2h-7z" fill="currentColor"/><rect x="2" y="5.5" width="10" height="13" rx="1.8" fill="currentColor"/><path d="m4.6 9 1.45 2.35L7.55 9h1.7l-2.3 3.48L9.4 16H7.62l-1.6-2.46L4.43 16H2.7l2.4-3.52L2.88 9z" fill="#fff"/></svg>}
 async function writerContext(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum aktif. Login ulang lalu coba lagi.');const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_monthly'))throw new Error('Hak akses Edit Monthly Plan belum diberikan.');return{db,username:text(p.username)||appUser.username}}
 
-export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,compact=false,refreshKey=0,onOpenDailyPlan,onOpenActualSource}:Props){
+export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,compact=false,refreshKey=0,onSummaryChange,onOpenDailyPlan,onOpenActualSource}:Props){
   const defaultExportMonth=selectedMonth||new Date().toISOString().slice(0,7),initialExportWeeks=selectedWeek&&EXPORT_WEEKS.includes(selectedWeek as typeof EXPORT_WEEKS[number])?[selectedWeek]:[...EXPORT_WEEKS]
   const[rows,setRows]=useState<PlanRow[]>([]),[daily,setDaily]=useState<DailyRef[]>([]),[actuals,setActuals]=useState<ActualRef[]>([]),[logs,setLogs]=useState<ImportLog[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const[month,setMonth]=useState('ALL'),[week,setWeek]=useState('ALL'),[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[status,setStatus]=useState('ALL'),[activityFilter,setActivityFilter]=useState('ALL'),[query,setQuery]=useState('')
@@ -114,6 +114,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const[editMastersLoaded,setEditMastersLoaded]=useState(false),[editMastersBusy,setEditMastersBusy]=useState(false),[editMasterActivities,setEditMasterActivities]=useState<EditMasterActivity[]>([]),[editCoaCatalog,setEditCoaCatalog]=useState<CoaActivity[]>([]),[editMasterMaterials,setEditMasterMaterials]=useState<EditMasterMaterial[]>([])
   const[showAllDetails,setShowAllDetails]=useState<boolean>(()=>{try{return localStorage.getItem('qc_monthly_period_show_details_v1')==='1'}catch{return false}})
   const[expandedDetailIds,setExpandedDetailIds]=useState<string[]>([])
+  const[activityDrawerOpen,setActivityDrawerOpen]=useState(false)
   const[periodSort,setPeriodSort]=useState<'paddock'|'activity'|'wo'|'recent'>('paddock')
   const[progressManual,setProgressManual]=useState(''),[progressNote,setProgressNote]=useState(''),[expandedDailyPlanId,setExpandedDailyPlanId]=useState('')
   const[exportOpen,setExportOpen]=useState(false),[exporting,setExporting]=useState(false),[exportFrom,setExportFrom]=useState(defaultExportMonth),[exportTo,setExportTo]=useState(defaultExportMonth),[exportWeeks,setExportWeeks]=useState<string[]>(initialExportWeeks)
@@ -224,6 +225,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   }
   const totals=useMemo(()=>filtered.reduce((acc,row)=>({target:acc.target+row.targetAreaHa,scheduled:acc.scheduled+row.scheduledAreaHa,unallocated:acc.unallocated+row.unallocatedAreaHa,actual:acc.actual+row.systemActualAreaHa,balance:acc.balance+row.systemBalanceHa}),{target:0,scheduled:0,unallocated:0,actual:0,balance:0}),[filtered])
   const scopeTotals=useMemo(()=>scopeRows.reduce((acc,row)=>({target:acc.target+row.targetAreaHa,scheduled:acc.scheduled+row.scheduledAreaHa,actual:acc.actual+row.systemActualAreaHa,balance:acc.balance+row.systemBalanceHa}),{target:0,scheduled:0,actual:0,balance:0}),[scopeRows])
+  useEffect(()=>{if(compact)onSummaryChange?.({monthTotal:rows.length,filteredCount:filtered.length,busy})},[compact,onSummaryChange,rows.length,filtered.length,busy])
   const hasActiveFilter=month!=='ALL'||week!=='ALL'||company!=='ALL'||farm!=='ALL'||status!=='ALL'||activityFilter!=='ALL'||query.trim()!==''
   const editing=viewRows.find(row=>row.id===editingId)||null
 
@@ -789,96 +791,100 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     <div className="daily-single-form-actions"><button type="submit" className="primary" disabled={busy}>{busy?'Menyimpan…':editMode==='details'?'Simpan Perubahan Monthly':'Simpan Update Progress'}</button><button type="button" onClick={closeEdit}>Batal</button></div>
   </form>:null
 
+  const showActionBanner=Boolean(message&&!message.startsWith('Monthly ')&&!message.startsWith('Memuat Monthly '))
+
   if(compact)return <section className="monthly-period-list">
-    <div className="section-head compact-saved-head monthly-list-header">
-      <div className="monthly-heading-main">
-        <div className="monthly-eyebrow-row">
-          <span className="monthly-eyebrow-pill">MONTHLY PLAN · PLAN PER PERIODE</span>
-          <span className="monthly-count-badge">{filtered.length} plan line</span>
-        </div>
-        <h3>Daftar &amp; Progress — {selectedMonth||'-'} · {selectedWeek==='ALL'?'Semua Week':selectedWeek||'Semua Week'}</h3>
-      </div>
-      <div className="monthly-list-head-actions">
-        <YinYangRefreshButton busy={busy} label="Refresh" compact onClick={()=>void load()}/>
-      </div>
-    </div>
-    {message&&<div className="alert monthly-status-banner">{message}</div>}
-    <div className={'panel monthly-quick-search premium-search-filter '+(searchingSource?'source-search-active':'')}>
-      <div className="monthly-compact-filter-grid">
-        <label className="monthly-search-field">
-          <span>Cari Cepat (WO / Operation / CoA / PID / Activity)</span>
-          <div className="monthly-quick-search-row">
-            <Input aria-label="Cari Monthly Plan / Paddock" value={query} onChange={e=>setQuery(e.target.value)} placeholder="WO, PID, Activity, CoA…"/>
-            {query&&<Button onClick={()=>setQuery('')}>Hapus</Button>}
+    <h2 className="prd-sr-only">MONTHLY PLAN · PLAN PER PERIODE — {selectedMonth||'-'} · {selectedWeek==='ALL'?'Semua Week':selectedWeek||'Semua Week'}</h2>
+    {showActionBanner&&<div className="alert monthly-status-banner monthly-status-banner-closable">
+      <span>{message}</span>
+      <button type="button" className="monthly-status-close" aria-label="Tutup pesan" onClick={()=>setMessage('')}>×</button>
+    </div>}
+    <div className="monthly-kpi-panel">
+      <div className="monthly-kpi-row">
+        <div className="cards compact-period-cards monthly-active-totals monthly-kpi-strip">
+          <div className="card monthly-kpi-card">
+            <span>PLAN LINE</span>
+            <strong>{filtered.length}</strong>
+            <small>{rows.length?`/ ${rows.length} (${selectedWeek==='ALL'?'Semua W':selectedWeek||'Semua W'})`:(selectedWeek==='ALL'?'Semua Week':selectedWeek||'Semua Week')}</small>
           </div>
-          {searchingSource?<small className="monthly-source-search-info"><b>Search seluruh sumber Firestore</b> · filter periode/week/company/farm/status diabaikan · {sourceSearchBusy?'sedang membaca data…':sourceSearchLoaded?sourceCatalog.length+' plan line diperiksa · '+filtered.length+' hasil ditemukan':'menyiapkan pencarian…'}</small>:<small>Mengabaikan tanda '-' dan spasi. Ketik untuk mencari lintas bulan dan week di seluruh Firestore.</small>}
-        </label>
-        <label className="monthly-status-filter">
-          <span>Status · {selectedWeek==='ALL'?'Semua Week':selectedWeek||'Semua Week'}</span>
-          <select value={status} onChange={e=>setStatus(e.target.value)} disabled={searchingSource}>
-            <option value="ALL">Semua Status ({Object.values(statusCounts).reduce((sum,count)=>sum+count,0)})</option>
-            {statuses.map(item=><option key={item} value={item}>{item} ({statusCounts[item]||0})</option>)}
-          </select>
-          <small>{searchingSource?'Nonaktif saat pencarian seluruh sumber.':activityFilter==='ALL'?'Mengikuti periode/week aktif.':'Activity aktif: '+activityFilter}</small>
-        </label>
-        {companies.length>1&&<label className="monthly-status-filter">
-          <span>Company</span>
-          <select value={company} onChange={e=>{setCompany(e.target.value);setFarm('ALL')}} disabled={searchingSource}>
-            <option value="ALL">Semua Company</option>
-            {companies.map(item=><option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>}
-        {farms.length>1&&<label className="monthly-status-filter">
-          <span>Farm</span>
-          <select value={farm} onChange={e=>setFarm(e.target.value)} disabled={searchingSource}>
-            <option value="ALL">Semua Farm</option>
-            {farms.map(item=><option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>}
-      </div>
-    </div>
-    <details className="monthly-activity-overview plan-activity-details" open={activitySummary.length>0&&activitySummary.length<=8}>
-      <summary>
-        <span>Ringkasan Activity ({activitySummary.length})</span>
-        {activityFilter!=='ALL'&&<span className="monthly-summary-active-pill">{activityFilter}</span>}
-      </summary>
-      <div className="monthly-activity-overview-head">
-        <div>
-          <span className="eyebrow">RINGKASAN ACTIVITY</span>
-          <h4>{activityFilter==='ALL'?'Semua Activity':activityFilter}</h4>
-          <p>{scopeRows.length} plan line · Target {formatHa(scopeTotals.target)} · Actual {formatHa(scopeTotals.actual)}</p>
+          <div className="card monthly-kpi-card">
+            <span>TARGET</span>
+            <strong>{formatHa(totals.target)}</strong>
+            <small>Rencana luas</small>
+          </div>
+          <div className="card monthly-kpi-card">
+            <span>DAILY</span>
+            <strong>{formatHa(totals.scheduled)}</strong>
+            <small>Sisa {formatHa(totals.unallocated)}</small>
+          </div>
+          <div className="card monthly-kpi-card is-actual">
+            <span>ACTUAL</span>
+            <strong>{formatHa(totals.actual)}</strong>
+            <small>Bal {formatHa(totals.balance)}</small>
+          </div>
         </div>
-        {activityFilter!=='ALL'&&<button type="button" onClick={()=>focusActivity('ALL')}>Tampilkan Semua</button>}
+        <button
+          type="button"
+          className={'monthly-activity-toggle-btn'+(activityDrawerOpen?' is-open':'')}
+          aria-expanded={activityDrawerOpen}
+          onClick={()=>setActivityDrawerOpen(open=>!open)}
+        >
+          <span>Ringkasan Activity ({activitySummary.length})</span>
+          {activityFilter!=='ALL'&&<span className="monthly-summary-active-pill">{activityFilter}</span>}
+          <span className="monthly-activity-chevron" aria-hidden="true">{activityDrawerOpen?'▴':'▾'}</span>
+        </button>
       </div>
-      <div className="monthly-activity-summary-grid">
-        {activitySummary.length>1&&<button type="button" className={'monthly-activity-summary-card monthly-activity-all-card '+(activityFilter==='ALL'?'active':'')} onClick={()=>focusActivity('ALL')} aria-pressed={activityFilter==='ALL'}>
-          <div className="monthly-activity-summary-title"><strong>Semua Activity</strong><span>{scopeRows.length} plan</span></div>
-          <div className="monthly-activity-summary-values"><span>Target <b>{formatHa(scopeTotals.target)}</b></span><span>Daily <b>{formatHa(scopeTotals.scheduled)}</b></span><span>Actual <b>{formatHa(scopeTotals.actual)}</b></span><span>Balance <b>{formatHa(scopeTotals.balance)}</b></span></div>
-          <div className="monthly-activity-progress"><span style={{width:Math.min(Math.max(scopeTotals.target>0?scopeTotals.actual/scopeTotals.target*100:0,0),100)+'%'}}></span></div>
-          <small>{formatPct(scopeTotals.target>0?scopeTotals.actual/scopeTotals.target*100:0)} dari total target</small>
-        </button>}
-        {activitySummary.map(item=>{const active=activityFilter===item.activity,progress=item.target>0?item.actual/item.target*100:0;return <button type="button" key={item.activity} className={'monthly-activity-summary-card '+(active?'active':'')} onClick={()=>focusActivity(item.activity)} aria-pressed={active}>
-          <div className="monthly-activity-summary-title"><strong>{item.activity}</strong><span>{item.count} plan</span></div>
-          <div className="monthly-activity-summary-values"><span>Target <b>{formatHa(item.target)}</b></span><span>Daily <b>{formatHa(item.scheduled)}</b></span><span>Actual <b>{formatHa(item.actual)}</b></span><span>Balance <b>{formatHa(item.balance)}</b></span></div>
-          <div className="monthly-activity-progress"><span style={{width:Math.min(Math.max(progress,0),100)+'%'}}></span></div><small>{formatPct(progress)} dari target</small>
-        </button>})}
-      </div>
-    </details>
-    <div className="cards compact-period-cards monthly-active-totals monthly-kpi-strip">
-      <div className="card monthly-kpi-card"><span>PLAN LINE</span><strong>{filtered.length}</strong><small>{selectedWeek==='ALL'?'Semua Week':selectedWeek||'Semua Week'}</small></div>
-      <div className="card monthly-kpi-card"><span>TARGET</span><strong>{formatHa(totals.target)}</strong><small>Total rencana luas</small></div>
-      <div className="card monthly-kpi-card"><span>DAILY</span><strong>{formatHa(totals.scheduled)}</strong><small>Belum dijadwal {formatHa(totals.unallocated)}</small></div>
-      <div className="card monthly-kpi-card"><span>ACTUAL</span><strong>{formatHa(totals.actual)}</strong><small>Balance {formatHa(totals.balance)}</small></div>
+      {activityDrawerOpen&&<div className="monthly-activity-drawer">
+        <div className="monthly-activity-overview-head">
+          <div>
+            <span className="eyebrow">RINGKASAN ACTIVITY</span>
+            <h4>{activityFilter==='ALL'?'Semua Activity':activityFilter}</h4>
+            <p>{scopeRows.length} plan line · Target {formatHa(scopeTotals.target)} · Actual {formatHa(scopeTotals.actual)}</p>
+          </div>
+          {activityFilter!=='ALL'&&<button type="button" onClick={()=>focusActivity('ALL')}>Tampilkan Semua</button>}
+        </div>
+        <div className="monthly-activity-summary-grid">
+          {activitySummary.length>1&&<button type="button" className={'monthly-activity-summary-card monthly-activity-all-card '+(activityFilter==='ALL'?'active':'')} onClick={()=>focusActivity('ALL')} aria-pressed={activityFilter==='ALL'}>
+            <div className="monthly-activity-summary-title"><strong>Semua Activity</strong><span>{scopeRows.length} plan</span></div>
+            <div className="monthly-activity-summary-values"><span>Target <b>{formatHa(scopeTotals.target)}</b></span><span>Daily <b>{formatHa(scopeTotals.scheduled)}</b></span><span>Actual <b>{formatHa(scopeTotals.actual)}</b></span><span>Balance <b>{formatHa(scopeTotals.balance)}</b></span></div>
+            <div className="monthly-activity-progress"><span style={{width:Math.min(Math.max(scopeTotals.target>0?scopeTotals.actual/scopeTotals.target*100:0,0),100)+'%'}}></span></div>
+            <small>{formatPct(scopeTotals.target>0?scopeTotals.actual/scopeTotals.target*100:0)} dari total target</small>
+          </button>}
+          {activitySummary.map(item=>{const active=activityFilter===item.activity,progress=item.target>0?item.actual/item.target*100:0;return <button type="button" key={item.activity} className={'monthly-activity-summary-card '+(active?'active':'')} onClick={()=>focusActivity(item.activity)} aria-pressed={active}>
+            <div className="monthly-activity-summary-title"><strong>{item.activity}</strong><span>{item.count} plan</span></div>
+            <div className="monthly-activity-summary-values"><span>Target <b>{formatHa(item.target)}</b></span><span>Daily <b>{formatHa(item.scheduled)}</b></span><span>Actual <b>{formatHa(item.actual)}</b></span><span>Balance <b>{formatHa(item.balance)}</b></span></div>
+            <div className="monthly-activity-progress"><span style={{width:Math.min(Math.max(progress,0),100)+'%'}}></span></div><small>{formatPct(progress)} dari target</small>
+          </button>})}
+        </div>
+      </div>}
     </div>
-    <div className="monthly-period-viewbar" role="region" aria-label="Pengaturan urutan dan detail Plan per Periode">
+    <div className={'monthly-period-viewbar monthly-unified-toolbar '+(searchingSource?'source-search-active':'')} role="region" aria-label="Filter, urutan, dan detail Plan per Periode">
+      <div className="monthly-unified-search">
+        <Input aria-label="Cari Monthly Plan / Paddock" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari WO, PID, Activity, CoA…"/>
+        {query&&<button type="button" className="monthly-unified-clear-btn" aria-label="Hapus pencarian" onClick={()=>setQuery('')}>×</button>}
+      </div>
+      <div className="monthly-unified-selects">
+        <select aria-label="Filter Status" value={status} onChange={e=>setStatus(e.target.value)} disabled={searchingSource}>
+          <option value="ALL">Semua Status ({Object.values(statusCounts).reduce((sum,count)=>sum+count,0)})</option>
+          {statuses.map(item=><option key={item} value={item}>{item} ({statusCounts[item]||0})</option>)}
+        </select>
+        {companies.length>1&&<select aria-label="Filter Company" value={company} onChange={e=>{setCompany(e.target.value);setFarm('ALL')}} disabled={searchingSource}>
+          <option value="ALL">Semua Company</option>
+          {companies.map(item=><option key={item} value={item}>{item}</option>)}
+        </select>}
+        {farms.length>1&&<select aria-label="Filter Farm" value={farm} onChange={e=>setFarm(e.target.value)} disabled={searchingSource}>
+          <option value="ALL">Semua Farm</option>
+          {farms.map(item=><option key={item} value={item}>{item}</option>)}
+        </select>}
+      </div>
+      <span className="monthly-toolbar-sep" aria-hidden="true"/>
       <div className="monthly-sort-group">
-        <span className="monthly-sort-label">Urutkan:</span>
         <div className="monthly-sort-pills">
           {([
             ['paddock', 'Paddock'],
             ['activity', 'Activity'],
-            ['wo', 'No. WO'],
-            ['recent', 'Terbaru'],
+            ['wo', 'WO'],
+            ['recent', 'Baru'],
           ] as const).map(([value, label]) => (
             <button
               key={value}
@@ -897,20 +903,28 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
           type="button"
           className={!showAllDetails?'is-active':undefined}
           aria-pressed={!showAllDetails}
+          title="Ringkas (Sembunyikan Detail)"
+          aria-label="Ringkas (Sembunyikan Detail)"
           onClick={()=>toggleGlobalDetails(false)}
         >
-          Ringkas (Sembunyikan Detail)
+          Ringkas
         </button>
         <button
           type="button"
           className={showAllDetails?'is-active':undefined}
           aria-pressed={showAllDetails}
+          title="Lengkap (Tampilkan Detail)"
+          aria-label="Lengkap (Tampilkan Detail)"
           onClick={()=>toggleGlobalDetails(true)}
         >
-          Lengkap (Tampilkan Detail)
+          Lengkap
         </button>
       </div>
     </div>
+    {searchingSource&&<div className="monthly-source-search-bar">
+      <span><b>Search seluruh sumber Firestore</b> · filter periode/week/company/farm/status diabaikan · {sourceSearchBusy?'sedang membaca data…':sourceSearchLoaded?sourceCatalog.length+' plan line diperiksa · '+filtered.length+' hasil ditemukan':'menyiapkan pencarian…'}</span>
+      <button type="button" className="monthly-source-reset-btn" onClick={()=>setQuery('')}>Reset</button>
+    </div>}
     <div id="monthly-period-results" className="monthly-period-card-list">{rowPager.visibleRows.map(row=>{
       const linkedDaily=linkedDailyForRow(row)
       const dailyDates=[...new Set(linkedDaily.map(item=>item.date).filter(Boolean))].sort()

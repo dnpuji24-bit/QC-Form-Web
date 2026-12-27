@@ -117,6 +117,169 @@
   }
 
   /* Monthly Plan Smartphone Layouts (<= 799px) */
+  .monthly-plan-workspace {
+    gap: 6px;
+  }
+
+  .monthly-plan-workspace .period-workspace,
+  .monthly-period-list {
+    gap: 6px;
+  }
+
+  .monthly-plan-workspace .monthly-top-command-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 5px 7px;
+    gap: 5px;
+    border-radius: 11px;
+  }
+
+  .monthly-plan-workspace .monthly-top-command-bar .monthly-sub-tabs .prd-page-tab {
+    min-height: 30px;
+    padding: 4px 9px;
+    font-size: 11px;
+    border-radius: 8px;
+  }
+
+  .monthly-plan-workspace .monthly-top-period-controls {
+    width: 100%;
+    justify-content: space-between;
+    padding-top: 5px;
+    border-top: 1px solid #edf2ee;
+    gap: 5px;
+  }
+
+  .monthly-plan-workspace .monthly-top-period-controls .monthly-top-month-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    min-height: 30px !important;
+    height: 30px !important;
+    padding: 3px 7px !important;
+    font-size: 11.5px !important;
+  }
+
+  .monthly-plan-workspace .monthly-top-period-controls .monthly-top-week-select,
+  .monthly-plan-workspace .monthly-top-period-controls .ux-glass-trigger {
+    flex: 0 0 auto;
+    width: 84px;
+    min-height: 30px !important;
+    height: 30px !important;
+    padding: 3px 6px !important;
+    font-size: 11.5px !important;
+  }
+
+  .monthly-plan-workspace .monthly-info-btn {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    font-size: 11.5px;
+  }
+
+  .monthly-plan-workspace .monthly-top-period-controls .yy-refresh-btn {
+    min-height: 28px !important;
+    height: 28px !important;
+    padding: 0 8px !important;
+  }
+
+  .monthly-plan-workspace .monthly-top-period-controls .yy-refresh-label {
+    display: none;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-panel {
+    padding: 6px 7px;
+    border-radius: 11px;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-panel .monthly-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    width: 100%;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-panel .monthly-kpi-card {
+    padding: 4px 5px !important;
+    border-radius: 7px !important;
+    border: 1px solid #c5d4cb !important;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-panel .monthly-kpi-card.is-actual {
+    border-color: #9bd6b5 !important;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-panel .monthly-kpi-card > span {
+    font-size: 9.5px !important;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-panel .monthly-kpi-card > strong {
+    font-size: 11.5px !important;
+    line-height: 1.2;
+  }
+
+  .monthly-plan-workspace .monthly-kpi-panel .monthly-kpi-card > small {
+    font-size: 9.5px !important;
+    line-height: 1.15;
+  }
+
+  .monthly-plan-workspace .monthly-activity-toggle-btn {
+    width: 100%;
+    justify-content: space-between;
+    min-height: 28px;
+    padding: 4px 8px;
+    font-size: 11px;
+    border-radius: 7px;
+    border-color: #c5d4cb;
+  }
+
+  .monthly-plan-workspace .monthly-period-viewbar.monthly-unified-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 6px 7px;
+    gap: 5px;
+    border-radius: 11px;
+  }
+
+  .monthly-plan-workspace .monthly-unified-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .monthly-plan-workspace .monthly-unified-toolbar input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([readonly]),
+  .monthly-plan-workspace .monthly-unified-toolbar .ant-input,
+  .monthly-plan-workspace .monthly-unified-toolbar select,
+  .monthly-plan-workspace .monthly-unified-toolbar .ux-glass-trigger {
+    min-height: 32px !important;
+    height: 32px !important;
+    padding: 4px 8px !important;
+    font-size: 11.5px !important;
+  }
+
+  .monthly-plan-workspace .monthly-unified-selects {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    width: 100%;
+  }
+
+  .monthly-plan-workspace .monthly-toolbar-sep {
+    display: none;
+  }
+
+  .monthly-plan-workspace .monthly-period-card {
+    padding: 7px 9px;
+    border-radius: 11px;
+  }
+
   .monthly-period-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
