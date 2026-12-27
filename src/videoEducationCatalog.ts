@@ -1,4 +1,4 @@
-export type VideoEducationCategory = 'Herbisida' | 'Pencampuran Pestisida' | 'Pemupukan' | 'Kalibrasi Semprot'
+export type VideoEducationCategory = 'Herbisida' | 'Pencampuran Pestisida' | 'Pemupukan' | 'Kalibrasi Semprot' | 'Hama & Penyakit'
 
 export type VideoEducationItem = {
   id: string
@@ -23,6 +23,7 @@ export const VIDEO_EDUCATION_CATEGORIES: Array<'Semua' | VideoEducationCategory>
   'Pencampuran Pestisida',
   'Pemupukan',
   'Kalibrasi Semprot',
+  'Hama & Penyakit',
 ]
 
 /**
@@ -164,5 +165,28 @@ export const VIDEO_EDUCATION_CATALOG: VideoEducationItem[] = [
       'Hindari terlalu ngebut (gulma gagal mati & risiko kebal) atau terlalu pelan (obat boros & tebu stres), serta cek flow rate pakai gelas ukur selama 1 menit — ganti nozel jika meleset > 10%.',
     ],
     tags: ['kalibrasi', 'rumus 600', 'water rate', 'flow rate', 'kecepatan', 'traktor', 'boom sprayer', 'knapsack', 'nozel', 'gelas ukur', 'herbisida', 'tebu'],
+  },
+  {
+    id: 'pucu-bara-penggerek-tebu',
+    title: 'Pucu & Bara: Hama Penggerek Pucuk & Batang Tebu',
+    subtitle: 'Film pendek dark anime 2D tentang serangan penggerek pucuk, penggerek batang, dan siklus infestasi kebun',
+    category: 'Hama & Penyakit',
+    durationLabel: '03:00',
+    durationSeconds: 180,
+    fileSizeLabel: '33,1 MB',
+    aspectRatio: '9:16',
+    videoUrl: '/videos/pucu-bara-penggerek-tebu.mp4',
+    posterUrl: '/videos/pucu-bara-penggerek-tebu-poster.jpg',
+    downloadFilename: 'pucu-bara-penggerek-tebu.mp4',
+    summary:
+      'Film pendek edukasi dark anime 2D berdurasi 3 menit lengkap dengan narasi suara dan subtitle Indonesia tentang ancaman penggerek pucuk (Pucu) dan penggerek batang (Bara) di kebun tebu — mulai dari gejala awal, kerusakan di dalam batang, risiko busuk merah, hingga siklus telur-larva yang terus berulang jika kebun lengah.',
+    keyPoints: [
+      'Gejala awal sering tak terlihat dari luar: embun, noda gelap kecil di daun muda, dan retakan tipis batang yang merembeskan getah kelam.',
+      'Penggerek Pucuk (Pucu): mengintai dari balik lubang daun muda lalu mengebor titik tumbuh sehingga pertumbuhan terhenti, daun layu, dan mati perlahan.',
+      'Penggerek Batang (Bara): bersarang di balik kulit tebu dan menggali lorong di dalam ruas hingga batang berongga, keropos, lalu mudah patah dan roboh.',
+      'Dampak lanjutan: rembesan getah gelap membuka jalan bagi penyakit busuk merah dan jamur, membuat kadar gula serta rendemen tebu merosot tajam.',
+      'Pencegahan kunci: pengamatan dini dan sanitasi kebun wajib dilakukan untuk memutus siklus telur dan larva sebelum menyerang musim berikutnya.',
+    ],
+    tags: ['hama', 'penggerek', 'penggerek pucuk', 'penggerek batang', 'pucu', 'bara', 'larva', 'busuk merah', 'rendemen', 'sanitasi', 'tebu', 'anime'],
   },
 ]
