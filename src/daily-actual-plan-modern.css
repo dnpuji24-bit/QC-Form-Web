@@ -247,9 +247,10 @@
 }
 
 .plan-scene[data-plan-scene="2"] .daily-quick-actual-btn {
-  border-color: rgba(157, 225, 189, 0.65) !important;
-  background: linear-gradient(135deg, #9de1bd 0%, #6dd1a0 100%) !important;
-  color: #08271a !important;
+  border-color: rgba(134, 239, 172, 0.52) !important;
+  background: linear-gradient(135deg, #1b8a5e 0%, #136c49 100%) !important;
+  color: #eefcf4 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
 }
 
 .plan-scene[data-plan-scene="2"] .daily-draft-pill-btn {
@@ -390,6 +391,24 @@
   accent-color: #9de1bd;
 }
 
+/* --- Saved Group Actions Flex Layout (Prevents clipping text buttons like Input Actual) --- */
+:is(.daily-plan-workspace, .actual-plan-workspace) .plan-scene .daily-saved-group-actions {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) .plan-scene .daily-saved-group-actions .daily-quick-actual-btn {
+  width: auto !important;
+  min-width: max-content;
+  height: 32px !important;
+  padding: 0 11px !important;
+  flex: 0 0 auto;
+}
+
 /* --- Crisp Compact 32x32 Icon Action Buttons --- */
 :is(.daily-plan-workspace, .actual-plan-workspace) .daily-icon-action {
   display: inline-flex !important;
@@ -472,6 +491,38 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.plan-scene .daily-draft-summary {
+  gap: 10px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  margin: 0 0 12px;
+}
+
+.plan-scene .daily-draft-summary > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 13px !important;
+  border: 1px solid var(--scene-border, rgba(4, 102, 69, 0.28)) !important;
+  border-inline-start: 1px solid var(--scene-border, rgba(4, 102, 69, 0.28)) !important;
+  border-radius: 13px !important;
+  background: linear-gradient(180deg, var(--scene-glass, #ffffff), var(--scene-soft, #eef5f0)) !important;
+  box-shadow: 0 4px 12px var(--scene-shadow, rgba(0, 31, 31, 0.06)) !important;
+}
+
+.plan-scene .daily-draft-summary > div + div {
+  border-inline-start: 1px solid var(--scene-border, rgba(4, 102, 69, 0.28)) !important;
+}
+
+.plan-scene .daily-draft-summary > div > span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--scene-muted, #455252);
 }
 
 .plan-scene .daily-draft-summary.actual-saved-kpi-grid {
@@ -684,12 +735,226 @@
   border-color: #9de1bd !important;
 }
 
+/* --- Shift 2 Night Contrast & Anti-Glare Polish (Daily Plan & Actual Plan) --- */
+.plan-scene[data-plan-scene="2"] .plan-scene-field,
+.plan-scene[data-plan-scene="2"] .plan-scene-field > span,
+.plan-scene[data-plan-scene="2"] label,
+.plan-scene[data-plan-scene="2"] label > span,
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-label {
+  color: #d0eadc !important;
+}
+
+.plan-scene[data-plan-scene="2"] .ux-glass-trigger svg,
+.plan-scene[data-plan-scene="2"] .ux-glass-chevron {
+  color: #9de1bd !important;
+}
+
+.plan-scene[data-plan-scene="2"] input::placeholder,
+.plan-scene[data-plan-scene="2"] textarea::placeholder {
+  color: #8fb3a1 !important;
+  opacity: 1;
+}
+
+.plan-scene[data-plan-scene="2"] .yin-refresh-button {
+  background: linear-gradient(135deg, rgba(31, 61, 49, 0.94), rgba(19, 39, 31, 0.96)) !important;
+  border-color: rgba(130, 206, 168, 0.36) !important;
+  color: #e6f5ed !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28) !important;
+}
+
+.plan-scene[data-plan-scene="2"] .yin-refresh-button:hover:not(:disabled) {
+  background: rgba(41, 80, 64, 0.96) !important;
+  border-color: #8fe3ba !important;
+  color: #f2fcf7 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-form-group,
+.plan-scene[data-plan-scene="2"] .daily-mobile-workspace .daily-form-group,
+.plan-scene[data-plan-scene="2"] .daily-pid-section,
+.plan-scene[data-plan-scene="2"] .daily-pid-row,
+.plan-scene[data-plan-scene="2"] .daily-inline-actual-sheet {
+  background: linear-gradient(180deg, rgba(22, 46, 37, 0.96) 0%, rgba(15, 33, 27, 0.98) 100%) !important;
+  border-color: rgba(130, 206, 168, 0.28) !important;
+  color: #e6f5ed !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3) !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-form-group-title strong {
+  color: #effaf4 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-form-group-title small,
+.plan-scene[data-plan-scene="2"] .daily-pid-head span,
+.plan-scene[data-plan-scene="2"] .activity-smartsearch > small,
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-tip {
+  color: #a9cbb9 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-pid-meta span {
+  background: rgba(29, 60, 48, 0.88) !important;
+  color: #c7e2d4 !important;
+  border: 1px solid rgba(130, 206, 168, 0.22);
+}
+
+.plan-scene[data-plan-scene="2"] .daily-pid-meta b {
+  color: #effaf4 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-linked-pid-match {
+  background: rgba(24, 72, 54, 0.88) !important;
+  border-color: rgba(124, 226, 176, 0.45) !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-linked-pid-match small {
+  color: #9de1bd !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-saved-select {
+  background: rgba(25, 50, 40, 0.92) !important;
+  border-color: rgba(130, 206, 168, 0.38) !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-card.daily-saved-selected {
+  background: linear-gradient(135deg, rgba(24, 62, 47, 0.96), rgba(18, 45, 35, 0.96)) !important;
+  outline: 2px solid #7ee3b2 !important;
+}
+
+.plan-scene[data-plan-scene="2"] button.danger,
+.plan-scene[data-plan-scene="2"] .daily-pid-remove,
+.plan-scene[data-plan-scene="2"] .daily-bulk-delete-button {
+  background: rgba(112, 34, 44, 0.86) !important;
+  border: 1px solid rgba(248, 165, 174, 0.45) !important;
+  color: #ffe2e5 !important;
+}
+
+.plan-scene[data-plan-scene="2"] button.danger:hover:not(:disabled),
+.plan-scene[data-plan-scene="2"] .daily-pid-remove:hover:not(:disabled),
+.plan-scene[data-plan-scene="2"] .daily-bulk-delete-button:hover:not(:disabled) {
+  background: rgba(138, 42, 54, 0.96) !important;
+  border-color: #fca5a5 !important;
+  color: #ffffff !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-bulk-actions button:not(.daily-wa-share-btn):not(.daily-bulk-delete-button) {
+  background: rgba(29, 57, 46, 0.94) !important;
+  border: 1px solid rgba(130, 206, 168, 0.34) !important;
+  color: #e6f5ed !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-bulk-actions button:not(.daily-wa-share-btn):not(.daily-bulk-delete-button):hover:not(:disabled) {
+  background: rgba(40, 78, 63, 0.96) !important;
+  border-color: #8fe3ba !important;
+  color: #f2fcf7 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-icon-action:hover:not(:disabled) {
+  background: rgba(39, 77, 62, 0.96) !important;
+  border-color: #8fe3ba !important;
+  color: #f2fcf7 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-status-field.ready input {
+  background: rgba(20, 76, 55, 0.88) !important;
+  border-color: rgba(124, 226, 176, 0.48) !important;
+  color: #d8faea !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-status-field.breakdown input {
+  background: rgba(112, 34, 44, 0.82) !important;
+  border-color: rgba(248, 165, 174, 0.48) !important;
+  color: #ffe2e5 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-status-field.standby input {
+  background: rgba(110, 74, 20, 0.82) !important;
+  border-color: rgba(252, 211, 77, 0.45) !important;
+  color: #fef3c7 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-results,
+.plan-scene[data-plan-scene="2"] .daily-activity-options {
+  background: #132720 !important;
+  border: 1px solid rgba(130, 206, 168, 0.38) !important;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55) !important;
+  color: #e6f5ed !important;
+}
+
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-option,
+.plan-scene[data-plan-scene="2"] .daily-activity-options > button {
+  background: transparent !important;
+  color: #e6f5ed !important;
+}
+
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-title {
+  color: #effaf4 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-meta,
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-empty {
+  color: #b4d2c2 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-option:hover,
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-option.focused,
+.plan-scene[data-plan-scene="2"] .activity-smartsearch-option[aria-selected="true"],
+.plan-scene[data-plan-scene="2"] .daily-activity-options > button:hover,
+.plan-scene[data-plan-scene="2"] .daily-activity-options > button[aria-selected="true"] {
+  background: linear-gradient(135deg, rgba(22, 108, 76, 0.82), rgba(15, 78, 55, 0.92)) !important;
+  color: #f4fdf8 !important;
+  border-color: rgba(124, 226, 176, 0.45) !important;
+  box-shadow: inset 3px 0 #7ce2b0 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.activity-smartsearch-option:hover, .activity-smartsearch-option.focused, .activity-smartsearch-option[aria-selected="true"]) .activity-smartsearch-title {
+  color: #ffffff !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.activity-smartsearch-option:hover, .activity-smartsearch-option.focused, .activity-smartsearch-option[aria-selected="true"]) .activity-smartsearch-meta {
+  color: #d4f4e5 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.activity-smartsearch-clear, .activity-smartsearch-chevron) {
+  color: #9de1bd !important;
+}
+
+.plan-scene[data-plan-scene="2"] .plan-glass-modal-card {
+  background: linear-gradient(160deg, #162e25 0%, #0f211b 100%) !important;
+  border-color: rgba(130, 206, 168, 0.34) !important;
+  color: #e6f5ed !important;
+}
+
+.plan-scene[data-plan-scene="2"] .plan-glass-modal-head h4 {
+  color: #effaf4 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .plan-glass-wa-textarea {
+  background: #10231c !important;
+  border-color: rgba(130, 206, 168, 0.32) !important;
+  color: #e6f5ed !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-summary > div {
+  border: 1px solid rgba(130, 206, 168, 0.36) !important;
+  border-inline-start: 1px solid rgba(130, 206, 168, 0.36) !important;
+  background: linear-gradient(180deg, rgba(24, 52, 41, 0.96) 0%, rgba(16, 36, 29, 0.98) 100%) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28) !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-summary > div > span {
+  color: #b7d6c6 !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-summary > div > strong {
+  color: #effaf4 !important;
+}
+
 /* --- High-Contrast Accessibility Overrides (PRD Fase 4) --- */
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-sub-tabs.prd-page-tabs,
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-import-exchange-card,
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-import-upload-card,
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-kpi-card,
-html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-draft-jump-footer {
+html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-draft-jump-footer,
+html[data-contrast="high"] .plan-scene .daily-draft-summary > div {
   background: #ffffff !important;
   border: 2px solid #000000 !important;
   box-shadow: none !important;

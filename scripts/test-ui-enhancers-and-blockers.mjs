@@ -319,6 +319,13 @@ test('Daily Plan and Actual Plan modern UI/UX layer provides 4 sub-menus, Shift 
   assert.match(css, /html\[data-contrast="high"\]/)
   assert.match(css, /width:\s*15px\s*!important/)
   assert.match(css, /width:\s*32px\s*!important/)
+  assert.match(css, /\.plan-scene\[data-plan-scene="2"\]\s+\.daily-form-group\b/)
+  assert.match(css, /\.plan-scene\[data-plan-scene="2"\]\s+\.activity-smartsearch-option\.focused\b/)
+  assert.match(css, /\.plan-scene\[data-plan-scene="2"\]\s+\.yin-refresh-button\b/)
+  assert.match(css, /\.plan-scene\[data-plan-scene="2"\]\s+\.daily-saved-select\b/)
+  assert.match(css, /\.plan-scene\s+\.daily-saved-group-actions\b/)
+  assert.match(css, /\.plan-scene\s+\.daily-draft-summary\s*\{[\s\S]*gap:\s*10px\s*!important/)
+  assert.match(css, /\.plan-scene\[data-plan-scene="2"\]\s+\.daily-draft-summary\s*>\s*div\s*\{/)
 
   const dailyWs = readFileSync(new URL('../src/DailyPlanWorkspace.tsx', import.meta.url), 'utf8')
   assert.match(dailyWs, /daily-plan-workspace/)
