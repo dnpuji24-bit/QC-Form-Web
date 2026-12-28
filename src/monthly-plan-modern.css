@@ -15,8 +15,15 @@
 /* --- Sub-Menu Pill Bar (.monthly-sub-tabs) --- */
 .monthly-plan-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
+  max-width: 100%;
+}
+
+.monthly-plan-workspace > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .monthly-plan-workspace .monthly-sub-tabs.prd-page-tabs {
@@ -1732,14 +1739,28 @@ html[data-contrast="high"] .monthly-outside-paddock-note {
 
 .monthly-plan-workspace .period-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
+}
+
+.monthly-plan-workspace .period-workspace > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .monthly-period-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
+}
+
+.monthly-period-list > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .monthly-top-command-bar {
@@ -2077,6 +2098,283 @@ html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card > small,
 html[data-contrast="high"] .monthly-source-reset-btn {
   color: #000000 !important;
 }
+
+/* --- Sync, Import & Monthly Plan PDF Containment and Shared Base Styles --- */
+.monthly-sync-panel,
+.monthly-import-panel,
+.monthly-pdf-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.monthly-sync-panel > .panel,
+.monthly-import-panel > .panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.monthly-sync-panel .table-wrap,
+.monthly-import-panel .table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.monthly-sync-panel .monthly-kpi-card {
+  border: 1px solid #cbd8d0;
+  background: #f9fbfa;
+  box-shadow: none;
+}
+
+.monthly-sync-pending-table {
+  min-width: 0;
+  width: 100%;
+}
+
+.monthly-pdf-panel {
+  margin-top: 12px;
+  scroll-margin-top: 24px;
+}
+
+.monthly-pdf-head {
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.monthly-pdf-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.monthly-pdf-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+}
+
+.monthly-pdf-panel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.monthly-pdf-panel select,
+.monthly-pdf-panel .ux-glass-trigger {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px !important;
+  padding: 6px 11px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(4, 102, 69, 0.22) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(246, 245, 241, 0.8) 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(0, 31, 31, 0.035) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--color-text, #001f1f) !important;
+}
+
+.monthly-pdf-range-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+  max-width: 420px;
+}
+
+.monthly-pdf-custom-weeks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.monthly-pdf-week-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.22);
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text, #001f1f);
+  cursor: pointer;
+}
+
+.monthly-pdf-week-chip.is-selected {
+  border-color: var(--color-primary, #046645);
+  background: #eefaf3;
+  color: var(--color-primary, #046645);
+}
+
+.monthly-pdf-week-ranges {
+  margin: 8px 0 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.monthly-pdf-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.monthly-pdf-kpi-card {
+  display: grid;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #cbd8d0;
+  background: #f9fbfa;
+  min-width: 0;
+}
+
+.monthly-pdf-kpi-card.is-actual {
+  border-color: #9bd6b5;
+  background: #f3fcf7;
+}
+
+.monthly-pdf-kpi-card > small {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-subtle, #6a7878);
+}
+
+.monthly-pdf-kpi-card > strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--color-text, #001f1f);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.monthly-pdf-kpi-card.is-actual > strong {
+  color: var(--color-primary, #046645);
+}
+
+.monthly-pdf-accordion {
+  border: 1px solid #dbe5df;
+  border-radius: 12px;
+  margin: 0 0 12px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.monthly-pdf-accordion-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 11px 13px;
+  font-weight: 700;
+  color: var(--color-text, #001f1f);
+  cursor: pointer;
+}
+
+.monthly-pdf-accordion-title {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.monthly-pdf-accordion-toggle {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-primary, #046645);
+}
+
+.monthly-pdf-accordion-body {
+  padding: 0 12px 12px;
+  border-top: 1px solid #e6ece8;
+  min-width: 0;
+}
+
+.monthly-pdf-work-search {
+  width: 100%;
+  margin: 10px 0 8px;
+}
+
+.monthly-pdf-work-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.monthly-pdf-work-list {
+  max-height: 230px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.monthly-pdf-work-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 5px;
+  border-bottom: 1px solid #f1f5f9;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.monthly-pdf-week-table-wrap {
+  margin-bottom: 12px;
+}
+
+.monthly-pdf-week-table {
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+.monthly-pdf-material-table-wrap {
+  margin: 10px 0 6px;
+}
+
+.monthly-pdf-material-table th:first-child,
+.monthly-pdf-material-table td:first-child {
+  text-align: left;
+}
+
+.monthly-pdf-footer {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+html[data-contrast="high"] .monthly-pdf-panel,
+html[data-contrast="high"] .monthly-pdf-kpi-card,
+html[data-contrast="high"] .monthly-pdf-accordion,
+html[data-contrast="high"] .monthly-pdf-week-chip,
+html[data-contrast="high"] .monthly-sync-panel .monthly-kpi-card {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .monthly-pdf-kpi-card > small,
+html[data-contrast="high"] .monthly-pdf-kpi-card > strong,
+html[data-contrast="high"] .monthly-pdf-accordion-trigger,
+html[data-contrast="high"] .monthly-pdf-accordion-toggle,
+html[data-contrast="high"] .monthly-pdf-week-chip.is-selected {
+  color: #000000 !important;
+}
+
 
 
 

@@ -53,3 +53,44 @@ test('Monthly Plan compact view CSS overrides legacy 3-column grid and keeps mob
   assert.match(css, /\.monthly-top-command-bar\b/)
   assert.match(css, /\.monthly-kpi-panel\s+\.monthly-kpi-card\s*\{[\s\S]*border:\s*1px\s+solid/)
 })
+
+test('Reports Summary, Monthly Plan PDF, and Sinkron Master enforce mobile grid containment and semantic layout', () => {
+  const modernCss = readRepo('src/monthly-plan-modern.css')
+  assert.match(modernCss, /\.monthly-plan-workspace\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  assert.match(modernCss, /\.monthly-pdf-panel\s*\{/)
+  assert.match(modernCss, /\.monthly-pdf-week-table\s*\{/)
+  assert.match(modernCss, /\.monthly-sync-panel\b/)
+  assert.doesNotMatch(modernCss, /@media\s*\(\s*max-width:/, 'monthly-plan-modern.css must remain free of mobile max-width media queries')
+
+  const fieldCss = readRepo('src/field-ui.css')
+  assert.match(fieldCss, /\.plan-summary-dashboard\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  assert.match(fieldCss, /\.summary-wide-table\s*\{[^}]*min-width:\s*0/)
+
+  const prdCss = readRepo('src/prd-tokens.css')
+  assert.match(prdCss, /\.prd-reports-workspace\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+
+  const stylesCss = readRepo('src/styles.css')
+  assert.match(stylesCss, /\.ui-view-transition\s*\{[\s\S]*max-width:\s*100%/)
+
+  const pdfJsx = readRepo('src/MonthlyPlanPdfReport.tsx')
+  assert.match(pdfJsx, /id="monthly-plan-pdf-report"/)
+  assert.match(pdfJsx, /monthly-pdf-controls/)
+  assert.match(pdfJsx, /monthly-pdf-field/)
+  assert.match(pdfJsx, /monthly-pdf-kpi-grid/)
+  assert.match(pdfJsx, /monthly-pdf-week-table/)
+  assert.match(pdfJsx, /monthly-pdf-material-table/)
+  assert.match(pdfJsx, /monthly-pdf-footer/)
+
+  const syncJsx = readRepo('src/MonthlyPlanMasterSyncPanel.tsx')
+  assert.match(syncJsx, /monthly-sync-pending-table/)
+  assert.match(syncJsx, /monthly-sync-diff-table/)
+
+  const mobileCss = readRepo('src/ui-mobile.css')
+  assert.match(mobileCss, /\.monthly-pdf-panel\s*\{/)
+  assert.match(mobileCss, /\.monthly-pdf-panel\s+\.monthly-pdf-week-table\s*\{/)
+  assert.match(mobileCss, /\.monthly-sync-panel\s+\.monthly-kpi-strip/)
+  assert.match(mobileCss, /\.prd-reports-period-bar\s*\{/)
+  assert.match(mobileCss, /\.plan-summary-dashboard\s*\{/)
+  assert.match(mobileCss, /\.monthly-pdf-panel\s+\.monthly-pdf-controls\s*\{\s*grid-template-columns:\s*1fr;/)
+})
+

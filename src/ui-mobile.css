@@ -1046,17 +1046,371 @@
   .master-activity-manage .mam-table-search {
     width: 100%;
   }
+
+  /* Bottom clearance so floating ScrollToTopButton never covers footer actions */
+  .qc-sidebar-content {
+    padding-bottom: 84px;
+  }
+
+  /* Monthly Plan -> Sinkron Master & Laporan PDF sub-tabs (<= 799px) */
+  .monthly-plan-workspace .monthly-period-bar-pdf {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .monthly-plan-workspace .monthly-subpanel-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .monthly-plan-workspace .monthly-subpanel-header h2 {
+    font-size: 1.08rem;
+    line-height: 1.25;
+  }
+
+  .monthly-plan-workspace .monthly-subpanel-header .muted {
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 2px 0 0;
+  }
+
+  .monthly-plan-workspace .monthly-subpanel-header .row-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .monthly-plan-workspace .monthly-subpanel-header .row-actions > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 38px;
+    padding: 6px 8px !important;
+    font-size: 12px !important;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  .monthly-sync-panel .monthly-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    margin-top: 8px !important;
+  }
+
+  .monthly-sync-panel .monthly-kpi-card {
+    padding: 8px 10px !important;
+    border-radius: 10px !important;
+    border: 1px solid #c5d4cb !important;
+  }
+
+  .monthly-sync-panel .monthly-kpi-card > span {
+    font-size: 10px;
+  }
+
+  .monthly-sync-panel .monthly-kpi-card > strong {
+    font-size: 16px;
+  }
+
+  .monthly-sync-panel .monthly-sync-card-panel {
+    padding: 11px 10px !important;
+    margin-top: 10px !important;
+    border-radius: 13px !important;
+  }
+
+  .monthly-sync-panel .monthly-sync-card-panel h3 {
+    font-size: 0.96rem;
+    margin: 0 0 6px;
+  }
+
+  .monthly-sync-panel .monthly-sync-card-panel .muted {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .monthly-sync-panel .monthly-sync-pending-table {
+    min-width: 0 !important;
+    width: 100% !important;
+    font-size: 11.5px;
+  }
+
+  .monthly-sync-panel .monthly-sync-pending-table th,
+  .monthly-sync-panel .monthly-sync-pending-table td {
+    padding: 7px 6px;
+  }
+
+  .monthly-sync-panel .monthly-sync-diff-table {
+    min-width: 620px;
+    font-size: 11.5px;
+  }
+
+  .monthly-sync-panel .monthly-sync-diff-table th,
+  .monthly-sync-panel .monthly-sync-diff-table td {
+    padding: 7px 8px;
+  }
+
+  /* Laporan -> Summary (ReportsWorkspace + PlanSummaryDashboard, <= 799px) */
+  .prd-reports-workspace {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .prd-reports-period-bar {
+    padding: 8px 10px;
+    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    border-radius: 12px;
+    margin-bottom: 8px;
+  }
+
+  .prd-reports-period-bar .prd-page-tabs {
+    width: 100%;
+  }
+
+  .prd-reports-period-bar label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    font-size: 12px;
+  }
+
+  .prd-reports-period-bar input[type="month"] {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+
+  .plan-summary-dashboard {
+    grid-template-columns: minmax(0, 1fr) !important;
+    min-width: 0;
+    max-width: 100%;
+    gap: 8px !important;
+  }
+
+  .plan-summary-dashboard > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .plan-summary-dashboard > .panel {
+    padding: 11px 10px !important;
+    border-radius: 14px !important;
+    margin-top: 0 !important;
+  }
+
+  .plan-summary-dashboard .summary-compact-head {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .plan-summary-dashboard .summary-compact-head h2 {
+    font-size: 1.08rem;
+    line-height: 1.25;
+  }
+
+  .plan-summary-dashboard .summary-compact-head .muted {
+    font-size: 12px;
+    line-height: 1.4;
+    margin: 2px 0 0;
+  }
+
+  .plan-summary-dashboard .summary-export-head-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 6px;
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .plan-summary-dashboard .summary-export-head-actions .summary-excel-button {
+    min-height: 36px !important;
+    padding: 6px 8px !important;
+    font-size: 11.5px !important;
+    white-space: normal;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .plan-summary-dashboard .summary-filter-grid-main {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .plan-summary-dashboard .summary-paddock-pager {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Monthly Plan PDF Panel (<= 799px) */
+  .monthly-pdf-panel {
+    padding: 11px 10px !important;
+    border-radius: 14px !important;
+    margin-top: 8px !important;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-head {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 8px !important;
+    margin-bottom: 10px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-head h3 {
+    font-size: 1.05rem;
+    margin: 2px 0 0;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-head .muted {
+    font-size: 12px;
+    line-height: 1.35;
+    margin: 2px 0 0;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-head .summary-excel-button {
+    width: 100%;
+    min-height: 38px !important;
+    padding: 7px 12px !important;
+    font-size: 12.5px !important;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-field {
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .monthly-pdf-panel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .monthly-pdf-panel select,
+  .monthly-pdf-panel .ux-glass-trigger {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 5px 10px !important;
+    font-size: 12.5px !important;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-range-row {
+    max-width: 100%;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-week-ranges {
+    font-size: 11.5px;
+    line-height: 1.45;
+    margin: 8px 0 10px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-kpi-card {
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid #c5d4cb;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-kpi-card > small {
+    font-size: 10px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-kpi-card > strong {
+    font-size: 13.5px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-accordion {
+    margin-bottom: 10px;
+    border-radius: 11px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-accordion-trigger {
+    padding: 9px 11px;
+    font-size: 12.5px;
+    gap: 8px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-accordion-toggle {
+    font-size: 11.5px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-week-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-week-table th,
+  .monthly-pdf-panel .monthly-pdf-week-table td {
+    min-width: 0 !important;
+    padding: 6px 4px !important;
+    font-size: 11px !important;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-week-table th {
+    font-size: 10px !important;
+    letter-spacing: 0.01em;
+    white-space: normal;
+    line-height: 1.15;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-material-table th,
+  .monthly-pdf-panel .monthly-pdf-material-table td {
+    min-width: 64px !important;
+    padding: 6px 6px !important;
+    font-size: 11px !important;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-material-table th:first-child,
+  .monthly-pdf-panel .monthly-pdf-material-table td:first-child {
+    min-width: 112px !important;
+    text-align: left !important;
+    white-space: normal;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-footer small {
+    text-align: center;
+    font-size: 11.5px;
+  }
+
+  .monthly-pdf-panel .monthly-pdf-footer .summary-excel-button {
+    width: 100%;
+    min-height: 38px !important;
+  }
 }
 
 @media (max-width: 520px) {
   .mp-metric-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .monthly-pdf-panel .monthly-pdf-controls {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 390px) {
   .qc-sidebar-content {
-    padding: 14px 12px 28px;
+    padding: 12px 12px 84px;
   }
 
   .ux-glass-menu {

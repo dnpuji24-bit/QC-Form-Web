@@ -712,6 +712,18 @@ button.primary:hover,
 /* ==========================================================================
  * Unified Reports Bar (PRD Fase 4)
  * ========================================================================== */
+.prd-reports-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prd-reports-workspace > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .prd-reports-period-bar {
   display: flex;
   flex-wrap: wrap;

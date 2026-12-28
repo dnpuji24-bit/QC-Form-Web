@@ -161,6 +161,7 @@
 
 .ui-view-transition{
   min-width:0;
+  max-width:100%;
   animation:ui-view-enter var(--ui-motion-base) var(--ui-motion-ease) both;
   transform-origin:50% 0;
 }
