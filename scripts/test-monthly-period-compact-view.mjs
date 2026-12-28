@@ -91,6 +91,10 @@ test('Reports Summary, Monthly Plan PDF, and Sinkron Master enforce mobile grid 
   assert.match(mobileCss, /\.monthly-sync-panel\s+\.monthly-kpi-strip/)
   assert.match(mobileCss, /\.prd-reports-period-bar\s*\{/)
   assert.match(mobileCss, /\.plan-summary-dashboard\s*\{/)
+  assert.match(mobileCss, /\.plan-summary-dashboard\s+\.panel\s*\{[\s\S]*padding:\s*8px\s+9px[\s\S]*margin-top:\s*0/)
+  assert.match(mobileCss, /\.plan-summary-dashboard\s+\.mp-metric-strip\s*\{[\s\S]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/)
+  assert.match(mobileCss, /\.plan-summary-dashboard\s+\.summary-activity-pie-legend-row\s*\{/)
+  assert.match(mobileCss, /\.plan-summary-dashboard\s+\.premium-filter-field\s+\.ux-glass-trigger/)
   assert.match(mobileCss, /\.monthly-pdf-panel\s+\.monthly-pdf-controls\s*\{\s*grid-template-columns:\s*1fr;/)
 })
 
