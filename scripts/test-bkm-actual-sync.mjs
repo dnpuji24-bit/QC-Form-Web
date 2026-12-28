@@ -304,7 +304,7 @@ test('Daily Plan keeps open Monthly Plan selectable when linked BKM Actuals are 
 
  for(const file of [
   'src/MonthlyPlanImportPanel.tsx',
-  'src/MonthlyPlanPdfReport.tsx',
+  'src/monthlyPlanPdfModel.mjs',
   'src/PlanReconciliationPanel.tsx',
   'src/unclearWorkModel.ts',
   'src/ActualPlanImportPanel.tsx',
@@ -313,6 +313,7 @@ test('Daily Plan keeps open Monthly Plan selectable when linked BKM Actuals are 
   assert.match(src,/import\s*\{\s*resolveActualQuantity\s*\}\s*from\s*'\.\/bkmActualSync\.mjs'/,`${file} must import resolveActualQuantity`)
   assert.match(src,/resolveActualQuantity\(/,`${file} must use resolveActualQuantity`)
  }
+ assert.match(read('src/MonthlyPlanPdfReport.tsx'),/parseActualFromDailyReport/, 'MonthlyPlanPdfReport must parse actuals via monthlyPlanPdfModel')
 })
 
 test('BKM Data Rekap date-range filter, inputter account resolution, sorting, and composite index',async()=>{
