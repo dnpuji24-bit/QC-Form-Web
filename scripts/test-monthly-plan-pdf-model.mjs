@@ -297,3 +297,22 @@ test('full realistic 81-row W4 Semi-Excel PDF renders compactly (<= 6 pages) wit
     fs.writeFileSync(scratchPath, out)
   }
 })
+
+test('MonthlyPlanPdfReport BKM daily_reports query matches Firestore composite indexes (ASC & DESC)', () => {
+  const reportSrc = fs.readFileSync(new URL('../src/MonthlyPlanPdfReport.tsx', import.meta.url), 'utf8')
+  assert.match(reportSrc, /where\('sourceOrigin',\s*'==',\s*'BKM'\)[\s\S]{0,180}orderBy\('date',\s*'desc'\)/)
+  assert.match(reportSrc, /function formatBkmLoadError\b/)
+
+  const indexes = JSON.parse(fs.readFileSync(new URL('../firestore.indexes.json', import.meta.url), 'utf8'))
+  const hasOrder = (order) => indexes.indexes.some((idx) =>
+    idx.collectionGroup === 'daily_reports' &&
+    idx.queryScope === 'COLLECTION' &&
+    idx.fields.length === 2 &&
+    idx.fields[0].fieldPath === 'sourceOrigin' &&
+    idx.fields[0].order === 'ASCENDING' &&
+    idx.fields[1].fieldPath === 'date' &&
+    idx.fields[1].order === order,
+  )
+  assert.equal(hasOrder('DESCENDING'), true, 'Expected daily_reports (sourceOrigin ASC, date DESC) index')
+  assert.equal(hasOrder('ASCENDING'), true, 'Expected daily_reports (sourceOrigin ASC, date ASC) index')
+})

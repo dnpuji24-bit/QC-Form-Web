@@ -74,6 +74,14 @@
       ]
     },
     {
+      "collectionGroup": "daily_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sourceOrigin", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "monthly_plans",
       "queryScope": "COLLECTION",
       "fields": [

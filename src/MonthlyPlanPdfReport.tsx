@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, getDocs, query, where } from 'firebase/firestore'
+import { collection, getDocs, orderBy, query, where } from 'firebase/firestore'
 import { jsPDF } from 'jspdf'
 import { firestoreDb } from './firebase'
 import {
@@ -18,6 +18,14 @@ import { renderMonthlyPlanSemiExcelPdf } from './monthlyPlanPdfBuilder.mjs'
 type Raw = Record<string, unknown>
 
 const fmt = (n: number) => formatNumberId(n)
+
+function formatBkmLoadError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  if (/requires an index|create_composite/i.test(raw)) {
+    return 'Indeks Firestore sedang disiapkan.'
+  }
+  return raw.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim() || 'Gagal membaca data BKM.'
+}
 
 export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string }) {
   const [mode, setMode] = useState<'all' | 'range' | 'custom'>('all')
@@ -88,6 +96,7 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
               where('sourceOrigin', '==', 'BKM'),
               where('date', '>=', first),
               where('date', '<=', last),
+              orderBy('date', 'desc'),
             ),
           )
           if (!active) return
@@ -97,7 +106,7 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
             found.set(d.id, parseActualFromDailyReport(d.id, r))
           })
         } catch (e) {
-          if (active) setBkmError(e instanceof Error ? e.message : String(e))
+          if (active) setBkmError(`Data Actual BKM tambahan belum terbaca: ${formatBkmLoadError(e)}`)
         }
 
         if (active) {
@@ -120,7 +129,7 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
           }
         } catch (e) {
           if (active) {
-            setBkmError((prev) => prev || (e instanceof Error ? e.message : String(e)))
+            setBkmError((prev) => prev || `Dokumen Rekap BKM mentah belum terbaca: ${formatBkmLoadError(e)}`)
           }
         }
       } catch (e) {
@@ -226,7 +235,7 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
       {error && <p role="alert" className="alert danger">{error}</p>}
       {bkmError && (
         <p role="alert" className="alert">
-          Sebagian dokumen Rekap BKM mentah tidak terbaca ({bkmError}). PDF tetap memakai data BKM tersinkronisasi.
+          {bkmError} PDF tetap memakai data BKM yang tersedia.
         </p>
       )}
       {!loading && loadedMonth === monthKey && (
