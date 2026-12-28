@@ -167,11 +167,11 @@
   .bkm-workspace .bkm-pdf-controls .ux-glass-trigger,
   .bkm-workspace .bkm-header-fields input[type="date"],
   .bkm-workspace .bkm-data-toolbar input[type="date"] {
-    min-height: 36px !important;
-    height: 36px !important;
-    padding: 5px 11px !important;
-    border-radius: 10px !important;
-    font-size: 13px !important;
+    min-height: 30px !important;
+    height: 30px !important;
+    padding: 3px 9px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
   }
 
   .bkm-desktop-label {
