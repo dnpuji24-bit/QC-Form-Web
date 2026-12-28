@@ -948,6 +948,116 @@
   color: #effaf4 !important;
 }
 
+/* --- Draft & Saved PID Card Polish + Shift 2 Anti-Glare Contrast --- */
+:is(.daily-draft-pid-task, .daily-saved-pid-task) > span {
+  display: block !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) .daily-order-actions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 6px !important;
+  width: auto !important;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) .daily-order-actions .daily-draft-pill-btn {
+  width: auto !important;
+  min-width: max-content !important;
+  height: 34px !important;
+  padding: 0 11px !important;
+  white-space: nowrap !important;
+  flex: 0 0 auto !important;
+}
+
+:is(.daily-plan-workspace, .actual-plan-workspace) .daily-order-actions .daily-icon-action {
+  width: 34px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  flex: 0 0 34px !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-pill-btn {
+  border-color: rgba(157, 225, 189, 0.34) !important;
+  background: rgba(28, 56, 45, 0.94) !important;
+  color: #e5f9ee !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-draft-pill-btn:hover {
+  border-color: #9de1bd !important;
+  background: rgba(42, 76, 62, 0.96) !important;
+  color: #f4fdf8 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-card, .daily-saved-pid-card) {
+  background: linear-gradient(180deg, rgba(22, 46, 37, 0.94) 0%, rgba(16, 35, 28, 0.96) 100%) !important;
+  border: 1px solid rgba(130, 206, 168, 0.30) !important;
+  color: #e8f7ef !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-card, .daily-saved-pid-card) > small {
+  background: transparent !important;
+  border: 0 !important;
+  color: #b5d6c5 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-title, .daily-saved-pid-title) {
+  background: transparent !important;
+  border: 0 !important;
+  color: #f2fcf7 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-task, .daily-saved-pid-task) {
+  background: linear-gradient(180deg, rgba(14, 34, 27, 0.95) 0%, rgba(10, 25, 20, 0.98) 100%) !important;
+  border: 1px solid rgba(130, 206, 168, 0.30) !important;
+  color: #f0faf4 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-task, .daily-saved-pid-task) > span {
+  color: #93c7ae !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-task, .daily-saved-pid-task) > b {
+  color: #f4fdf8 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-materials, .daily-saved-pid-materials, .daily-draft-materials) > span {
+  background: linear-gradient(180deg, rgba(19, 57, 43, 0.94) 0%, rgba(13, 42, 32, 0.97) 100%) !important;
+  border: 1px solid rgba(110, 231, 183, 0.36) !important;
+  color: #daf7e8 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-materials, .daily-saved-pid-materials) > span b {
+  color: #f1fdf6 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-materials, .daily-saved-pid-materials) > span small {
+  background: transparent !important;
+  border: 0 !important;
+  color: #a8ddbf !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-pid-no-material, .daily-saved-pid-no-material) {
+  color: #94b8a6 !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-draft-note, .daily-draft-pid-note, .daily-saved-pid-note) {
+  background: rgba(68, 48, 18, 0.74) !important;
+  border-color: rgba(251, 191, 36, 0.38) !important;
+  color: #fde68a !important;
+}
+
+.plan-scene[data-plan-scene="2"] :is(.daily-drag-handle, .daily-pid-activity-chip, .daily-card-copy-date) {
+  background: rgba(28, 56, 45, 0.94) !important;
+  border: 1px solid rgba(130, 206, 168, 0.34) !important;
+  color: #d3f2e2 !important;
+}
+
 /* --- High-Contrast Accessibility Overrides (PRD Fase 4) --- */
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-sub-tabs.prd-page-tabs,
 html[data-contrast="high"] :is(.daily-plan-workspace, .actual-plan-workspace) .plan-import-exchange-card,
