@@ -16,6 +16,7 @@ import {witToday} from './witTime'
 import {TableSkeletonRows} from './components/TableSkeletonRows'
 import {TablePaginationFooter} from './components/TablePaginationFooter'
 import {useProgressiveRows} from './hooks/useProgressiveRows'
+import {buildBkmBulkArchiveName,buildBkmBulkFileName,buildStoreZip,resolveBkmBulkTargets} from './bkmBulkExport.mjs'
 import './bkm.css'
 
 type BkmGlobalFormat={
@@ -134,7 +135,13 @@ const values=(r:BkmResolvedRow,i:number,extraCount=0)=>{
 const opHeaders=['No','Opr Code','Desc','Paddock / Block','Luas Area','Jml HK','UoM','Luas WO','HI','SHI','%','No WO','No BKM','Shift','Keterangan']
 const matHeaders=['No','Block/Paddock','No Material','Nama Material','UoM','Qty HI','Qty SHI','No WO','No BKM','Keterangan']
 
-async function downloadExcel(report:BkmDocument,user?:User,sheetTitle?:string,pdfLayout?:BkmPdfLayoutConfig){
+function triggerBlobDownload(blob:Blob,fileName:string){
+ const url=URL.createObjectURL(blob)
+ const a=document.createElement('a');a.href=url;a.download=fileName;document.body.appendChild(a)
+ try{a.click()}finally{a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
+}
+
+async function buildBkmWorkbookBytes(report:BkmDocument,sheetTitle?:string,pdfLayout?:BkmPdfLayoutConfig){
  const {buildBkmWorkbook}=await import('./bkmTemplateWorkbook.mjs')
  const rows=actualRows(report)
  const summary=operationSummary(rows,report.operationTotal)
@@ -151,14 +158,49 @@ async function downloadExcel(report:BkmDocument,user?:User,sheetTitle?:string,pd
   pdfLayout,
  })
  const buffer=await wb.xlsx.writeBuffer()
+ return {bytes:new Uint8Array(buffer),rowCount:rows.length}
+}
+
+async function downloadExcel(report:BkmDocument,user?:User,sheetTitle?:string,pdfLayout?:BkmPdfLayoutConfig){
+ const {bytes,rowCount}=await buildBkmWorkbookBytes(report,sheetTitle,pdfLayout)
  const fileName='Rekap-BKM-'+report.date+'.xlsx'
- const bytes=new Uint8Array(buffer)
- const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
- const a=document.createElement('a');a.href=url;a.download=fileName;document.body.appendChild(a)
- try{a.click()}finally{a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ triggerBlobDownload(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fileName)
  const [{logExcelExchangeAudit},{archiveExcelToPrivateStorage}]=await Promise.all([import('./excelExchange'),import('./qcExcelStorageClient')])
  const archived=await archiveExcelToPrivateStorage({direction:'export',pageKey:'rekap_bkm',formatVersion:'v1',fileName,bytes:bytes.buffer})
- await logExcelExchangeAudit({user,modul:'rekap_bkm',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:rows.length,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})
+ await logExcelExchangeAudit({user,modul:'rekap_bkm',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:rowCount,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})
+}
+
+function appendCanvasToPdf(
+ pdf:InstanceType<typeof import('jspdf').jsPDF>,
+ canvas:HTMLCanvasElement,
+ metrics:ReturnType<typeof computeBkmPdfMetrics>,
+ startOnNewPage:boolean,
+){
+ const orientation=metrics.layout.orientation==='portrait'?'p':'l'
+ const margin=metrics.layout.marginMm
+ const targetWidth=metrics.printableWidthMm
+ const targetHeightTotal=canvas.height*targetWidth/Math.max(1,canvas.width)
+ const pageContentHeightMm=metrics.printableHeightMm
+ const sliceHeightPx=Math.max(1,Math.floor(canvas.width*(pageContentHeightMm/targetWidth)))
+ if(startOnNewPage)pdf.addPage([metrics.pageWidthMm,metrics.pageHeightMm],orientation)
+ if(targetHeightTotal<=pageContentHeightMm+0.5){
+  pdf.addImage(canvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,targetHeightTotal,undefined,'FAST')
+ }else{
+  let offsetY=0,pageIndex=0
+  while(offsetY<canvas.height){
+   const chunkHeight=Math.min(sliceHeightPx,canvas.height-offsetY)
+   const sliceCanvas=document.createElement('canvas')
+   sliceCanvas.width=canvas.width
+   sliceCanvas.height=chunkHeight
+   const ctx=sliceCanvas.getContext('2d')
+   if(ctx)ctx.drawImage(canvas,0,offsetY,canvas.width,chunkHeight,0,0,canvas.width,chunkHeight)
+   if(pageIndex>0)pdf.addPage([metrics.pageWidthMm,metrics.pageHeightMm],orientation)
+   const renderHeightMm=chunkHeight*targetWidth/Math.max(1,canvas.width)
+   pdf.addImage(sliceCanvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,renderHeightMm,undefined,'FAST')
+   offsetY+=chunkHeight
+   pageIndex++
+  }
+ }
 }
 
 async function downloadBkmPdf(element:HTMLElement,reportDate:string,layout:BkmPdfLayoutConfig){
@@ -178,29 +220,8 @@ async function downloadBkmPdf(element:HTMLElement,reportDate:string,layout:BkmPd
   unit:'mm',
   format:[metrics.pageWidthMm,metrics.pageHeightMm],
  })
- const margin=metrics.layout.marginMm
- const targetWidth=metrics.printableWidthMm
- const targetHeightTotal=canvas.height*targetWidth/Math.max(1,canvas.width)
- const pageContentHeightMm=metrics.printableHeightMm
- const sliceHeightPx=Math.max(1,Math.floor(canvas.width*(pageContentHeightMm/targetWidth)))
- if(targetHeightTotal<=pageContentHeightMm+0.5){
-  pdf.addImage(canvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,targetHeightTotal,undefined,'FAST')
- }else{
-  let offsetY=0,pageIndex=0
-  while(offsetY<canvas.height){
-   const chunkHeight=Math.min(sliceHeightPx,canvas.height-offsetY)
-   const sliceCanvas=document.createElement('canvas')
-   sliceCanvas.width=canvas.width
-   sliceCanvas.height=chunkHeight
-   const ctx=sliceCanvas.getContext('2d')
-   if(ctx)ctx.drawImage(canvas,0,offsetY,canvas.width,chunkHeight,0,0,canvas.width,chunkHeight)
-   if(pageIndex>0)pdf.addPage([metrics.pageWidthMm,metrics.pageHeightMm],orientation)
-   const renderHeightMm=chunkHeight*targetWidth/Math.max(1,canvas.width)
-   pdf.addImage(sliceCanvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,renderHeightMm,undefined,'FAST')
-   offsetY+=chunkHeight
-   pageIndex++
-  }
- }
+ appendCanvasToPdf(pdf,canvas,metrics,false)
+ canvas.width=0;canvas.height=0
  pdf.save('Rekap-BKM-'+reportDate+'.pdf')
 }
 
@@ -251,15 +272,35 @@ function MaterialHeader({extra,actions=false,addColSlot,onRemoveCol}:{extra:stri
   </tr>
  </thead>
 }
+function BkmPaperSheet({report,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLayout=DEFAULT_BKM_PDF_LAYOUT,onEditMaterial}:{
+ report:BkmDocument;sheetTitle?:string;pdfLayout?:BkmPdfLayoutConfig;onEditMaterial?:()=>void;
+}){
+ const opExtra=report.operationColumns||[],matExtra=report.materialColumns||[]
+ const allOps=operationGrid(report),allMats=materialGrid(report)
+ const ops=pdfLayout.hideEmptyRows?allOps.filter((r,i)=>r.candidate||r.bkm.trim()||r.note.trim()||(r.extra||[]).some(Boolean)||i===0):allOps
+ const mats=pdfLayout.hideEmptyRows?allMats.filter((m,i)=>hasMaterial(m)||i===0):allMats
+ const opWidths=[...opPaperWidths,...opExtra.map(()=>3.2)]
+ const matWidths=[...matPaperWidths,...matExtra.map(()=>3.2)]
+ return <>
+  <h2 className="bkm-sheet-title">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2>
+  <div className="bkm-print-meta">{[['No',report.number],['PT',report.company],['Divisi',report.division],['Tanggal',report.date]].map(([k,v])=><div key={k}><b>{k}</b><span>: {v}</span></div>)}</div>
+  <table className="bkm-print-table bkm-sheet-grid bkm-operation-sheet"><PaperCols widths={opWidths}/><OperationHeader extra={opExtra}/>
+   <tbody>{ops.map((row,i)=><tr key={row.rowKey||i}>{values(row,i,opExtra.length).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{j===10&&typeof v==='number'?formatPercent(v*100):typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
+   <OperationTotal rows={allOps.filter(row=>row.candidate)} input={report.operationTotal} extraOpCount={opExtra.length}/>
+  </table>
+  {onEditMaterial&&pdfLayout.showMaterialTable&&<Button className="bkm-paper-material-edit" onClick={onEditMaterial}>Isi Material</Button>}
+  {pdfLayout.showMaterialTable&&<table className="bkm-print-table bkm-sheet-grid bkm-material-sheet"><PaperCols widths={matWidths}/><MaterialHeader extra={matExtra}/>
+   <tbody>{mats.map((m,i)=><tr key={i}>{materialValues(m,i,matExtra.length).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
+  </table>}
+  {pdfLayout.showSignature&&<table className="bkm-sign"><thead><tr><th>Disetujui Oleh</th><th>Diverifikasi oleh,</th><th>Dibuat oleh,</th></tr></thead><tbody><tr><td/><td/><td/></tr></tbody><tfoot><tr><th>General Manager</th><th>Manager</th><th>Asisten</th></tr></tfoot></table>}
+ </>
+}
 function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLayout=DEFAULT_BKM_PDF_LAYOUT,onPdfLayoutChange,onResetLayout,pdfBusy=false,onDownloadPdf,onPrintBrowser}:{
  report:BkmDocument;onEditMaterial?:()=>void;sheetTitle?:string;pdfLayout?:BkmPdfLayoutConfig;
  onPdfLayoutChange?:(patch:Partial<BkmPdfLayoutConfig>)=>void;onResetLayout?:()=>void;pdfBusy?:boolean;
  onDownloadPdf?:(contentEl:HTMLElement)=>void;onPrintBrowser?:()=>void;
 }){
  const opExtra=report.operationColumns||[],matExtra=report.materialColumns||[]
- const allOps=operationGrid(report),allMats=materialGrid(report)
- const ops=pdfLayout.hideEmptyRows?allOps.filter((r,i)=>r.candidate||r.bkm.trim()||r.note.trim()||(r.extra||[]).some(Boolean)||i===0):allOps
- const mats=pdfLayout.hideEmptyRows?allMats.filter((m,i)=>hasMaterial(m)||i===0):allMats
  const opWidths=[...opPaperWidths,...opExtra.map(()=>3.2)]
  const matWidths=[...matPaperWidths,...matExtra.map(()=>3.2)]
  const opWidthPx=gridWidth(opWidths.map(toCssPixels))
@@ -331,17 +372,7 @@ function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLa
    <div className="bkm-paper-page" style={{width:metrics.pageWidthPx,minHeight:metrics.pageHeightPx,padding:`${pdfLayout.marginMm}mm`}}>
     <div className="bkm-paper-scale-frame" style={{width:Math.round(contentWidthPx*metrics.effectiveScale)}}>
      <div ref={contentRef} className="bkm-paper-content" style={{...scaleStyle,['--bkm-print-font' as string]:pdfLayout.fontSizePt+'pt'}}>
-      <h2 className="bkm-sheet-title">{sheetTitle.trim()||'REKAP BUKU KERJA MANDOR'}</h2>
-      <div className="bkm-print-meta">{[['No',report.number],['PT',report.company],['Divisi',report.division],['Tanggal',report.date]].map(([k,v])=><div key={k}><b>{k}</b><span>: {v}</span></div>)}</div>
-      <table className="bkm-print-table bkm-sheet-grid bkm-operation-sheet"><PaperCols widths={opWidths}/><OperationHeader extra={opExtra}/>
-       <tbody>{ops.map((row,i)=><tr key={row.rowKey||i}>{values(row,i,opExtra.length).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{j===10&&typeof v==='number'?formatPercent(v*100):typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
-       <OperationTotal rows={allOps.filter(row=>row.candidate)} input={report.operationTotal} extraOpCount={opExtra.length}/>
-      </table>
-      {onEditMaterial&&pdfLayout.showMaterialTable&&<Button className="bkm-paper-material-edit" onClick={onEditMaterial}>Isi Material</Button>}
-      {pdfLayout.showMaterialTable&&<table className="bkm-print-table bkm-sheet-grid bkm-material-sheet"><PaperCols widths={matWidths}/><MaterialHeader extra={matExtra}/>
-       <tbody>{mats.map((m,i)=><tr key={i}>{materialValues(m,i,matExtra.length).map((v,j)=><td className={j>0&&typeof v==='number'?'bkm-sheet-numeric':undefined} key={j}>{typeof v==='number'?format(v):v}</td>)}</tr>)}</tbody>
-      </table>}
-      {pdfLayout.showSignature&&<table className="bkm-sign"><thead><tr><th>Disetujui Oleh</th><th>Diverifikasi oleh,</th><th>Dibuat oleh,</th></tr></thead><tbody><tr><td/><td/><td/></tr></tbody><tfoot><tr><th>General Manager</th><th>Manager</th><th>Asisten</th></tr></tfoot></table>}
+      <BkmPaperSheet report={report} sheetTitle={sheetTitle} pdfLayout={pdfLayout} onEditMaterial={onEditMaterial}/>
      </div>
     </div>
    </div>
@@ -477,6 +508,12 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [loadedDate,setLoadedDate]=useState('')
  const [loadedAt,setLoadedAt]=useState('')
  const [saved,setSaved]=useState<BkmDocument[]>([])
+ const [selectedSavedIds,setSelectedSavedIds]=useState<string[]>([])
+ const [bulkBusy,setBulkBusy]=useState<null|'excel'|'pdf'>(null)
+ const [bulkProgress,setBulkProgress]=useState('')
+ const [bulkRenderTarget,setBulkRenderTarget]=useState<{doc:BkmDocument;sheetTitle:string}|null>(null)
+ const bulkStageContentRef=useRef<HTMLDivElement>(null)
+ const bulkCancelRef=useRef(false)
  const [filterDateFrom,setFilterDateFrom]=useState(()=>report.date||today())
  const [filterDateTo,setFilterDateTo]=useState(()=>report.date||today())
  const [view,setView]=useState<'input'|'data'|'preview'>('input')
@@ -834,9 +871,113 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   if(!from||!to){setError('Pilih Tanggal Dari dan Tanggal Sampai.');return}
   if(from>to){setError('Tanggal Dari tidak boleh lebih besar dari Tanggal Sampai.');return}
   setView('data');setBusy(true);setError('')
-  try{setSaved(await listBkm(from,to))}
+  try{
+   const list=await listBkm(from,to)
+   setSaved(list)
+   setSelectedSavedIds([])
+  }
   catch(e){setError(e instanceof Error?e.message:'Data Rekap belum dapat dibaca.')}
   finally{setBusy(false)}
+ }
+ const bulkTargets=useMemo(()=>resolveBkmBulkTargets(saved,selectedSavedIds),[saved,selectedSavedIds])
+ const allSavedSelected=saved.length>0&&selectedSavedIds.length===saved.length
+ const someSavedSelected=selectedSavedIds.length>0&&selectedSavedIds.length<saved.length
+ function toggleSelectSaved(id:string){
+  setSelectedSavedIds(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id])
+ }
+ function toggleSelectAllSaved(){
+  setSelectedSavedIds(allSavedSelected?[]:saved.map(d=>d.id))
+ }
+ function clearSelectedSaved(){
+  setSelectedSavedIds([])
+ }
+ const bulkStageWidthPx=useMemo(()=>{
+  if(!bulkRenderTarget)return 0
+  const opExtra=bulkRenderTarget.doc.operationColumns||[],matExtra=bulkRenderTarget.doc.materialColumns||[]
+  const opW=[...opPaperWidths,...opExtra.map(()=>3.2)]
+  const matW=[...matPaperWidths,...matExtra.map(()=>3.2)]
+  return Math.max(gridWidth(opW.map(toCssPixels)),gridWidth(matW.map(toCssPixels)))
+ },[bulkRenderTarget])
+ async function handleBulkExcelZip(){
+  if(!bulkTargets.length||bulkBusy||busy)return
+  bulkCancelRef.current=false
+  setBulkBusy('excel');setError('');setMessage('')
+  try{
+   const entries:{name:string;data:Uint8Array}[]=[]
+   const usedNames=new Set<string>()
+   let totalRows=0
+   for(let i=0;i<bulkTargets.length;i++){
+    if(bulkCancelRef.current){setMessage('Bulk download Excel dibatalkan.');return}
+    const doc=bulkTargets[i]
+    setBulkProgress(`Menyiapkan Excel ${i+1}/${bulkTargets.length}…`)
+    await new Promise(resolve=>window.setTimeout(resolve,0))
+    const {bytes,rowCount}=await buildBkmWorkbookBytes(doc,doc.sheetTitle||sheetTitle,pdfLayout)
+    entries.push({name:buildBkmBulkFileName(doc,i,usedNames),data:bytes})
+    totalRows+=rowCount
+   }
+   if(bulkCancelRef.current){setMessage('Bulk download Excel dibatalkan.');return}
+   setBulkProgress('Mengemas arsip ZIP…')
+   const zipBytes=buildStoreZip(entries)
+   const zipFileName=buildBkmBulkArchiveName('zip',filterDateFrom,filterDateTo,entries.length)
+   triggerBlobDownload(new Blob([zipBytes.slice().buffer],{type:'application/zip'}),zipFileName)
+   try{
+    const {logExcelExchangeAudit}=await import('./excelExchange')
+    await logExcelExchangeAudit({user,modul:'rekap_bkm',jenis:'ekspor',berkas:zipFileName,versiFormat:'v1-bulk-zip',jumlahBaris:totalRows,jumlahGagal:0,status:'BERHASIL'})
+   }catch{}
+   setMessage(`Bulk Excel ZIP berhasil diunduh (${entries.length} file Excel).`)
+  }catch(e){
+   setError(e instanceof Error?e.message:'Bulk download Excel ZIP gagal.')
+  }finally{
+   setBulkBusy(null);setBulkProgress('')
+  }
+ }
+ async function handleBulkPdf(){
+  if(!bulkTargets.length||bulkBusy||busy)return
+  bulkCancelRef.current=false
+  setBulkBusy('pdf');setError('');setMessage('')
+  try{
+   const [{default:html2canvas},{jsPDF}]=await Promise.all([import('html2canvas'),import('jspdf')])
+   let pdf:InstanceType<typeof jsPDF>|null=null
+   for(let i=0;i<bulkTargets.length;i++){
+    if(bulkCancelRef.current){setMessage('Bulk download PDF dibatalkan.');return}
+    const doc=bulkTargets[i]
+    setBulkProgress(`Menyiapkan PDF ${i+1}/${bulkTargets.length}…`)
+    setBulkRenderTarget({doc,sheetTitle:doc.sheetTitle||sheetTitle})
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+    await Promise.resolve()
+    if(bulkCancelRef.current){setMessage('Bulk download PDF dibatalkan.');return}
+    const el=bulkStageContentRef.current
+    if(!el)throw new Error('Area cetak PDF massal tidak tersedia. Coba ulangi.')
+    const metrics=computeBkmPdfMetrics(pdfLayout,el.scrollWidth)
+    const orientation=metrics.layout.orientation==='portrait'?'p':'l'
+    const canvas=await html2canvas(el,{
+     scale:2,
+     backgroundColor:'#ffffff',
+     useCORS:true,
+     logging:false,
+     width:el.scrollWidth,
+     windowWidth:el.scrollWidth,
+    })
+    if(!pdf){
+     pdf=new jsPDF({orientation,unit:'mm',format:[metrics.pageWidthMm,metrics.pageHeightMm]})
+     appendCanvasToPdf(pdf,canvas,metrics,false)
+    }else{
+     appendCanvasToPdf(pdf,canvas,metrics,true)
+    }
+    canvas.width=0;canvas.height=0
+   }
+   if(bulkCancelRef.current){setMessage('Bulk download PDF dibatalkan.');return}
+   if(pdf){
+    const pdfName=buildBkmBulkArchiveName('pdf',filterDateFrom,filterDateTo,bulkTargets.length)
+    pdf.save(pdfName)
+    setMessage(`Bulk PDF berhasil diunduh (${bulkTargets.length} rekap · ${BKM_PAPER_SIZES[pdfLayout.paperSize].label}, ${pdfLayout.orientation}).`)
+   }
+  }catch(e){
+   setError(e instanceof Error?e.message:'Bulk download PDF gagal.')
+  }finally{
+   setBulkRenderTarget(null)
+   setBulkBusy(null);setBulkProgress('')
+  }
  }
  function applyDatePreset(preset:'today'|'7d'|'month'){
   const end=today()
@@ -993,25 +1134,48 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   {view==='data'?<div className="bkm-data-panel">
    <div className="bkm-data-toolbar">
     <div className="bkm-data-toolbar-controls">
-     <label>Dari Tanggal <input type="date" aria-label="Dari Tanggal" disabled={busy} value={filterDateFrom} max={filterDateTo||undefined} onChange={e=>setFilterDateFrom(e.target.value)}/></label>
-     <label>Sampai Tanggal <input type="date" aria-label="Sampai Tanggal" disabled={busy} value={filterDateTo} min={filterDateFrom||undefined} onChange={e=>setFilterDateTo(e.target.value)}/></label>
-     <button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={busy} onClick={()=>void showSaved(filterDateFrom,filterDateTo)}>{busy?'Memuat…':'Cari rekap'}</button>
+     <label>Dari Tanggal <input type="date" aria-label="Dari Tanggal" disabled={busy||Boolean(bulkBusy)} value={filterDateFrom} max={filterDateTo||undefined} onChange={e=>setFilterDateFrom(e.target.value)}/></label>
+     <label>Sampai Tanggal <input type="date" aria-label="Sampai Tanggal" disabled={busy||Boolean(bulkBusy)} value={filterDateTo} min={filterDateFrom||undefined} onChange={e=>setFilterDateTo(e.target.value)}/></label>
+     <button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={busy||Boolean(bulkBusy)} onClick={()=>void showSaved(filterDateFrom,filterDateTo)}>{busy?'Memuat…':'Cari rekap'}</button>
     </div>
     <div className="bkm-data-toolbar-meta">
      <div className="bkm-data-presets" role="group" aria-label="Pilih rentang tanggal cepat">
-      <button type="button" className="bkm-data-preset-btn" disabled={busy} onClick={()=>applyDatePreset('today')}>Hari ini</button>
-      <button type="button" className="bkm-data-preset-btn" disabled={busy} onClick={()=>applyDatePreset('7d')}>7 Hari</button>
-      <button type="button" className="bkm-data-preset-btn" disabled={busy} onClick={()=>applyDatePreset('month')}>Bulan ini</button>
+      <button type="button" className="bkm-data-preset-btn" disabled={busy||Boolean(bulkBusy)} onClick={()=>applyDatePreset('today')}>Hari ini</button>
+      <button type="button" className="bkm-data-preset-btn" disabled={busy||Boolean(bulkBusy)} onClick={()=>applyDatePreset('7d')}>7 Hari</button>
+      <button type="button" className="bkm-data-preset-btn" disabled={busy||Boolean(bulkBusy)} onClick={()=>applyDatePreset('month')}>Bulan ini</button>
      </div>
      <span className="bkm-count-badge">{saved.length} rekap ditemukan</span>
     </div>
    </div>
+   {saved.length>0&&<div className="bkm-bulk-bar" aria-label="Unduh massal rekap BKM">
+    <div className="bkm-bulk-info">
+     {selectedSavedIds.length>0
+      ?<><strong>{selectedSavedIds.length} dari {saved.length} rekap dipilih</strong><button type="button" className="bkm-bulk-reset-btn" disabled={Boolean(bulkBusy)} onClick={clearSelectedSaved}>Reset pilihan</button></>
+      :<span>Siap unduh semua <strong>{saved.length} rekap</strong> ({activeRangeLabel}) · centang baris bila ingin pilih sebagian</span>}
+     {bulkProgress&&<span className="bkm-bulk-progress" role="status">{bulkProgress}<button type="button" className="bkm-bulk-cancel-btn" onClick={()=>{bulkCancelRef.current=true}}>Batal</button></span>}
+    </div>
+    <div className="bkm-bulk-actions">
+     <button type="button" className="bkm-bulk-excel-btn ux-bounce-glass" disabled={busy||Boolean(bulkBusy)||!bulkTargets.length} onClick={()=>void handleBulkExcelZip()}>
+      <ToolbarIcon name="excel"/>
+      <span>{bulkBusy==='excel'?'Membuat ZIP…':`Unduh Excel ZIP (${bulkTargets.length})`}</span>
+     </button>
+     <button type="button" className="bkm-bulk-pdf-btn ux-bounce-glass" disabled={busy||Boolean(bulkBusy)||!bulkTargets.length} onClick={()=>void handleBulkPdf()}>
+      <ToolbarIcon name="pdf"/>
+      <span>{bulkBusy==='pdf'?'Membuat PDF…':`Unduh PDF (${bulkTargets.length})`}</span>
+     </button>
+    </div>
+   </div>}
    <div className="bkm-data-table-wrap">
     <table className="bkm-data-table">
-     <thead><tr><th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Diinput Oleh</th><th>Pekerjaan</th><th>Actual Plan</th><th>Aksi</th></tr></thead>
-     <tbody>{busy&&!saved.length?<TableSkeletonRows columns={8} rows={5}/>:savedPager.visibleRows.map(d=>{
+     <thead><tr>
+      <th className="bkm-data-check-col"><input type="checkbox" aria-label="Pilih semua rekap" disabled={busy||Boolean(bulkBusy)||!saved.length} checked={allSavedSelected} ref={el=>{if(el)el.indeterminate=someSavedSelected}} onChange={toggleSelectAllSaved}/></th>
+      <th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Diinput Oleh</th><th>Pekerjaan</th><th>Actual Plan</th><th>Aksi</th>
+     </tr></thead>
+     <tbody>{busy&&!saved.length?<TableSkeletonRows columns={9} rows={5}/>:savedPager.visibleRows.map(d=>{
       const subParts=[d.inputtedByUsername?`@${d.inputtedByUsername}`:'',d.inputtedByRole||''].filter(Boolean)
-      return <tr key={d.id}>
+      const isChecked=selectedSavedIds.includes(d.id)
+      return <tr key={d.id} className={isChecked?'is-selected':undefined}>
+       <td className="bkm-data-check-col"><input type="checkbox" aria-label={`Pilih rekap ${d.date} ${d.company}`} disabled={Boolean(bulkBusy)} checked={isChecked} onChange={()=>toggleSelectSaved(d.id)}/></td>
        <td>{d.number||'—'}</td>
        <td><strong>{d.company}</strong></td>
        <td>{d.division}</td>
@@ -1019,7 +1183,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
        <td><div className="bkm-inputter-cell"><strong>{d.inputtedByLabel||'—'}</strong>{subParts.length>0&&<small>{subParts.join(' · ')}</small>}</div></td>
        <td>{actualRows(d).length}</td>
        <td>{d.actualSync?<span className="bkm-sync-badge synced">Terkirim ({d.actualSync.syncedCount})</span>:<span className="bkm-sync-badge">Belum dikirim</span>}</td>
-       <td><button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={()=>openSaved(d)}>Buka</button></td>
+       <td><button type="button" className="bkm-secondary-cta ux-bounce-glass" disabled={Boolean(bulkBusy)} onClick={()=>openSaved(d)}>Buka</button></td>
       </tr>
      })}</tbody>
     </table>
@@ -1281,5 +1445,10 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     </div>}
    </div>
   </Modal>
+  {bulkRenderTarget&&<div className="bkm-bulk-pdf-stage" aria-hidden="true">
+   <div ref={bulkStageContentRef} className="bkm-paper-content" style={{width:bulkStageWidthPx,['--bkm-print-font' as string]:pdfLayout.fontSizePt+'pt'}}>
+    <BkmPaperSheet report={bulkRenderTarget.doc} sheetTitle={bulkRenderTarget.sheetTitle} pdfLayout={pdfLayout}/>
+   </div>
+  </div>}
  </section>
 }

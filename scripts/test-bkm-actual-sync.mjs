@@ -408,3 +408,96 @@ test('BKM Data Rekap date-range filter, inputter account resolution, sorting, an
  assert.equal(hasBkmIndex,true,'firestore.indexes.json must include foreman_work_recaps (ownerUid, date) index')
 })
 
+test('BKM bulk download ZIP archive, ExcelJS round-trip, filename uniqueness, target selection, and UI contracts',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {resolve}=await import('node:path')
+ const {default:ExcelJS}=await import('exceljs')
+ const {buildBkmWorkbook}=await import('../src/bkmTemplateWorkbook.mjs')
+ const {
+  crc32,
+  buildStoreZip,
+  buildBkmBulkFileName,
+  buildBkmBulkArchiveName,
+  resolveBkmBulkTargets,
+ }=await import('../src/bkmBulkExport.mjs')
+
+ // Standard IEEE CRC-32 test vector
+ assert.equal(crc32(new TextEncoder().encode('123456789')),0xcbf43926)
+
+ // Filename sanitization and uniqueness
+ const used=new Set()
+ const n1=buildBkmBulkFileName({date:'2026-12-22',company:'GPA',division:'UnM',number:'BKM/01',inputtedByLabel:'Puji Hartono (Owner)'},0,used)
+ const n2=buildBkmBulkFileName({date:'2026-12-22',company:'GPA',division:'UnM',number:'BKM/01',inputtedByLabel:'Puji Hartono (Owner)'},1,used)
+ const n3=buildBkmBulkFileName({date:'2026-12-22',company:'GPA',division:'UnM',number:'BKM/01',inputtedByLabel:'Puji Hartono (Owner)'},2,used)
+ assert.doesNotMatch(n1,/[<>:"/\\|?*]/)
+ assert.match(n1,/\.xlsx$/)
+ assert.match(n2,/_2\.xlsx$/)
+ assert.match(n3,/_3\.xlsx$/)
+
+ // Archive names
+ assert.equal(buildBkmBulkArchiveName('zip','2026-12-22','2026-12-22',3),'Rekap-BKM-Bulk_2026-12-22_(3-rekap).zip')
+ assert.equal(buildBkmBulkArchiveName('pdf','2026-12-21','2026-12-28',7),'Rekap-BKM-Bulk_2026-12-21_sd_2026-12-28_(7-rekap).pdf')
+
+ // Target selection & chronological ordering
+ const sample=[
+  {id:'b',date:'2026-12-22',company:'GPA',number:'BKM-10'},
+  {id:'a',date:'2026-12-21',company:'GPA',number:'BKM-1'},
+  {id:'c',date:'2026-12-22',company:'GPA',number:'BKM-2'},
+ ]
+ assert.deepEqual(resolveBkmBulkTargets(sample,[]).map(x=>x.id),['a','c','b'])
+ assert.deepEqual(resolveBkmBulkTargets(sample,['b','a']).map(x=>x.id),['a','b'])
+
+ // Build real BKM .xlsx workbooks, bundle into STORE ZIP, parse headers & reload with ExcelJS
+ const wb1=buildBkmWorkbook({company:'GPA',division:'UnM',date:'2026-12-21',number:'1',exactRowCounts:true,operations:[[1,'OP1','Spray','A-001',10,4,'Ha',10,5,5,0.5,'WO-1','1','1','']]})
+ const wb2=buildBkmWorkbook({company:'GPA',division:'UnM',date:'2026-12-22',number:'2',exactRowCounts:true,operations:[[1,'OP2','Pupuk','A-002',8,3,'Ha',8,4,4,0.5,'WO-2','2','2','']]})
+ const b1=new Uint8Array(await wb1.xlsx.writeBuffer())
+ const b2=new Uint8Array(await wb2.xlsx.writeBuffer())
+ const zip=buildStoreZip([{name:'Rekap-BKM-2026-12-21.xlsx',data:b1},{name:'Rekap-BKM-2026-12-22.xlsx',data:b2}])
+ const dv=new DataView(zip.buffer,zip.byteOffset,zip.byteLength)
+ assert.equal(dv.getUint32(0,true),0x04034b50,'ZIP must start with local file header signature')
+ assert.equal(dv.getUint32(zip.length-22,true),0x06054b50,'ZIP must end with EOCD record')
+ assert.equal(dv.getUint16(zip.length-22+10,true),2,'EOCD must report 2 entries')
+
+ // Walk local headers, verify extracted bytes match originals and ExcelJS parses each workbook
+ let off=0
+ const extracted=[]
+ while(dv.getUint32(off,true)===0x04034b50){
+  const compSize=dv.getUint32(off+18,true)
+  const nameLen=dv.getUint16(off+26,true)
+  const extraLen=dv.getUint16(off+28,true)
+  const name=new TextDecoder().decode(zip.subarray(off+30,off+30+nameLen))
+  const dataStart=off+30+nameLen+extraLen
+  const fileBytes=zip.subarray(dataStart,dataStart+compSize)
+  extracted.push({name,fileBytes})
+  off=dataStart+compSize
+ }
+ assert.equal(extracted.length,2)
+ assert.deepEqual(extracted[0].fileBytes,b1)
+ assert.deepEqual(extracted[1].fileBytes,b2)
+ const reloaded=new ExcelJS.Workbook()
+ await reloaded.xlsx.load(Buffer.from(extracted[0].fileBytes))
+ assert.equal(reloaded.getWorksheet('Rekap BKM')?.getCell('D5').value,'2026-12-21')
+
+ // Static UI & CSS isolation contracts
+ const root=resolve(new URL('..',import.meta.url).pathname)
+ const read=p=>readFileSync(resolve(root,p),'utf8')
+ const ws=read('src/BkmWorkspace.tsx')
+ assert.match(ws,/bkm-bulk-bar/)
+ assert.match(ws,/handleBulkExcelZip/)
+ assert.match(ws,/handleBulkPdf/)
+ assert.match(ws,/Unduh Excel ZIP/)
+ assert.match(ws,/Pilih semua rekap/)
+ assert.match(ws,/bkm-bulk-pdf-stage/)
+
+ const bkmCss=read('src/bkm-modern.css')
+ assert.match(bkmCss,/\.bkm-bulk-bar\b/)
+ assert.match(bkmCss,/\.bkm-bulk-excel-btn\b/)
+ assert.match(bkmCss,/\.bkm-bulk-pdf-btn\b/)
+ assert.doesNotMatch(bkmCss,/@media\s*\(\s*max-width:/,'bkm-modern.css must remain free of mobile max-width media queries')
+
+ const mobileCss=read('src/ui-mobile.css')
+ assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-bulk-bar\b/)
+ assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-bulk-actions\b/)
+})
+
+

@@ -760,6 +760,29 @@
     padding: 5px 10px;
   }
 
+  .bkm-workspace .bkm-bulk-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 9px;
+    gap: 7px;
+  }
+
+  .bkm-workspace .bkm-bulk-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .bkm-workspace .bkm-bulk-excel-btn,
+  .bkm-workspace .bkm-bulk-pdf-btn {
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: 11.5px;
+    justify-content: center;
+  }
+
   .bkm-workspace .bkm-pdf-controls .ux-glass-trigger,
   .bkm-workspace .bkm-data-toolbar input[type="date"],
   .bkm-workspace .bkm-primary-cta,
