@@ -6,6 +6,7 @@ import DailyActionIcon from './DailyPlanActionIcon'
 import DailyUnitAvailability from './DailyUnitAvailability'
 import {supportUnitRows,unitCodes,duplicateUnitCode,updateSupportUnit,type SupportUnitRequirement} from './dailyUnitSupport'
 import { dailyPlansToWhatsApp, type DailyPlanTransfer } from './dailyPlanActions'
+import { buildLongWhatsAppNotice, buildSafeWhatsAppShare } from './whatsappShare.mjs'
 import type { DailyComposerRequest } from './dailyPlanWorkspaceTypes'
 import { clearPlanDraft, materialLinesFromComponents, planHa, planNum, planRowId, planText, readPlanDraft, writePlanDraft } from './planInputUtils'
 import type { User } from './types'
@@ -138,6 +139,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
   const[entrySubTab,setEntrySubTab]=useState<'entry'|'review'>('entry')
   const currentSubTab=activeSection||entrySubTab
   const[waPreviewText,setWaPreviewText]=useState('')
+  const[waCopiedHint,setWaCopiedHint]=useState('')
   const[detailWorkId,setDetailWorkId]=useState('')
   const[expandedDraftIds,setExpandedDraftIds]=useState<Record<string,boolean>>({})
   const saveFeedbackRef=useRef<HTMLDivElement|null>(null)
@@ -565,16 +567,26 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
   function draftTransfers(infos:WorkInfo[]):DailyPlanTransfer[]{return infos.flatMap(group=>group.pids.map((row,index)=>{const selected=row.selected,isMonthly=group.work.sourceType==='MONTHLY',pid=isMonthly?(selected?.pid||''):row.pid.pid.toUpperCase(),activity=isMonthly?(selected?.activity||group.work.activitySearch):group.work.activitySearch;return{dailyPlanId:'draft-'+group.work.id+'-'+index,workGroupId:group.work.id,planningOrder:state.works.findIndex(work=>work.id===group.work.id)+1,date:state.date,shift:group.work.shift,sourceType:group.work.sourceType,...dailyWoSnapshot(isMonthly?(selected||undefined):undefined),department:isMonthly?(selected?.department||''):'',companyCode:isMonthly?(selected?.companyCode||''):(row.paddock?.companyCode||''),farm:isMonthly?(selected?.farm||''):(row.paddock?.farm||''),pid,activity,description:isMonthly?(selected?.description||row.description||group.work.activitySearch):group.work.activitySearch,areaHa:row.area,manpower:planNum(group.work.manpower),unitName:group.work.unitName,unitRequired:planNum(group.work.unitRequired),unitPreferredCodes:group.work.unitPreferredCodes,supportUnits:supportUnitRows(group.work.supportUnits),unitReady:planNum(group.work.unitReady),unitStandby:planNum(group.work.unitStandby),unitBreakdown:planNum(group.work.unitBreakdown),foreman:group.work.foreman,assistant:group.work.assistant||'',notes:group.work.notes,pidNotes:row.pid.pidNotes,materials:isMonthly?row.materials:[]}}))}
   function openWaPreview(infos=draftInfos){
     if(!infos.length){setMessage('Belum ada draft untuk disalin ke WhatsApp.');return}
-    setWaPreviewText(dailyPlansToWhatsApp(draftTransfers(infos)))
+    const wa=dailyPlansToWhatsApp(draftTransfers(infos))
+    const share=buildSafeWhatsAppShare(wa)
+    if(share.isLong){
+      void navigator.clipboard?.writeText(wa).catch(()=>{})
+      setWaCopiedHint('✓ Tersalin utuh ke clipboard — siap Paste (Ctrl+V) di WhatsApp')
+    }else{
+      setWaCopiedHint('')
+    }
+    setWaPreviewText(wa)
   }
-  async function copyWaFromModal(){
+  async function copyWaFromModal(forOpenWa=false){
     if(!waPreviewText)return
+    const hint=forOpenWa?'✓ Tersalin — silakan Paste (Ctrl+V) di chat tujuan WhatsApp.':'✓ Teks utuh tersalin ke clipboard — siap Paste di WhatsApp.'
     try{
       await navigator.clipboard.writeText(waPreviewText)
-      setMessage('Draft Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')
+      setWaCopiedHint(hint)
+      setMessage(forOpenWa?'Draft Daily Plan tersalin. Silakan Paste (Ctrl+V) di chat tujuan WhatsApp.':'Draft Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')
     }catch{
       const el=document.getElementById('daily-wa-preview-box') as HTMLTextAreaElement|null
-      if(el){el.focus();el.select();document.execCommand('copy');setMessage('Draft Daily Plan disalin ke clipboard.')}
+      if(el){el.focus();el.select();document.execCommand('copy');setWaCopiedHint(hint);setMessage('Draft Daily Plan disalin ke clipboard.')}
       else window.prompt('Salin Daily Plan berikut:',waPreviewText)
     }
   }
@@ -753,16 +765,18 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
       </>}
     </section>
 
-    {waPreviewText&&<div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label="Preview Pesan WhatsApp Daily Plan" onClick={()=>setWaPreviewText('')}>
+    {waPreviewText&&(()=>{const waShare=buildSafeWhatsAppShare(waPreviewText);const closeWa=()=>{setWaPreviewText('');setWaCopiedHint('')};return <div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label="Preview Pesan WhatsApp Daily Plan" onClick={closeWa}>
       <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>
-        <div className="plan-glass-modal-head"><div><span className="eyebrow">FORMAT SIAP KIRIM WHATSAPP</span><h4>Preview Pesan Daily Plan</h4></div><button type="button" className="daily-icon-action" aria-label="Tutup" onClick={()=>setWaPreviewText('')}>×</button></div>
-        <textarea id="daily-wa-preview-box" className="plan-glass-wa-textarea" rows={12} value={waPreviewText} onChange={e=>setWaPreviewText(e.target.value)}/>
+        <div className="plan-glass-modal-head"><div><span className="eyebrow">FORMAT SIAP KIRIM WHATSAPP</span><h4>Preview Pesan Daily Plan</h4></div><button type="button" className="daily-icon-action" aria-label="Tutup" onClick={closeWa}>×</button></div>
+        {waShare.isLong&&<div className="alert" style={{marginBottom:10}}>{buildLongWhatsAppNotice('Daily Plan',waShare.charCount)}</div>}
+        {waCopiedHint&&<div className="plan-wa-copied-hint" role="status">{waCopiedHint}</div>}
+        <textarea id="daily-wa-preview-box" className="plan-glass-wa-textarea" rows={18} value={waPreviewText} onChange={e=>{setWaPreviewText(e.target.value);setWaCopiedHint('')}}/>
         <div className="plan-glass-modal-foot">
-          <a href={'https://wa.me/?text='+encodeURIComponent(waPreviewText)} target="_blank" rel="noopener noreferrer" className="daily-draft-pill-btn">Buka WhatsApp ↗</a>
-          <div className="row-actions"><button type="button" onClick={()=>setWaPreviewText('')}>Tutup</button><button type="button" className="primary" onClick={()=>void copyWaFromModal()}>Salin Teks WA</button></div>
+          <a href={waShare.url} target="_blank" rel="noopener noreferrer" className="daily-draft-pill-btn" onClick={waShare.isLong?()=>void copyWaFromModal(true):undefined}>{waShare.isLong?'Salin & Buka WhatsApp ↗':'Buka WhatsApp ↗'}</a>
+          <div className="row-actions"><button type="button" onClick={closeWa}>Tutup</button><button type="button" className="primary" onClick={()=>void copyWaFromModal(false)}>Salin Teks WA</button></div>
         </div>
       </div>
-    </div>}
+    </div>})()}
 
     {(()=>{const detailGroup=draftInfos.find(g=>g.work.id===detailWorkId);if(!detailGroup)return null;return <div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label="Rincian Hasil Input Daily Plan" onClick={()=>setDetailWorkId('')}>
       <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>

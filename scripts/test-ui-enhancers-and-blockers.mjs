@@ -346,7 +346,7 @@ test('Daily Plan and Actual Plan modern UI/UX layer provides 4 sub-menus, Shift 
   assert.doesNotMatch(dailyList, /<ExcelExportMenu/)
   assert.match(dailyList, /Share ke WA/)
   assert.match(dailyList, /Share Shift/)
-  assert.match(dailyList, /https:\/\/wa\.me\/\?text=/)
+  assert.match(dailyList, /buildSafeWhatsAppShare/)
   assert.match(dailyList, /daily-wa-share-btn/)
 
   const dailyImp = readFileSync(new URL('../src/DailyPlanImportPanel.tsx', import.meta.url), 'utf8')

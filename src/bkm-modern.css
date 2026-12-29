@@ -1121,17 +1121,6 @@ html[data-contrast="high"] .bkm-inputter-cell small {
   background: #ecfdf3;
 }
 
-.bkm-bulk-pdf-stage {
-  position: fixed;
-  left: -20000px;
-  top: 0;
-  pointer-events: none;
-  z-index: -1;
-  background: #ffffff;
-  color: #000000;
-  padding: 0;
-}
-
 html[data-contrast="high"] .bkm-bulk-bar,
 html[data-contrast="high"] .bkm-bulk-pdf-btn,
 html[data-contrast="high"] .bkm-bulk-reset-btn,

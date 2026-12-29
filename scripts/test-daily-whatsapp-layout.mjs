@@ -120,3 +120,23 @@ test('WA copy remains readable for legacy records without selected codes',()=>{
  assert.match(wa,/DAFTAR UNIT & EQUIPMENT/)
  assert.match(wa,/Kode: belum ditentukan/)
 })
+test('buildSafeWhatsAppShare guards oversized wa.me URLs and all Plan panels use it',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {WA_EMPTY_CHAT_URL,WA_SAFE_ENCODED_LIMIT,buildLongWhatsAppNotice,buildSafeWhatsAppShare}=await import('../src/whatsappShare.mjs')
+ const shortShare=buildSafeWhatsAppShare('Halo tim')
+ assert.equal(shortShare.isLong,false)
+ assert.equal(shortShare.url,'https://wa.me/?text='+encodeURIComponent('Halo tim'))
+
+ const longText='PADDOCK '.repeat(900)
+ const longShare=buildSafeWhatsAppShare(longText)
+ assert.ok(longShare.encodedLength>WA_SAFE_ENCODED_LIMIT)
+ assert.equal(longShare.isLong,true)
+ assert.equal(longShare.url,WA_EMPTY_CHAT_URL)
+ assert.match(buildLongWhatsAppNotice('Daily Plan',longShare.charCount),/Salin & Buka WhatsApp/)
+
+ for(const file of ['../src/DailyPlanListPanel.tsx','../src/DailyPlanWebEntryPanel.tsx','../src/ActualPlanWebEntryPanel.tsx']){
+  const src=readFileSync(new URL(file,import.meta.url),'utf8')
+  assert.match(src,/buildSafeWhatsAppShare/,`${file} must use buildSafeWhatsAppShare`)
+  assert.doesNotMatch(src,/https:\/\/wa\.me\/\?text=/,`${file} must not build raw wa.me/?text= links`)
+ }
+})

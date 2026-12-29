@@ -2422,8 +2422,8 @@ input[type="date"].qc-liquid-date-input:hover {
   backdrop-filter: blur(8px);
 }
 .plan-glass-modal-card {
-  width: min(560px, 96vw);
-  max-height: 88vh;
+  width: min(680px, 96vw);
+  max-height: 92vh;
   overflow: auto;
   padding: 18px 20px;
   border-radius: 20px;
@@ -2447,6 +2447,9 @@ input[type="date"].qc-liquid-date-input:hover {
 .plan-glass-wa-textarea {
   width: 100%;
   box-sizing: border-box;
+  min-height: clamp(260px, 50vh, 460px);
+  max-height: 58vh;
+  resize: vertical;
   padding: 12px;
   border-radius: 14px;
   border: 1px solid rgba(4, 102, 69, 0.24);
@@ -2455,6 +2458,16 @@ input[type="date"].qc-liquid-date-input:hover {
   font-size: 12px;
   line-height: 1.48;
   color: var(--color-text, #001f1f);
+}
+.plan-wa-copied-hint {
+  margin: 0 0 10px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.28);
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 12px;
+  font-weight: 700;
 }
 .plan-glass-detail-grid {
   display: grid;

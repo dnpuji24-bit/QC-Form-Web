@@ -4,6 +4,7 @@ import { collection, doc, getDoc, getDocs, query as fsQuery, serverTimestamp, wh
 import { firebaseAuth, firestoreDb } from './firebase'
 import DailyActionIcon from './DailyPlanActionIcon'
 import { dailyPlansToWhatsApp, type DailyPlanTransfer, type DispatchUnitForWA } from './dailyPlanActions'
+import { buildLongWhatsAppNotice, buildSafeWhatsAppShare } from './whatsappShare.mjs'
 import {supportUnitRows} from './dailyUnitSupport'
 import { groupSavedDailyRows, type DailyComposerRequest, type SavedDailyGroup, type SavedDailyRow } from './dailyPlanWorkspaceTypes'
 import type { User } from './types'
@@ -60,6 +61,7 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
   const [waPreviewText,setWaPreviewText]=useState('')
   const [waPreviewTitle,setWaPreviewTitle]=useState('Preview & Share Daily Plan ke WhatsApp')
   const [waPreviewNote,setWaPreviewNote]=useState('')
+  const [waCopiedHint,setWaCopiedHint]=useState('')
   const [actualReadFailed,setActualReadFailed]=useState(false)
   const showActual=canViewAccess(user,'data_plan_actual')||canViewAccess(user,'data_plan_summary')
 
@@ -143,20 +145,21 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
     if(!activeTargets.length){setMessage('Belum ada kegiatan aktif untuk dibagikan ke WhatsApp.');return}
     const wa=buildWaTextSync(activeTargets)
     if(!wa){setMessage('Teks WhatsApp kosong.');return}
-    const encoded=encodeURIComponent(wa)
-    const waUrl='https://wa.me/?text='+encoded
+    const share=buildSafeWhatsAppShare(wa)
     void navigator.clipboard?.writeText(wa).catch(()=>{})
-    if(encoded.length>4500){
+    if(share.isLong){
       setWaPreviewTitle(label?'Share ke WhatsApp · '+label:'Share Daily Plan ke WhatsApp')
-      setWaPreviewNote('Teks Daily Plan cukup panjang sehingga seluruh teks otomatis disalin ke clipboard. Klik Buka WhatsApp ↗ lalu paste jika teks terpotong di WhatsApp.')
+      setWaPreviewNote(buildLongWhatsAppNotice('Daily Plan',share.charCount))
+      setWaCopiedHint('✓ Tersalin utuh ke clipboard — siap Paste (Ctrl+V) di WhatsApp')
       setWaPreviewText(wa)
-      setMessage('Teks Daily Plan disalin ke clipboard. Silakan klik Buka WhatsApp pada jendela preview.')
+      setMessage('Teks Daily Plan disalin utuh ke clipboard. Klik "Salin & Buka WhatsApp ↗" lalu Paste di chat tujuan.')
       return
     }
-    const opened=window.open(waUrl,'_blank','noopener,noreferrer')
+    const opened=window.open(share.url,'_blank','noopener,noreferrer')
     if(!opened){
       setWaPreviewTitle(label?'Share ke WhatsApp · '+label:'Share Daily Plan ke WhatsApp')
       setWaPreviewNote('Browser menahan pembukaan tab otomatis. Klik tombol Buka WhatsApp ↗ di bawah untuk langsung menuju WhatsApp.')
+      setWaCopiedHint('✓ Tersalin ke clipboard')
       setWaPreviewText(wa)
       setMessage('Klik Buka WhatsApp ↗ pada jendela preview untuk langsung membagikan Daily Plan.')
       return
@@ -168,19 +171,28 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
     const activeTargets=targets.filter(group=>!group.rows.some(row=>row.cancellation))
     if(!activeTargets.length){setMessage('Pilih minimal satu kegiatan aktif untuk Preview WA.');return}
     const wa=buildWaTextSync(activeTargets)
+    const share=buildSafeWhatsAppShare(wa)
     setWaPreviewTitle(label?'Preview & Share WA · '+label:'Preview & Share Daily Plan ke WhatsApp')
-    setWaPreviewNote('')
+    setWaPreviewNote(share.isLong?buildLongWhatsAppNotice('Daily Plan',share.charCount):'')
+    if(share.isLong){
+      void navigator.clipboard?.writeText(wa).catch(()=>{})
+      setWaCopiedHint('✓ Tersalin utuh ke clipboard — siap Paste (Ctrl+V) di WhatsApp')
+    }else{
+      setWaCopiedHint('')
+    }
     setWaPreviewText(wa)
   }
 
-  async function copyWaFromModal(){
+  async function copyWaFromModal(forOpenWa=false){
     if(!waPreviewText)return
+    const hint=forOpenWa?'✓ Tersalin — silakan Paste (Ctrl+V) di chat tujuan WhatsApp.':'✓ Teks utuh tersalin ke clipboard — siap Paste di WhatsApp.'
     try{
       await navigator.clipboard.writeText(waPreviewText)
-      setMessage('Teks Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')
+      setWaCopiedHint(hint)
+      setMessage(forOpenWa?'Teks Daily Plan tersalin. Silakan Paste (Ctrl+V) di chat tujuan WhatsApp.':'Teks Daily Plan disalin ke clipboard. Tinggal paste ke WhatsApp.')
     }catch{
       const el=document.getElementById('daily-saved-wa-preview-box') as HTMLTextAreaElement|null
-      if(el){el.focus();el.select();document.execCommand('copy');setMessage('Teks Daily Plan disalin ke clipboard.')}
+      if(el){el.focus();el.select();document.execCommand('copy');setWaCopiedHint(hint);setMessage('Teks Daily Plan disalin ke clipboard.')}
       else window.prompt('Salin Daily Plan berikut:',waPreviewText)
     }
   }
@@ -509,26 +521,27 @@ export default function DailyPlanListPanel({user,onCopyToActual,renderActualEdit
       {renderActualEditor?.(group.groupKey)}
     </article>})}</div></section>})}</div>
     {!visibleGroups.length&&<div className="daily-draft-empty">{focusMonthlyPlanLineId?'Daily Plan terkait Monthly ini tidak ditemukan pada tanggal '+(selectedDate||'-')+'.':'Belum ada Daily Plan pada tanggal ini.'}</div>}
-    {waPreviewText&&<div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label={waPreviewTitle} onClick={()=>setWaPreviewText('')}>
+    {waPreviewText&&(()=>{const waShare=buildSafeWhatsAppShare(waPreviewText);const closeWa=()=>{setWaPreviewText('');setWaCopiedHint('');setWaPreviewNote('')};const notice=waPreviewNote||(waShare.isLong?buildLongWhatsAppNotice('Daily Plan',waShare.charCount):'');return <div className="plan-glass-modal-backdrop" role="dialog" aria-modal="true" aria-label={waPreviewTitle} onClick={closeWa}>
       <div className="plan-glass-modal-card" onClick={e=>e.stopPropagation()}>
         <div className="plan-glass-modal-head">
           <div><span className="eyebrow">FORMAT SIAP KIRIM WHATSAPP</span><h4>{waPreviewTitle}</h4></div>
-          <button type="button" className="daily-icon-action" aria-label="Tutup" onClick={()=>setWaPreviewText('')}>×</button>
+          <button type="button" className="daily-icon-action" aria-label="Tutup" onClick={closeWa}>×</button>
         </div>
-        {waPreviewNote&&<div className="alert" style={{marginBottom:10}}>{waPreviewNote}</div>}
-        <textarea id="daily-saved-wa-preview-box" className="plan-glass-wa-textarea" rows={12} value={waPreviewText} onChange={e=>setWaPreviewText(e.target.value)}/>
+        {notice&&<div className="alert" style={{marginBottom:10}}>{notice}</div>}
+        {waCopiedHint&&<div className="plan-wa-copied-hint" role="status">{waCopiedHint}</div>}
+        <textarea id="daily-saved-wa-preview-box" className="plan-glass-wa-textarea" rows={18} value={waPreviewText} onChange={e=>{setWaPreviewText(e.target.value);setWaCopiedHint('')}}/>
         <div className="plan-glass-modal-foot">
-          <a href={'https://wa.me/?text='+encodeURIComponent(waPreviewText)} target="_blank" rel="noopener noreferrer" className="daily-wa-share-btn ux-bounce-glass">
+          <a href={waShare.url} target="_blank" rel="noopener noreferrer" className="daily-wa-share-btn ux-bounce-glass" onClick={waShare.isLong?()=>void copyWaFromModal(true):undefined}>
             <DailyActionIcon name="wa"/>
-            <span>Buka WhatsApp ↗</span>
+            <span>{waShare.isLong?'Salin & Buka WhatsApp ↗':'Buka WhatsApp ↗'}</span>
           </a>
           <div className="row-actions">
-            <button type="button" className="plan-secondary-cta" onClick={()=>setWaPreviewText('')}>Tutup</button>
-            <button type="button" className="plan-primary-cta" onClick={()=>void copyWaFromModal()}>Salin Teks WA</button>
+            <button type="button" className="plan-secondary-cta" onClick={closeWa}>Tutup</button>
+            <button type="button" className="plan-primary-cta" onClick={()=>void copyWaFromModal(false)}>Salin Teks WA</button>
           </div>
         </div>
       </div>
-    </div>}
+    </div>})()}
     <SoftDeleteRestorePanel user={user} table="daily_plans" tableLabel="Daily Plan" onRestored={()=>void load()}/>
   </section>
 }

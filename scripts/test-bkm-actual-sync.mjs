@@ -488,7 +488,10 @@ test('BKM bulk download ZIP archive, ExcelJS round-trip, filename uniqueness, ta
  assert.match(ws,/handleBulkPdf/)
  assert.match(ws,/Unduh Excel ZIP/)
  assert.match(ws,/Pilih semua rekap/)
- assert.match(ws,/bkm-bulk-pdf-stage/)
+ assert.match(ws,/buildBkmPdfDocument/)
+ assert.match(ws,/toBkmPdfRecapInput/)
+ assert.doesNotMatch(ws,/appendCanvasToPdf/)
+ assert.doesNotMatch(ws,/bkm-bulk-pdf-stage/)
 
  const bkmCss=read('src/bkm-modern.css')
  assert.match(bkmCss,/\.bkm-bulk-bar\b/)

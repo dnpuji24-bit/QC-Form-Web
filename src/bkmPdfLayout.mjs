@@ -12,7 +12,7 @@ export const DEFAULT_BKM_PDF_LAYOUT = {
   fitToWidth: true,
   scalePercent: 100,
   fontSizePt: 9.5,
-  hideEmptyRows: false,
+  hideEmptyRows: true,
   showMaterialTable: true,
   showSignature: true,
 }

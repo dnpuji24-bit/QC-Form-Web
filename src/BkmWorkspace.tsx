@@ -9,6 +9,7 @@ import {flushBkmOfflineQueue,queueBkmRecapOffline} from './planAndBkmOfflineSync
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
 import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmShift,resolveActualQuantity} from './bkmActualSync.mjs'
 import {BKM_PAPER_SIZES,DEFAULT_BKM_PDF_LAYOUT,buildBkmPrintPageCss,computeBkmPdfMetrics,normalizeBkmPdfLayout,type BkmPaperSize,type BkmPdfLayoutConfig,type BkmPdfOrientation} from './bkmPdfLayout.mjs'
+import {buildBkmPdfDocument,type BkmPdfRecapInput} from './bkmPdfBuilder.mjs'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
 import {buildBkmWithdrawalMaterialGrid,reconcileBkmMaterialRow,recomputeMaterialSheetShi,type BkmMaterialReconciliation} from './bkmMaterialSource.mjs'
 import type {User} from './types'
@@ -170,64 +171,53 @@ async function downloadExcel(report:BkmDocument,user?:User,sheetTitle?:string,pd
  await logExcelExchangeAudit({user,modul:'rekap_bkm',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:rowCount,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})
 }
 
-function appendCanvasToPdf(
- pdf:InstanceType<typeof import('jspdf').jsPDF>,
- canvas:HTMLCanvasElement,
- metrics:ReturnType<typeof computeBkmPdfMetrics>,
- startOnNewPage:boolean,
-){
- const orientation=metrics.layout.orientation==='portrait'?'p':'l'
- const margin=metrics.layout.marginMm
- const targetWidth=metrics.printableWidthMm
- const targetHeightTotal=canvas.height*targetWidth/Math.max(1,canvas.width)
- const pageContentHeightMm=metrics.printableHeightMm
- const sliceHeightPx=Math.max(1,Math.floor(canvas.width*(pageContentHeightMm/targetWidth)))
- if(startOnNewPage)pdf.addPage([metrics.pageWidthMm,metrics.pageHeightMm],orientation)
- if(targetHeightTotal<=pageContentHeightMm+0.5){
-  pdf.addImage(canvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,targetHeightTotal,undefined,'FAST')
- }else{
-  let offsetY=0,pageIndex=0
-  while(offsetY<canvas.height){
-   const chunkHeight=Math.min(sliceHeightPx,canvas.height-offsetY)
-   const sliceCanvas=document.createElement('canvas')
-   sliceCanvas.width=canvas.width
-   sliceCanvas.height=chunkHeight
-   const ctx=sliceCanvas.getContext('2d')
-   if(ctx)ctx.drawImage(canvas,0,offsetY,canvas.width,chunkHeight,0,0,canvas.width,chunkHeight)
-   if(pageIndex>0)pdf.addPage([metrics.pageWidthMm,metrics.pageHeightMm],orientation)
-   const renderHeightMm=chunkHeight*targetWidth/Math.max(1,canvas.width)
-   pdf.addImage(sliceCanvas.toDataURL('image/png'),'PNG',margin,margin,targetWidth,renderHeightMm,undefined,'FAST')
-   offsetY+=chunkHeight
-   pageIndex++
-  }
+function toBkmPdfRecapInput(doc:BkmDocument,fallbackTitle='REKAP BUKU KERJA MANDOR'):BkmPdfRecapInput{
+ const opExtra=doc.operationColumns||[],matExtra=doc.materialColumns||[]
+ const allOps=operationGrid(doc),allMats=materialGrid(doc)
+ const summary=operationSummary(allOps.filter(row=>row.candidate),doc.operationTotal)
+ const formatCell=(v:unknown,colIdx:number)=>{
+  if(colIdx===10&&typeof v==='number')return formatPercent(v*100)
+  if(typeof v==='number')return format(v)
+  return v===null||v===undefined?'':String(v)
+ }
+ return {
+  sheetTitle:doc.sheetTitle||fallbackTitle||'REKAP BUKU KERJA MANDOR',
+  number:doc.number||'',
+  company:doc.company||'',
+  division:doc.division||'',
+  date:doc.date||'',
+  inputtedByLabel:doc.inputtedByLabel||'',
+  operationColumns:[...opExtra],
+  materialColumns:[...matExtra],
+  operationRows:allOps.map((r,i)=>({
+   cells:values(r,i,opExtra.length).map((v,j)=>formatCell(v,j)),
+   isEmpty:!(r.candidate||r.bkm.trim()||r.note.trim()||(r.extra||[]).some(Boolean)),
+  })),
+  materialRows:allMats.map((m,i)=>({
+   cells:materialValues(m,i,matExtra.length).map(v=>typeof v==='number'?format(v):(v===null||v===undefined?'':String(v))),
+   isEmpty:!hasMaterial(m),
+  })),
+  totals:{
+   hk:summary.hk!==null?format(summary.hk):'',
+   unit:summary.unit||'',
+   target:summary.target!==null?format(summary.target):'',
+   hi:summary.hi!==null?format(summary.hi):'',
+   shi:summary.shi!==null?format(summary.shi):'',
+  },
  }
 }
 
-async function downloadBkmPdf(element:HTMLElement,reportDate:string,layout:BkmPdfLayoutConfig){
- const [{default:html2canvas},{jsPDF}]=await Promise.all([import('html2canvas'),import('jspdf')])
- const metrics=computeBkmPdfMetrics(layout,element.scrollWidth)
- const canvas=await html2canvas(element,{
-  scale:2,
-  backgroundColor:'#ffffff',
-  useCORS:true,
-  logging:false,
-  width:element.scrollWidth,
-  windowWidth:element.scrollWidth,
- })
- const orientation=metrics.layout.orientation==='portrait'?'p':'l'
- const pdf=new jsPDF({
-  orientation,
-  unit:'mm',
-  format:[metrics.pageWidthMm,metrics.pageHeightMm],
- })
- appendCanvasToPdf(pdf,canvas,metrics,false)
- canvas.width=0;canvas.height=0
- pdf.save('Rekap-BKM-'+reportDate+'.pdf')
+async function downloadBkmPdf(report:BkmDocument,sheetTitle:string,layout:BkmPdfLayoutConfig){
+ const {jsPDF}=await import('jspdf')
+ const recap=toBkmPdfRecapInput(report,sheetTitle)
+ const {pdf,pageCount}=buildBkmPdfDocument(jsPDF,[recap],layout,{bulkMode:false})
+ pdf.save('Rekap-BKM-'+(report.date||'rekap')+'.pdf')
+ return {pageCount}
 }
 
-// Widths in cm derived from the BKM template with Shift + Keterangan.
-const opPaperWidths=[1.710972,2.769305,5.856111,2.081389,2.257778,1.569861,1.075972,2.240139,2.099028,1.781528,1.340556,2.751667,2.345972,1.55,2.65]
-const matPaperWidths=[1.710972,2.769305,5.856111,5.909028,1.075972,2.240139,2.099028,1.781528,4.092223,4.797778]
+// Balanced widths in cm (total 34.0 cm) so No WO stays 1-line and Keterangan is roomy.
+const opPaperWidths=[1.05,2.05,3.9,2.8,1.55,1.45,1.2,1.65,1.55,1.65,1.3,3.15,2.45,1.3,6.95]
+const matPaperWidths=[1.2,3.55,3.25,6.8,1.55,2.05,2.2,3.75,3.25,6.4]
 const toCssPixels=(cm:number)=>cm*96/2.54
 const baseMatEntryWidths=matPaperWidths.map(toCssPixels)
 const gridWidth=(widths:number[])=>widths.reduce((sum,width)=>sum+width,0)
@@ -298,7 +288,7 @@ function BkmPaperSheet({report,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLayout=DE
 function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLayout=DEFAULT_BKM_PDF_LAYOUT,onPdfLayoutChange,onResetLayout,pdfBusy=false,onDownloadPdf,onPrintBrowser}:{
  report:BkmDocument;onEditMaterial?:()=>void;sheetTitle?:string;pdfLayout?:BkmPdfLayoutConfig;
  onPdfLayoutChange?:(patch:Partial<BkmPdfLayoutConfig>)=>void;onResetLayout?:()=>void;pdfBusy?:boolean;
- onDownloadPdf?:(contentEl:HTMLElement)=>void;onPrintBrowser?:()=>void;
+ onDownloadPdf?:()=>void;onPrintBrowser?:()=>void;
 }){
  const opExtra=report.operationColumns||[],matExtra=report.materialColumns||[]
  const opWidths=[...opPaperWidths,...opExtra.map(()=>3.2)]
@@ -307,7 +297,6 @@ function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLa
  const matWidthPx=gridWidth(matWidths.map(toCssPixels))
  const contentWidthPx=Math.max(opWidthPx,matWidthPx)
  const metrics=computeBkmPdfMetrics(pdfLayout,contentWidthPx)
- const contentRef=useRef<HTMLDivElement>(null)
  const scaleStyle=metrics.effectiveScale!==1?{
   transform:`scale(${metrics.effectiveScale})`,
   transformOrigin:'top left',
@@ -359,11 +348,11 @@ function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLa
     </div>
    </div>
    <div className="bkm-pdf-actions">
-    <span className="bkm-pdf-metric-note">Area cetak: {metrics.printableWidthMm.toFixed(0)} × {metrics.printableHeightMm.toFixed(0)} mm · Skala {metrics.effectivePercent}% · {opExtra.length} kolom Operation + {matExtra.length} kolom Material</span>
+    <span className="bkm-pdf-metric-note">Area cetak: {metrics.printableWidthMm.toFixed(0)} × {metrics.printableHeightMm.toFixed(0)} mm · Skala {metrics.effectivePercent}% · Anti-potong baris · Header berulang · Anti tanda tangan yatim</span>
     <div className="bkm-pdf-action-buttons">
      {onResetLayout&&<button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={onResetLayout}>Reset Tata Letak</button>}
      {onPrintBrowser&&<button type="button" className="bkm-secondary-cta ux-bounce-glass" onClick={onPrintBrowser}><ToolbarIcon name="print"/>Cetak / PDF Browser</button>}
-     {onDownloadPdf&&<button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={pdfBusy} onClick={()=>{if(contentRef.current)onDownloadPdf(contentRef.current)}}><ToolbarIcon name="pdf"/>{pdfBusy?'Membuat PDF…':'Unduh File PDF (.pdf)'}</button>}
+     {onDownloadPdf&&<button type="button" className="bkm-primary-cta ux-bounce-glass" disabled={pdfBusy} onClick={onDownloadPdf}><ToolbarIcon name="pdf"/>{pdfBusy?'Membuat PDF…':'Unduh File PDF (.pdf)'}</button>}
     </div>
    </div>
   </div>}
@@ -371,7 +360,7 @@ function Paper({report,onEditMaterial,sheetTitle='REKAP BUKU KERJA MANDOR',pdfLa
   <div className="bkm-paper">
    <div className="bkm-paper-page" style={{width:metrics.pageWidthPx,minHeight:metrics.pageHeightPx,padding:`${pdfLayout.marginMm}mm`}}>
     <div className="bkm-paper-scale-frame" style={{width:Math.round(contentWidthPx*metrics.effectiveScale)}}>
-     <div ref={contentRef} className="bkm-paper-content" style={{...scaleStyle,['--bkm-print-font' as string]:pdfLayout.fontSizePt+'pt'}}>
+     <div className="bkm-paper-content" style={{...scaleStyle,['--bkm-print-font' as string]:pdfLayout.fontSizePt+'pt'}}>
       <BkmPaperSheet report={report} sheetTitle={sheetTitle} pdfLayout={pdfLayout} onEditMaterial={onEditMaterial}/>
      </div>
     </div>
@@ -511,8 +500,6 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [selectedSavedIds,setSelectedSavedIds]=useState<string[]>([])
  const [bulkBusy,setBulkBusy]=useState<null|'excel'|'pdf'>(null)
  const [bulkProgress,setBulkProgress]=useState('')
- const [bulkRenderTarget,setBulkRenderTarget]=useState<{doc:BkmDocument;sheetTitle:string}|null>(null)
- const bulkStageContentRef=useRef<HTMLDivElement>(null)
  const bulkCancelRef=useRef(false)
  const [filterDateFrom,setFilterDateFrom]=useState(()=>report.date||today())
  const [filterDateTo,setFilterDateTo]=useState(()=>report.date||today())
@@ -891,13 +878,6 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  function clearSelectedSaved(){
   setSelectedSavedIds([])
  }
- const bulkStageWidthPx=useMemo(()=>{
-  if(!bulkRenderTarget)return 0
-  const opExtra=bulkRenderTarget.doc.operationColumns||[],matExtra=bulkRenderTarget.doc.materialColumns||[]
-  const opW=[...opPaperWidths,...opExtra.map(()=>3.2)]
-  const matW=[...matPaperWidths,...matExtra.map(()=>3.2)]
-  return Math.max(gridWidth(opW.map(toCssPixels)),gridWidth(matW.map(toCssPixels)))
- },[bulkRenderTarget])
  async function handleBulkExcelZip(){
   if(!bulkTargets.length||bulkBusy||busy)return
   bulkCancelRef.current=false
@@ -936,46 +916,20 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   bulkCancelRef.current=false
   setBulkBusy('pdf');setError('');setMessage('')
   try{
-   const [{default:html2canvas},{jsPDF}]=await Promise.all([import('html2canvas'),import('jspdf')])
-   let pdf:InstanceType<typeof jsPDF>|null=null
-   for(let i=0;i<bulkTargets.length;i++){
-    if(bulkCancelRef.current){setMessage('Bulk download PDF dibatalkan.');return}
-    const doc=bulkTargets[i]
-    setBulkProgress(`Menyiapkan PDF ${i+1}/${bulkTargets.length}…`)
-    setBulkRenderTarget({doc,sheetTitle:doc.sheetTitle||sheetTitle})
-    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
-    await Promise.resolve()
-    if(bulkCancelRef.current){setMessage('Bulk download PDF dibatalkan.');return}
-    const el=bulkStageContentRef.current
-    if(!el)throw new Error('Area cetak PDF massal tidak tersedia. Coba ulangi.')
-    const metrics=computeBkmPdfMetrics(pdfLayout,el.scrollWidth)
-    const orientation=metrics.layout.orientation==='portrait'?'p':'l'
-    const canvas=await html2canvas(el,{
-     scale:2,
-     backgroundColor:'#ffffff',
-     useCORS:true,
-     logging:false,
-     width:el.scrollWidth,
-     windowWidth:el.scrollWidth,
-    })
-    if(!pdf){
-     pdf=new jsPDF({orientation,unit:'mm',format:[metrics.pageWidthMm,metrics.pageHeightMm]})
-     appendCanvasToPdf(pdf,canvas,metrics,false)
-    }else{
-     appendCanvasToPdf(pdf,canvas,metrics,true)
-    }
-    canvas.width=0;canvas.height=0
-   }
-   if(bulkCancelRef.current){setMessage('Bulk download PDF dibatalkan.');return}
-   if(pdf){
-    const pdfName=buildBkmBulkArchiveName('pdf',filterDateFrom,filterDateTo,bulkTargets.length)
-    pdf.save(pdfName)
-    setMessage(`Bulk PDF berhasil diunduh (${bulkTargets.length} rekap · ${BKM_PAPER_SIZES[pdfLayout.paperSize].label}, ${pdfLayout.orientation}).`)
-   }
+   const {jsPDF}=await import('jspdf')
+   const recaps=bulkTargets.map(doc=>toBkmPdfRecapInput(doc,doc.sheetTitle||sheetTitle))
+   const result=buildBkmPdfDocument(jsPDF,recaps,pdfLayout,{
+    bulkMode:true,
+    isCancelled:()=>bulkCancelRef.current,
+    onProgress:(idx,total)=>{setBulkProgress(`Menyiapkan PDF ${idx}/${total}…`)},
+   })
+   if(result.cancelled||bulkCancelRef.current){setMessage('Bulk download PDF dibatalkan.');return}
+   const pdfName=buildBkmBulkArchiveName('pdf',filterDateFrom,filterDateTo,bulkTargets.length)
+   result.pdf.save(pdfName)
+   setMessage(`Bulk PDF berhasil diunduh (${result.recapCount} rekap · ${result.pageCount} hal · ${BKM_PAPER_SIZES[pdfLayout.paperSize].label}, ${pdfLayout.orientation}).`)
   }catch(e){
    setError(e instanceof Error?e.message:'Bulk download PDF gagal.')
   }finally{
-   setBulkRenderTarget(null)
    setBulkBusy(null);setBulkProgress('')
   }
  }
@@ -1084,11 +1038,11 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    try{window.print()}finally{document.body.classList.remove('qc-bkm-print')}
   },80)
  }
- async function exportDirectPdf(contentEl:HTMLElement){
+ async function exportDirectPdf(){
   setPdfBusy(true);setError('')
   try{
-   await downloadBkmPdf(contentEl,report.date,pdfLayout)
-   setMessage('File PDF Rekap BKM berhasil diunduh ('+BKM_PAPER_SIZES[pdfLayout.paperSize].label+', '+pdfLayout.orientation+').')
+   const {pageCount}=await downloadBkmPdf(report,sheetTitle,pdfLayout)
+   setMessage(`File PDF Rekap BKM berhasil diunduh (${pageCount} hal · ${BKM_PAPER_SIZES[pdfLayout.paperSize].label}, ${pdfLayout.orientation}).`)
   }catch(e){
    setError(e instanceof Error?e.message:'Gagal membuat file PDF.')
   }finally{
@@ -1190,7 +1144,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    </div>
    {!saved.length&&!busy&&<p className="bkm-empty-state">Belum ada rekap yang ditampilkan untuk {activeRangeLabel}.</p>}
    <TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/>
-  </div>:view==='preview'?<Paper report={report} sheetTitle={sheetTitle} pdfLayout={pdfLayout} onPdfLayoutChange={updatePdfLayout} onResetLayout={resetPdfLayout} pdfBusy={pdfBusy} onDownloadPdf={el=>void exportDirectPdf(el)} onPrintBrowser={printBrowserWithLayout} onEditMaterial={editable&&!busy?()=>{
+  </div>:view==='preview'?<Paper report={report} sheetTitle={sheetTitle} pdfLayout={pdfLayout} onPdfLayoutChange={updatePdfLayout} onResetLayout={resetPdfLayout} pdfBusy={pdfBusy} onDownloadPdf={()=>void exportDirectPdf()} onPrintBrowser={printBrowserWithLayout} onEditMaterial={editable&&!busy?()=>{
    focusMaterial.current=true
    setView('input')
    }:undefined}/>:<>
@@ -1445,10 +1399,5 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     </div>}
    </div>
   </Modal>
-  {bulkRenderTarget&&<div className="bkm-bulk-pdf-stage" aria-hidden="true">
-   <div ref={bulkStageContentRef} className="bkm-paper-content" style={{width:bulkStageWidthPx,['--bkm-print-font' as string]:pdfLayout.fontSizePt+'pt'}}>
-    <BkmPaperSheet report={bulkRenderTarget.doc} sheetTitle={bulkRenderTarget.sheetTitle} pdfLayout={pdfLayout}/>
-   </div>
-  </div>}
  </section>
 }

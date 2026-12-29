@@ -933,6 +933,12 @@
   color: #e6f5ed !important;
 }
 
+.plan-scene[data-plan-scene="2"] .plan-wa-copied-hint {
+  background: rgba(19, 57, 43, 0.92) !important;
+  border-color: rgba(110, 231, 183, 0.42) !important;
+  color: #a7f3d0 !important;
+}
+
 .plan-scene[data-plan-scene="2"] .daily-draft-summary > div {
   border: 1px solid rgba(130, 206, 168, 0.36) !important;
   border-inline-start: 1px solid rgba(130, 206, 168, 0.36) !important;
