@@ -596,3 +596,126 @@ export function summarizeBkmRecapJobs({
   }
 }
 
+export function extractBkmRecapWoNumbers(doc = {}) {
+  const seen = new Map()
+  const addWo = raw => {
+    const val = text(raw)
+    if (!val) return
+    const upper = val.toUpperCase()
+    if (!seen.has(upper)) seen.set(upper, val)
+  }
+  const rows = Array.isArray(doc?.rows) ? doc.rows : []
+  for (const r of rows) {
+    if (!r || typeof r !== 'object') continue
+    addWo(r.candidate?.wo)
+    addWo(r.operationFields?.wo)
+    addWo(r.filterWo)
+  }
+  const mats = Array.isArray(doc?.materialEntries) ? doc.materialEntries : []
+  for (const m of mats) {
+    if (!m || typeof m !== 'object') continue
+    addWo(m.wo)
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, 'id', { numeric: true }))
+}
+
+export function sortAndFilterBkmRecaps(
+  docs = [],
+  { sortBy = 'date', sortDir = 'desc', query = '' } = {},
+) {
+  const list = Array.isArray(docs) ? docs : []
+  const q = text(query).toLowerCase()
+  const dir = sortDir === 'asc' ? 1 : -1
+
+  const filtered = q
+    ? list.filter(doc => {
+        if (!doc || typeof doc !== 'object') return false
+        const wos = extractBkmRecapWoNumbers(doc)
+        const haystackParts = [
+          doc.number,
+          doc.company,
+          doc.division,
+          doc.date,
+          doc.inputtedByLabel,
+          doc.inputtedByUsername,
+          doc.inputtedByRole,
+          ...wos,
+        ]
+        const rows = Array.isArray(doc.rows) ? doc.rows : []
+        for (const r of rows) {
+          if (!r || typeof r !== 'object') continue
+          haystackParts.push(
+            r.candidate?.pid,
+            r.candidate?.description,
+            r.candidate?.activity,
+            r.operationFields?.pid,
+            r.operationFields?.description,
+          )
+        }
+        return haystackParts.some(part => text(part).toLowerCase().includes(q))
+      })
+    : [...list]
+
+  const isEmptyLabel = v => {
+    const t = text(v)
+    return !t || t === '—' || t === '-'
+  }
+
+  return filtered.sort((a, b) => {
+    const aWos = extractBkmRecapWoNumbers(a)
+    const bWos = extractBkmRecapWoNumbers(b)
+    const aWo = aWos[0] || ''
+    const bWo = bWos[0] || ''
+    const aDate = text(a?.date)
+    const bDate = text(b?.date)
+    const aInput = text(a?.inputtedByLabel)
+    const bInput = text(b?.inputtedByLabel)
+
+    if (sortBy === 'inputter') {
+      const aEmpty = isEmptyLabel(aInput)
+      const bEmpty = isEmptyLabel(bInput)
+      if (aEmpty !== bEmpty) return aEmpty ? 1 : -1
+      if (!aEmpty && !bEmpty) {
+        const cmp = aInput.localeCompare(bInput, 'id', { numeric: true })
+        if (cmp !== 0) return cmp * dir
+      }
+      const dCmp = bDate.localeCompare(aDate)
+      if (dCmp !== 0) return dCmp
+      if (aWo || bWo) {
+        if (!aWo) return 1
+        if (!bWo) return -1
+        return aWo.localeCompare(bWo, 'id', { numeric: true })
+      }
+      return 0
+    }
+
+    if (sortBy === 'wo') {
+      const aEmpty = !aWo
+      const bEmpty = !bWo
+      if (aEmpty !== bEmpty) return aEmpty ? 1 : -1
+      if (!aEmpty && !bEmpty) {
+        const cmp = aWo.localeCompare(bWo, 'id', { numeric: true })
+        if (cmp !== 0) return cmp * dir
+      }
+      const dCmp = bDate.localeCompare(aDate)
+      if (dCmp !== 0) return dCmp
+      return aInput.localeCompare(bInput, 'id', { numeric: true })
+    }
+
+    // Default: sort by date
+    const dateCmp = aDate.localeCompare(bDate)
+    if (dateCmp !== 0) return dateCmp * dir
+    const companyCmp = text(a?.company).localeCompare(text(b?.company), 'id', { numeric: true })
+    if (companyCmp !== 0) return companyCmp
+    const numCmp = text(a?.number).localeCompare(text(b?.number), 'id', { numeric: true })
+    if (numCmp !== 0) return numCmp
+    if (aWo || bWo) {
+      if (!aWo) return 1
+      if (!bWo) return -1
+      return aWo.localeCompare(bWo, 'id', { numeric: true })
+    }
+    return 0
+  })
+}
+
+

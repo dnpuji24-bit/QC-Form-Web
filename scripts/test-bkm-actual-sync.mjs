@@ -709,5 +709,66 @@ test('summarizeBkmRecapJobs merges duplicate WO + location into 1 item with per-
  assert.match(mobileCss,/\.bkm-workspace\s+button\.bkm-summary-btn\b/)
 })
 
+test('extractBkmRecapWoNumbers and sortAndFilterBkmRecaps sort by date/inputter/WO, filter fast, and match UI contracts',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {resolve}=await import('node:path')
+ const {extractBkmRecapWoNumbers,sortAndFilterBkmRecaps}=await import('../src/bkmActualSync.mjs')
+
+ assert.deepEqual(
+  extractBkmRecapWoNumbers({
+   rows:[
+    {candidate:{wo:'WO_10'},filterWo:'wo_10'},
+    {operationFields:{wo:'WO_2'}},
+   ],
+   materialEntries:[{wo:'WO_1'},{wo:'wo_2'}],
+  }),
+  ['WO_1','WO_2','WO_10'],
+ )
+
+ const sample=[
+  {id:'r-nowo',date:'2026-12-28',company:'GPA',division:'UnM',number:'1',inputtedByLabel:'',rows:[{candidate:{pid:'KM5',description:'Angkut Air'}}]},
+  {id:'r-b',date:'2026-12-30',company:'GPA',division:'UnM',number:'2',inputtedByLabel:'Siti Rahma',rows:[{candidate:{wo:'GPA_RFPS_0010',pid:'JAGF-2-H-011',description:'Spray'}}]},
+  {id:'r-a',date:'2026-12-29',company:'MNM',division:'UnM',number:'3',inputtedByLabel:'Budi Santoso',rows:[{candidate:{wo:'GPA_RFPS_0002',pid:'JAGF-1-A-001',description:'Pupuk'}}]},
+  {id:'r-c',date:'2026-12-29',company:'GPA',division:'UnM',number:'4',inputtedByLabel:'Agus Wijaya',rows:[{candidate:{wo:'GPA_RFPS_0006',pid:'JAGF-2-I-048',description:'Herbicide'}}]},
+ ]
+
+ // Sort by date desc & asc
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{sortBy:'date',sortDir:'desc'}).map(x=>x.id),['r-b','r-c','r-a','r-nowo'])
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{sortBy:'date',sortDir:'asc'}).map(x=>x.id),['r-nowo','r-c','r-a','r-b'])
+
+ // Sort by inputter asc & desc (blank always last)
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{sortBy:'inputter',sortDir:'asc'}).map(x=>x.id),['r-c','r-a','r-b','r-nowo'])
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{sortBy:'inputter',sortDir:'desc'}).map(x=>x.id),['r-b','r-a','r-c','r-nowo'])
+
+ // Sort by WO numeric asc & desc (blank WO always last)
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{sortBy:'wo',sortDir:'asc'}).map(x=>x.id),['r-a','r-c','r-b','r-nowo'])
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{sortBy:'wo',sortDir:'desc'}).map(x=>x.id),['r-b','r-c','r-a','r-nowo'])
+
+ // Quick search by WO, inputter, and paddock
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{query:'0006'}).map(x=>x.id),['r-c'])
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{query:'siti'}).map(x=>x.id),['r-b'])
+ assert.deepEqual(sortAndFilterBkmRecaps(sample,{query:'km5'}).map(x=>x.id),['r-nowo'])
+
+ const root=resolve(new URL('..',import.meta.url).pathname)
+ const read=p=>readFileSync(resolve(root,p),'utf8')
+ const ws=read('src/BkmWorkspace.tsx')
+ assert.match(ws,/sortAndFilterBkmRecaps/)
+ assert.match(ws,/Urutkan Data Rekap/)
+ assert.match(ws,/Cari Data Rekap/)
+ assert.match(ws,/bkm-data-sort-bar/)
+ assert.match(ws,/bkm-sort-th-btn/)
+ assert.match(ws,/bkm-data-wo-chip/)
+
+ const bkmCss=read('src/bkm-modern.css')
+ assert.match(bkmCss,/\.bkm-data-sort-bar\b/)
+ assert.match(bkmCss,/\.bkm-sort-th-btn\b/)
+ assert.match(bkmCss,/\.bkm-data-wo-chip\b/)
+ assert.doesNotMatch(bkmCss,/@media\s*\(\s*max-width:/,'bkm-modern.css must remain free of mobile max-width media queries')
+
+ const mobileCss=read('src/ui-mobile.css')
+ assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-data-sort-bar\b/)
+})
+
+
 
 

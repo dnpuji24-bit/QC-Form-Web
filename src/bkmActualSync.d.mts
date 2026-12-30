@@ -202,3 +202,39 @@ export function summarizeBkmRecapJobs(input?: {
   syncedActualIds?: string[]
 }): BkmRecapJobSummary
 
+export type BkmRecapSortBy = 'date' | 'inputter' | 'wo'
+export type BkmRecapSortDir = 'asc' | 'desc'
+
+export function extractBkmRecapWoNumbers(doc?: {
+  rows?: Array<{
+    filterWo?: string
+    candidate?: { wo?: string } | null
+    operationFields?: { wo?: string }
+  }>
+  materialEntries?: Array<{ wo?: string }>
+}): string[]
+
+export function sortAndFilterBkmRecaps<T extends {
+  number?: string
+  company?: string
+  division?: string
+  date?: string
+  inputtedByLabel?: string
+  inputtedByUsername?: string
+  inputtedByRole?: string
+  rows?: Array<{
+    filterWo?: string
+    candidate?: { wo?: string; pid?: string; description?: string; activity?: string } | null
+    operationFields?: { wo?: string; pid?: string; description?: string }
+  }>
+  materialEntries?: Array<{ wo?: string }>
+}>(
+  docs: T[],
+  options?: {
+    sortBy?: BkmRecapSortBy
+    sortDir?: BkmRecapSortDir
+    query?: string
+  },
+): T[]
+
+

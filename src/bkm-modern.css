@@ -1332,7 +1332,151 @@ html[data-contrast="high"] .bkm-recap-summary-item {
   box-shadow: none !important;
 }
 
+/* --- Data Rekap Search, Sort Bar & Sortable Headers --- */
+.bkm-data-sort-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(4, 102, 69, 0.16);
+  background: rgba(247, 252, 249, 0.9);
+}
 
+.bkm-data-search-box {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 180px;
+  max-width: 420px;
+}
+
+.bkm-data-search-box input[type="search"] {
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  padding: 3px 28px 3px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(4, 102, 69, 0.24);
+  background: #ffffff;
+  color: var(--color-text, #001f1f);
+  font-size: 12px;
+  font-weight: 500;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.bkm-data-search-box input[type="search"]:focus {
+  border-color: var(--color-primary, #046645);
+  box-shadow: 0 0 0 2px rgba(4, 102, 69, 0.12);
+}
+
+.bkm-data-search-clear {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bkm-data-search-clear:hover {
+  background: #cbd5e1;
+  color: #0f172a;
+}
+
+.bkm-data-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+  white-space: nowrap;
+}
+
+.bkm-data-sort-control select {
+  height: 30px;
+  min-height: 30px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(4, 102, 69, 0.24);
+  background: #ffffff;
+  color: var(--color-text, #001f1f);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bkm-sort-th-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bkm-sort-th-btn:hover {
+  color: var(--color-primary, #046645);
+}
+
+.bkm-sort-th-btn.is-active {
+  color: var(--color-primary, #046645);
+}
+
+.bkm-sort-th-btn span {
+  font-size: 10px;
+  opacity: 0.65;
+}
+
+.bkm-sort-th-btn.is-active span {
+  opacity: 1;
+}
+
+.bkm-data-wo-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+html[data-contrast="high"] .bkm-data-sort-bar,
+html[data-contrast="high"] .bkm-data-wo-chip,
+html[data-contrast="high"] .bkm-sort-th-btn.is-active {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .bkm-sort-th-btn.is-active {
+  border-width: 0 0 2px 0 !important;
+}
 
 /* --- Print Isolation (Keep Physical Paper Authentic) --- */
 @media print {

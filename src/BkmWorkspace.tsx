@@ -7,7 +7,7 @@ import {bkmManualCandidate,type BkmActivity,type BkmPaddock} from './bkmRealizat
 import {loadBkmCandidates,listBkm,saveBkm,loadBkmFormat,saveBkmFormat,syncBkmToActualPlan,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
 import {flushBkmOfflineQueue,queueBkmRecapOffline} from './planAndBkmOfflineSync'
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
-import {buildBkmActualPlan,buildCleanedBkmDocument,ensureBkmRowKeys,normalizeBkmShift,resolveActualQuantity,shouldAutoSyncBkmSource,summarizeBkmRecapJobs} from './bkmActualSync.mjs'
+import {buildBkmActualPlan,buildCleanedBkmDocument,ensureBkmRowKeys,extractBkmRecapWoNumbers,normalizeBkmShift,resolveActualQuantity,shouldAutoSyncBkmSource,sortAndFilterBkmRecaps,summarizeBkmRecapJobs,type BkmRecapSortBy,type BkmRecapSortDir} from './bkmActualSync.mjs'
 import {BKM_PAPER_SIZES,DEFAULT_BKM_PDF_LAYOUT,buildBkmPrintPageCss,computeBkmPdfMetrics,normalizeBkmPdfLayout,type BkmPaperSize,type BkmPdfLayoutConfig,type BkmPdfOrientation} from './bkmPdfLayout.mjs'
 import {buildBkmPdfDocument,type BkmPdfRecapInput} from './bkmPdfBuilder.mjs'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
@@ -506,6 +506,9 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const bulkCancelRef=useRef(false)
  const [filterDateFrom,setFilterDateFrom]=useState(()=>report.date||today())
  const [filterDateTo,setFilterDateTo]=useState(()=>report.date||today())
+ const [dataSortBy,setDataSortBy]=useState<BkmRecapSortBy>('date')
+ const [dataSortDir,setDataSortDir]=useState<BkmRecapSortDir>('desc')
+ const [dataSearch,setDataSearch]=useState('')
  const [view,setView]=useState<'input'|'data'|'preview'>('input')
  const [sheetTitle,setSheetTitle]=useState(()=>report.sheetTitle||globalFormat.sheetTitle||'REKAP BUKU KERJA MANDOR')
  const [pdfLayout,setPdfLayout]=useState<BkmPdfLayoutConfig>(()=>globalFormat.pdfLayout)
@@ -977,14 +980,30 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   catch(e){setError(e instanceof Error?e.message:'Data Rekap belum dapat dibaca.')}
   finally{setBusy(false)}
  }
- const bulkTargets=useMemo(()=>resolveBkmBulkTargets(saved,selectedSavedIds),[saved,selectedSavedIds])
- const allSavedSelected=saved.length>0&&selectedSavedIds.length===saved.length
- const someSavedSelected=selectedSavedIds.length>0&&selectedSavedIds.length<saved.length
+ function toggleDataSort(field:BkmRecapSortBy){
+  if(dataSortBy===field){
+   setDataSortDir(prev=>prev==='asc'?'desc':'asc')
+  }else{
+   setDataSortBy(field)
+   setDataSortDir(field==='date'?'desc':'asc')
+  }
+ }
+ const displayedSaved=useMemo(()=>sortAndFilterBkmRecaps(saved,{
+  sortBy:dataSortBy,
+  sortDir:dataSortDir,
+  query:dataSearch,
+ }),[saved,dataSortBy,dataSortDir,dataSearch])
+ const savedWoMap=useMemo(()=>new Map(saved.map(d=>[d.id,extractBkmRecapWoNumbers(d)])),[saved])
+ const visibleIdSet=useMemo(()=>new Set(displayedSaved.map(d=>d.id)),[displayedSaved])
+ const visibleSelectedCount=useMemo(()=>selectedSavedIds.filter(id=>visibleIdSet.has(id)).length,[selectedSavedIds,visibleIdSet])
+ const bulkTargets=useMemo(()=>resolveBkmBulkTargets(displayedSaved,selectedSavedIds),[displayedSaved,selectedSavedIds])
+ const allSavedSelected=displayedSaved.length>0&&visibleSelectedCount===displayedSaved.length
+ const someSavedSelected=visibleSelectedCount>0&&visibleSelectedCount<displayedSaved.length
  function toggleSelectSaved(id:string){
   setSelectedSavedIds(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id])
  }
  function toggleSelectAllSaved(){
-  setSelectedSavedIds(allSavedSelected?[]:saved.map(d=>d.id))
+  setSelectedSavedIds(allSavedSelected?[]:displayedSaved.map(d=>d.id))
  }
  function clearSelectedSaved(){
   setSelectedSavedIds([])
@@ -1161,7 +1180,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    setPdfBusy(false)
   }
  }
- const savedPager=useProgressiveRows(saved,{getId:d=>d.id,resetKey:`${filterDateFrom}|${filterDateTo}`})
+ const savedPager=useProgressiveRows(displayedSaved,{getId:d=>d.id,resetKey:`${filterDateFrom}|${filterDateTo}|${dataSortBy}|${dataSortDir}|${dataSearch}`})
  const activeRangeLabel=filterDateFrom===filterDateTo?filterDateFrom:`${filterDateFrom} s/d ${filterDateTo}`
  return <section className="bkm-workspace">
   {noticeHolder}
@@ -1210,14 +1229,31 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
       <button type="button" className="bkm-data-preset-btn" disabled={busy||Boolean(bulkBusy)} onClick={()=>applyDatePreset('7d')}>7 Hari</button>
       <button type="button" className="bkm-data-preset-btn" disabled={busy||Boolean(bulkBusy)} onClick={()=>applyDatePreset('month')}>Bulan ini</button>
      </div>
-     <span className="bkm-count-badge">{saved.length} rekap ditemukan</span>
+     <span className="bkm-count-badge">{dataSearch.trim()?`${displayedSaved.length} dari ${saved.length} rekap`:`${saved.length} rekap ditemukan`}</span>
     </div>
    </div>
-   {saved.length>0&&<div className="bkm-bulk-bar" aria-label="Unduh massal rekap BKM">
+   {saved.length>0&&<div className="bkm-data-sort-bar" aria-label="Cari dan urutkan data rekap">
+    <div className="bkm-data-search-box">
+     <input type="search" aria-label="Cari Data Rekap" placeholder="Cari No WO, Diinput Oleh, Paddock, PT…" value={dataSearch} onChange={e=>setDataSearch(e.target.value)}/>
+     {dataSearch&&<button type="button" className="bkm-data-search-clear" aria-label="Hapus pencarian" onClick={()=>setDataSearch('')}>×</button>}
+    </div>
+    <label className="bkm-data-sort-control">
+     <span>Urutkan</span>
+     <select aria-label="Urutkan Data Rekap" value={`${dataSortBy}:${dataSortDir}`} onChange={e=>{const [by,dir]=e.target.value.split(':') as [BkmRecapSortBy,BkmRecapSortDir];setDataSortBy(by);setDataSortDir(dir)}}>
+      <option value="date:desc">Tanggal (Terbaru)</option>
+      <option value="date:asc">Tanggal (Terlama)</option>
+      <option value="inputter:asc">Diinput Oleh (A–Z)</option>
+      <option value="inputter:desc">Diinput Oleh (Z–A)</option>
+      <option value="wo:asc">No WO (A–Z)</option>
+      <option value="wo:desc">No WO (Z–A)</option>
+     </select>
+    </label>
+   </div>}
+   {displayedSaved.length>0&&<div className="bkm-bulk-bar" aria-label="Unduh massal rekap BKM">
     <div className="bkm-bulk-info">
-     {selectedSavedIds.length>0
-      ?<><strong>{selectedSavedIds.length} dari {saved.length} rekap dipilih</strong><button type="button" className="bkm-bulk-reset-btn" disabled={Boolean(bulkBusy)} onClick={clearSelectedSaved}>Reset pilihan</button></>
-      :<span>Siap unduh semua <strong>{saved.length} rekap</strong> ({activeRangeLabel}) · centang baris bila ingin pilih sebagian</span>}
+     {visibleSelectedCount>0
+      ?<><strong>{visibleSelectedCount} dari {displayedSaved.length} rekap dipilih</strong><button type="button" className="bkm-bulk-reset-btn" disabled={Boolean(bulkBusy)} onClick={clearSelectedSaved}>Reset pilihan</button></>
+      :<span>Siap unduh semua <strong>{displayedSaved.length} rekap</strong> ({activeRangeLabel}) · centang baris bila ingin pilih sebagian</span>}
      {bulkProgress&&<span className="bkm-bulk-progress" role="status">{bulkProgress}<button type="button" className="bkm-bulk-cancel-btn" onClick={()=>{bulkCancelRef.current=true}}>Batal</button></span>}
     </div>
     <div className="bkm-bulk-actions">
@@ -1234,12 +1270,17 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    <div className="bkm-data-table-wrap">
     <table className="bkm-data-table">
      <thead><tr>
-      <th className="bkm-data-check-col"><input type="checkbox" aria-label="Pilih semua rekap" disabled={busy||Boolean(bulkBusy)||!saved.length} checked={allSavedSelected} ref={el=>{if(el)el.indeterminate=someSavedSelected}} onChange={toggleSelectAllSaved}/></th>
-      <th>No</th><th>PT</th><th>Divisi</th><th>Tanggal</th><th>Diinput Oleh</th><th>Pekerjaan</th><th>Actual Plan</th><th>Aksi</th>
+      <th className="bkm-data-check-col"><input type="checkbox" aria-label="Pilih semua rekap" disabled={busy||Boolean(bulkBusy)||!displayedSaved.length} checked={allSavedSelected} ref={el=>{if(el)el.indeterminate=someSavedSelected}} onChange={toggleSelectAllSaved}/></th>
+      <th>No</th><th>PT</th><th>Divisi</th>
+      <th><button type="button" className={'bkm-sort-th-btn'+(dataSortBy==='date'?' is-active':'')} onClick={()=>toggleDataSort('date')}>Tanggal <span aria-hidden="true">{dataSortBy==='date'?(dataSortDir==='asc'?'▲':'▼'):'⇅'}</span></button></th>
+      <th><button type="button" className={'bkm-sort-th-btn'+(dataSortBy==='inputter'?' is-active':'')} onClick={()=>toggleDataSort('inputter')}>Diinput Oleh <span aria-hidden="true">{dataSortBy==='inputter'?(dataSortDir==='asc'?'▲':'▼'):'⇅'}</span></button></th>
+      <th><button type="button" className={'bkm-sort-th-btn'+(dataSortBy==='wo'?' is-active':'')} onClick={()=>toggleDataSort('wo')}>No WO <span aria-hidden="true">{dataSortBy==='wo'?(dataSortDir==='asc'?'▲':'▼'):'⇅'}</span></button></th>
+      <th>Pekerjaan</th><th>Actual Plan</th><th>Aksi</th>
      </tr></thead>
-     <tbody>{busy&&!saved.length?<TableSkeletonRows columns={9} rows={5}/>:savedPager.visibleRows.map(d=>{
+     <tbody>{busy&&!saved.length?<TableSkeletonRows columns={10} rows={5}/>:savedPager.visibleRows.map(d=>{
       const subParts=[d.inputtedByUsername?`@${d.inputtedByUsername}`:'',d.inputtedByRole||''].filter(Boolean)
       const isChecked=selectedSavedIds.includes(d.id)
+      const wos=savedWoMap.get(d.id)||[]
       return <tr key={d.id} className={isChecked?'is-selected':undefined}>
        <td className="bkm-data-check-col"><input type="checkbox" aria-label={`Pilih rekap ${d.date} ${d.company}`} disabled={Boolean(bulkBusy)} checked={isChecked} onChange={()=>toggleSelectSaved(d.id)}/></td>
        <td>{d.number||'—'}</td>
@@ -1247,6 +1288,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
        <td>{d.division}</td>
        <td>{d.date}</td>
        <td><div className="bkm-inputter-cell"><strong>{d.inputtedByLabel||'—'}</strong>{subParts.length>0&&<small>{subParts.join(' · ')}</small>}</div></td>
+       <td>{wos.length>0?<span className="bkm-data-wo-chip" title={wos.join(', ')}>{wos[0]}{wos.length>1?` +${wos.length-1}`:''}</span>:'—'}</td>
        <td>{actualRows(d).length}</td>
        <td><button type="button" className={'bkm-sync-badge is-clickable'+(d.actualSync?' synced':'')} title="Lihat ringkasan pekerjaan & lokasi" aria-label={`Lihat ringkasan rekap ${d.date} ${d.company}`} onClick={()=>setSummaryDoc(d)}>{d.actualSync?`Terkirim (${d.actualSync.syncedCount})`:'Belum dikirim'}</button></td>
        <td><div className="bkm-data-row-actions"><button type="button" className="bkm-summary-btn ux-bounce-glass" aria-label={`Ringkasan pekerjaan ${d.date} ${d.company}`} onClick={()=>setSummaryDoc(d)}><ToolbarIcon name="info"/><span>Ringkasan</span></button><button type="button" className="bkm-secondary-cta ux-bounce-glass" disabled={Boolean(bulkBusy)} onClick={()=>openSaved(d)}>Buka</button></div></td>
@@ -1255,6 +1297,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
     </table>
    </div>
    {!saved.length&&!busy&&<p className="bkm-empty-state">Belum ada rekap yang ditampilkan untuk {activeRangeLabel}.</p>}
+   {saved.length>0&&!displayedSaved.length&&!busy&&<p className="bkm-empty-state">Tidak ada rekap yang cocok dengan pencarian &ldquo;{dataSearch.trim()}&rdquo;.</p>}
    <TablePaginationFooter visibleCount={savedPager.visibleCount} totalCount={savedPager.totalCount} hasMore={savedPager.hasMore} loading={busy&&!saved.length} onLoadMore={savedPager.loadMore} itemLabel="rekap BKM"/>
   </div>:view==='preview'?<Paper report={report} sheetTitle={sheetTitle} pdfLayout={pdfLayout} onPdfLayoutChange={updatePdfLayout} onResetLayout={resetPdfLayout} pdfBusy={pdfBusy} onDownloadPdf={()=>void exportDirectPdf()} onPrintBrowser={printBrowserWithLayout} onEditMaterial={editable&&!busy?()=>{
    focusMaterial.current=true
