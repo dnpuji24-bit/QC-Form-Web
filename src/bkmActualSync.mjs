@@ -370,3 +370,124 @@ export function sortBkmRecapsForList(docs = []) {
   })
 }
 
+export function buildCleanedBkmDocument({
+  current = {},
+  format = {},
+  createBlankRow,
+  createBlankMaterial,
+  rowCount = 10,
+} = {}) {
+  const safeRowCount = Math.max(1, Math.floor(Number(rowCount) || 10))
+  const opCols = Array.isArray(format?.operationColumns) ? [...format.operationColumns] : []
+  const matCols = Array.isArray(format?.materialColumns) ? [...format.materialColumns] : []
+  const sheetTitle = text(format?.sheetTitle) || text(current?.sheetTitle) || 'REKAP BUKU KERJA MANDOR'
+
+  return {
+    id: '',
+    revision: 0,
+    date: text(current?.date),
+    company: text(current?.company),
+    division: text(current?.division) || 'UnM',
+    number: '',
+    sheetTitle,
+    actualSync: undefined,
+    operationTotal: undefined,
+    ownerUid: undefined,
+    inputtedByLabel: undefined,
+    inputtedByUsername: undefined,
+    inputtedByRole: undefined,
+    rows: Array.from({ length: safeRowCount }, () => createBlankRow(opCols.length)),
+    operationColumns: opCols,
+    materialColumns: matCols,
+    materialEntries: matCols.length
+      ? Array.from({ length: safeRowCount }, () => createBlankMaterial(matCols.length))
+      : undefined,
+  }
+}
+
+export function shouldAutoSyncBkmSource({
+  view = '',
+  serverAvailable = false,
+  uid = '',
+  editable = false,
+  reportId = '',
+  date = '',
+  loadedDate = '',
+} = {}) {
+  if (view !== 'input') return false
+  if (!serverAvailable) return false
+  if (!text(uid)) return false
+  if (!editable) return false
+  if (text(reportId)) return false
+  const targetDate = text(date)
+  if (!ISO_DATE_RE.test(targetDate)) return false
+  return targetDate !== text(loadedDate)
+}
+
+function addWithUpper(set, rawValue) {
+  const cleaned = text(rawValue)
+  if (!cleaned) return
+  set.add(cleaned)
+  const upper = cleaned.toUpperCase()
+  if (upper !== cleaned) set.add(upper)
+}
+
+export function extractBkmDateScope({ daily = [], actual = [] } = {}) {
+  const lineSet = new Set()
+  const woSet = new Set()
+  const pidSet = new Set()
+  for (const row of [...(Array.isArray(daily) ? daily : []), ...(Array.isArray(actual) ? actual : [])]) {
+    if (!row || typeof row !== 'object') continue
+    const lineId = text(row.monthlyPlanLineId)
+    if (lineId) lineSet.add(lineId)
+    addWithUpper(woSet, row.woNumber)
+    addWithUpper(pidSet, row.pid || row.paddockRaw)
+  }
+  return {
+    lines: [...lineSet],
+    activeWos: [...woSet],
+    activePids: [...pidSet],
+  }
+}
+
+export function mergeScopedBkmSources({
+  date = '',
+  actual = [],
+  history = [],
+  bkmActualsByWo = [],
+  withdrawalsToday = [],
+  withdrawalsByWo = [],
+  withdrawalsByPid = [],
+} = {}) {
+  const asOfDate = text(date)
+  const withdrawalMap = new Map()
+  for (const w of [
+    ...(Array.isArray(withdrawalsToday) ? withdrawalsToday : []),
+    ...(Array.isArray(withdrawalsByWo) ? withdrawalsByWo : []),
+    ...(Array.isArray(withdrawalsByPid) ? withdrawalsByPid : []),
+  ]) {
+    if (!w || !text(w.id)) continue
+    const tanggal = text(w.tanggal)
+    if (asOfDate && tanggal && tanggal > asOfDate) continue
+    withdrawalMap.set(w.id, w)
+  }
+
+  const bkmActualMap = new Map()
+  for (const r of [
+    ...(Array.isArray(actual) ? actual : []),
+    ...(Array.isArray(history) ? history : []),
+    ...(Array.isArray(bkmActualsByWo) ? bkmActualsByWo : []),
+  ]) {
+    if (!r || !text(r.id)) continue
+    const isBkm = text(r.sourceOrigin).toUpperCase() === 'BKM' || Boolean(text(r.bkmDocId))
+    if (!isBkm) continue
+    const recDate = text(r.date)
+    if (asOfDate && recDate && recDate > asOfDate) continue
+    bkmActualMap.set(r.id, r)
+  }
+
+  return {
+    withdrawals: [...withdrawalMap.values()],
+    bkmActuals: [...bkmActualMap.values()],
+  }
+}

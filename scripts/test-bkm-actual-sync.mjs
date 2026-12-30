@@ -504,4 +504,145 @@ test('BKM bulk download ZIP archive, ExcelJS round-trip, filename uniqueness, ta
  assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-bulk-actions\b/)
 })
 
+test('buildCleanedBkmDocument resets entries while keeping date/company/division/global format and Clean button contracts',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {resolve}=await import('node:path')
+ const {buildCleanedBkmDocument}=await import('../src/bkmActualSync.mjs')
+
+ const cleaned=buildCleanedBkmDocument({
+  current:{
+   date:'2026-12-29',
+   company:'GPA',
+   division:'UnM',
+   sheetTitle:'Judul Lama',
+  },
+  format:{
+   sheetTitle:'REKAP BUKU KERJA ASISTEN',
+   operationColumns:['Mandor','Cuaca'],
+   materialColumns:['No Yonyou'],
+  },
+  createBlankRow:extraCount=>({extra:Array(extraCount).fill(''),bkm:'',note:''}),
+  createBlankMaterial:extraCount=>({extra:Array(extraCount).fill(''),name:''}),
+ })
+
+ assert.equal(cleaned.id,'')
+ assert.equal(cleaned.revision,0)
+ assert.equal(cleaned.number,'')
+ assert.equal(cleaned.date,'2026-12-29')
+ assert.equal(cleaned.company,'GPA')
+ assert.equal(cleaned.division,'UnM')
+ assert.equal(cleaned.sheetTitle,'REKAP BUKU KERJA ASISTEN')
+ assert.equal(cleaned.actualSync,undefined)
+ assert.equal(cleaned.operationTotal,undefined)
+ assert.equal(cleaned.ownerUid,undefined)
+ assert.equal(cleaned.inputtedByLabel,undefined)
+ assert.equal(cleaned.inputtedByUsername,undefined)
+ assert.equal(cleaned.inputtedByRole,undefined)
+ assert.deepEqual(cleaned.operationColumns,['Mandor','Cuaca'])
+ assert.deepEqual(cleaned.materialColumns,['No Yonyou'])
+ assert.equal(cleaned.rows.length,10)
+ assert.equal(cleaned.rows[0].extra.length,2)
+ assert.equal(cleaned.materialEntries?.length,10)
+ assert.equal(cleaned.materialEntries?.[0].extra.length,1)
+
+ const cleanedNoMatCols=buildCleanedBkmDocument({
+  current:{date:'2026-12-29',company:'MNM',division:''},
+  format:{sheetTitle:'',operationColumns:[],materialColumns:[]},
+  createBlankRow:extraCount=>({extra:Array(extraCount).fill('')}),
+  createBlankMaterial:extraCount=>({extra:Array(extraCount).fill('')}),
+ })
+ assert.equal(cleanedNoMatCols.division,'UnM')
+ assert.equal(cleanedNoMatCols.sheetTitle,'REKAP BUKU KERJA MANDOR')
+ assert.equal(cleanedNoMatCols.materialEntries,undefined)
+
+ const root=resolve(new URL('..',import.meta.url).pathname)
+ const read=p=>readFileSync(resolve(root,p),'utf8')
+ const ws=read('src/BkmWorkspace.tsx')
+ assert.match(ws,/cleanInputForm/)
+ assert.match(ws,/bkm-clean-btn/)
+ assert.match(ws,/Clean input Rekap BKM/)
+ assert.match(ws,/dirtySinceSave/)
+
+ const bkmCss=read('src/bkm-modern.css')
+ assert.match(bkmCss,/\.bkm-clean-btn\b/)
+ assert.doesNotMatch(bkmCss,/@media\s*\(\s*max-width:/,'bkm-modern.css must remain free of mobile max-width media queries')
+
+ const mobileCss=read('src/ui-mobile.css')
+ assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-input-actions\s+\.bkm-clean-btn\b/)
+})
+
+test('shouldAutoSyncBkmSource triggers only for editable new BKM drafts with valid changed dates and UI contracts',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {resolve}=await import('node:path')
+ const {shouldAutoSyncBkmSource}=await import('../src/bkmActualSync.mjs')
+
+ const base={view:'input',serverAvailable:true,uid:'user-1',editable:true,reportId:'',date:'2026-12-30',loadedDate:''}
+ assert.equal(shouldAutoSyncBkmSource(base),true)
+ assert.equal(shouldAutoSyncBkmSource({...base,loadedDate:'2026-12-29'}),true)
+ assert.equal(shouldAutoSyncBkmSource({...base,loadedDate:'2026-12-30'}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,reportId:'saved-doc-1'}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,date:''}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,date:'2026-12'}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,view:'data'}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,view:'preview'}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,serverAvailable:false}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,editable:false}),false)
+ assert.equal(shouldAutoSyncBkmSource({...base,uid:''}),false)
+
+ const root=resolve(new URL('..',import.meta.url).pathname)
+ const ws=readFileSync(resolve(root,'src/BkmWorkspace.tsx'),'utf8')
+ assert.match(ws,/shouldAutoSyncBkmSource/)
+ assert.match(ws,/sourceSyncing/)
+ assert.match(ws,/tersinkron otomatis/)
+ assert.match(ws,/aria-label="Muat sumber tanggal"/)
+ assert.match(ws,/forceRefreshMaster:true/)
+})
+
+test('extractBkmDateScope and mergeScopedBkmSources scope reads to date/WO/PID without leaking future dates or non-BKM actuals',async()=>{
+ const {extractBkmDateScope,mergeScopedBkmSources}=await import('../src/bkmActualSync.mjs')
+
+ const scope=extractBkmDateScope({
+  daily:[
+   {monthlyPlanLineId:'MP-1',woNumber:'wo_001',pid:'j-001'},
+   {monthlyPlanLineId:'MP-2',woNumber:'WO_002',pid:'J-002'},
+  ],
+  actual:[
+   {monthlyPlanLineId:'MP-1',woNumber:'WO_001',paddockRaw:'j-003'},
+   {monthlyPlanLineId:'',woNumber:'',pid:''},
+  ],
+ })
+ assert.deepEqual(scope.lines,['MP-1','MP-2'])
+ assert.deepEqual(scope.activeWos,['wo_001','WO_001','WO_002'])
+ assert.deepEqual(scope.activePids,['j-001','J-001','J-002','j-003','J-003'])
+
+ const merged=mergeScopedBkmSources({
+  date:'2026-12-30',
+  withdrawalsToday:[
+   {id:'w1',tanggal:'2026-12-30',namaMaterial:'Urea'},
+  ],
+  withdrawalsByWo:[
+   {id:'w1',tanggal:'2026-12-30',namaMaterial:'Urea'},
+   {id:'w2',tanggal:'2026-12-25',namaMaterial:'NPK'},
+   {id:'w-future',tanggal:'2026-12-31',namaMaterial:'Future'},
+  ],
+  withdrawalsByPid:[
+   {id:'w3',tanggal:'2026-12-20',namaMaterial:'Borate'},
+  ],
+  actual:[
+   {id:'a-qc',date:'2026-12-30',sourceOrigin:'QC'},
+   {id:'a-bkm-today',date:'2026-12-30',sourceOrigin:'BKM'},
+  ],
+  history:[
+   {id:'a-bkm-prev',date:'2026-12-25',bkmDocId:'bkm-1'},
+   {id:'a-web',date:'2026-12-25',sourceOrigin:'WEB'},
+  ],
+  bkmActualsByWo:[
+   {id:'a-bkm-prev',date:'2026-12-25',bkmDocId:'bkm-1'},
+   {id:'a-bkm-future',date:'2026-12-31',sourceOrigin:'BKM'},
+  ],
+ })
+ assert.deepEqual(merged.withdrawals.map(w=>w.id),['w1','w2','w3'])
+ assert.deepEqual(merged.bkmActuals.map(a=>a.id),['a-bkm-today','a-bkm-prev'])
+})
+
 

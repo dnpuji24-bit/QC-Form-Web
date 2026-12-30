@@ -110,3 +110,70 @@ export function resolveBkmInputterAccount(input?: {
 export function sortBkmRecapsForList<T extends { date?: string; company?: string; number?: string }>(
   docs: T[],
 ): T[]
+
+export function buildCleanedBkmDocument<TRow, TMat>(input: {
+  current?: {
+    date?: string
+    company?: string
+    division?: string
+    sheetTitle?: string
+  }
+  format?: {
+    sheetTitle?: string
+    operationColumns?: string[]
+    materialColumns?: string[]
+  }
+  createBlankRow: (extraCount: number) => TRow
+  createBlankMaterial: (extraCount: number) => TMat
+  rowCount?: number
+}): {
+  id: ''
+  revision: 0
+  date: string
+  company: string
+  division: string
+  number: ''
+  sheetTitle: string
+  actualSync: undefined
+  operationTotal: undefined
+  ownerUid: undefined
+  inputtedByLabel: undefined
+  inputtedByUsername: undefined
+  inputtedByRole: undefined
+  rows: TRow[]
+  operationColumns: string[]
+  materialColumns: string[]
+  materialEntries: TMat[] | undefined
+}
+
+export function shouldAutoSyncBkmSource(input?: {
+  view?: string
+  serverAvailable?: boolean
+  uid?: string
+  editable?: boolean
+  reportId?: string
+  date?: string
+  loadedDate?: string
+}): boolean
+
+export function extractBkmDateScope(input?: {
+  daily?: Array<Record<string, unknown>>
+  actual?: Array<Record<string, unknown>>
+}): {
+  lines: string[]
+  activeWos: string[]
+  activePids: string[]
+}
+
+export function mergeScopedBkmSources<T extends { id?: string; date?: unknown; tanggal?: unknown; sourceOrigin?: unknown; bkmDocId?: unknown }>(input?: {
+  date?: string
+  actual?: T[]
+  history?: T[]
+  bkmActualsByWo?: T[]
+  withdrawalsToday?: T[]
+  withdrawalsByWo?: T[]
+  withdrawalsByPid?: T[]
+}): {
+  withdrawals: T[]
+  bkmActuals: T[]
+}

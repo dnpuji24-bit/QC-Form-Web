@@ -7,7 +7,7 @@ import {bkmManualCandidate,type BkmActivity,type BkmPaddock} from './bkmRealizat
 import {loadBkmCandidates,listBkm,saveBkm,loadBkmFormat,saveBkmFormat,syncBkmToActualPlan,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
 import {flushBkmOfflineQueue,queueBkmRecapOffline} from './planAndBkmOfflineSync'
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
-import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmShift,resolveActualQuantity} from './bkmActualSync.mjs'
+import {buildBkmActualPlan,buildCleanedBkmDocument,ensureBkmRowKeys,normalizeBkmShift,resolveActualQuantity,shouldAutoSyncBkmSource} from './bkmActualSync.mjs'
 import {BKM_PAPER_SIZES,DEFAULT_BKM_PDF_LAYOUT,buildBkmPrintPageCss,computeBkmPdfMetrics,normalizeBkmPdfLayout,type BkmPaperSize,type BkmPdfLayoutConfig,type BkmPdfOrientation} from './bkmPdfLayout.mjs'
 import {buildBkmPdfDocument,type BkmPdfRecapInput} from './bkmPdfBuilder.mjs'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
@@ -27,7 +27,7 @@ type BkmGlobalFormat={
  pdfLayout:BkmPdfLayoutConfig
 }
 
-function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'|'send'|'pdf'}){
+function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'|'send'|'pdf'|'clean'}){
  const paths={
   save:'M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7',
   excel:'M5 3h10l4 4v14H5z M15 3v5h4 M8 11l5 7m0-7l-5 7',
@@ -39,6 +39,7 @@ function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|
   trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
   send:'M22 2 11 13 M22 2 15 22 11 13 2 9 22 2',
   pdf:'M6 2h9l5 5v15H6z M15 2v5h5 M9 13h6 M9 17h4',
+  clean:'M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.5 20 M8.5 7.5l8 8',
  }
  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }
@@ -496,6 +497,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [bkmActuals,setBkmActuals]=useState<Array<Record<string,unknown>>>([])
  const [loadedDate,setLoadedDate]=useState('')
  const [loadedAt,setLoadedAt]=useState('')
+ const [sourceSyncing,setSourceSyncing]=useState(false)
+ const lastAutoSyncKeyRef=useRef('')
  const [saved,setSaved]=useState<BkmDocument[]>([])
  const [selectedSavedIds,setSelectedSavedIds]=useState<string[]>([])
  const [bulkBusy,setBulkBusy]=useState<null|'excel'|'pdf'>(null)
@@ -513,6 +516,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [syncModalOpen,setSyncModalOpen]=useState(false)
  const [syncingActual,setSyncingActual]=useState(false)
  const [dirtySinceSync,setDirtySinceSync]=useState(false)
+ const [dirtySinceSave,setDirtySinceSave]=useState(false)
  const [pdfBusy,setPdfBusy]=useState(false)
  const [infoOpen,setInfoOpen]=useState(false)
  const infoWrapRef=useRef<HTMLDivElement>(null)
@@ -550,7 +554,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [saveConfirmed,setSaveConfirmed]=useState(false)
  const saveLock=useRef(false)
  const successTimer=useRef<number|undefined>(undefined)
- const setMessage=(value:string)=>{if(value)void notice.open({type:value.includes('disimpan dan dikonfirmasi')||value.includes('Draft lokal tersimpan')||value.includes('Format baru')||value.includes('Actual Plan')?'success':'info',content:value,duration:4.5,key:'bkm-feedback'});else notice.destroy('bkm-feedback')}
+ const setMessage=(value:string)=>{if(value)void notice.open({type:value.includes('disimpan dan dikonfirmasi')||value.includes('Draft lokal tersimpan')||value.includes('Format baru')||value.includes('Actual Plan')||value.includes('Form Rekap BKM dibersihkan')||value.includes('tersinkron otomatis')?'success':'info',content:value,duration:4.5,key:'bkm-feedback'});else notice.destroy('bkm-feedback')}
  useEffect(()=>()=>{if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)},[])
  const [error,setError]=useState('')
  const requestId=useRef(0)
@@ -705,10 +709,55 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  }
 
  useEffect(()=>()=>{requestId.current++},[])
- function markDirty(){if(report.actualSync)setDirtySinceSync(true)}
+ const hasInputData=Boolean(
+  report.number.trim()
+  ||selected.length
+  ||incompleteOperation
+  ||report.rows.some(r=>r.bkm.trim()||r.note.trim()||(r.extra||[]).some(Boolean))
+  ||gridMaterials.some(hasMaterial)
+ )
+ function markDirty(){
+  setDirtySinceSave(true)
+  if(report.actualSync)setDirtySinceSync(true)
+ }
+ function cleanInputForm(){
+  if(busy||!canCreateOrEditBkm||(!hasInputData&&!report.id))return
+  const needsConfirm=hasInputData&&(!report.id||dirtySinceSave)&&!isForeignRecap
+  if(needsConfirm&&!window.confirm('Bersihkan seluruh isian Operation, Material, dan No Rekap untuk mulai input rekap baru? Perubahan yang belum disimpan akan hilang.'))return
+  const keepDate=report.date
+  const keepCompany=report.company
+  const shouldRefreshSource=serverAvailable&&loadedDate===keepDate&&Boolean(report.id||report.actualSync)
+  setReport(old=>buildCleanedBkmDocument({
+   current:old,
+   format:{...globalFormat,sheetTitle},
+   createBlankRow:blank,
+   createBlankMaterial:blankMaterial,
+  }))
+  setDirtySinceSync(false)
+  setDirtySinceSave(false)
+  setSaveConfirmed(false)
+  setError('')
+  try{localStorage.removeItem(draftKey)}catch{}
+  setMessage(`Form Rekap BKM dibersihkan. Siap input rekap baru (${keepCompany||'pilih PT'} · ${keepDate}).`)
+  if(shouldRefreshSource){
+   const token=++requestId.current
+   void loadBkmCandidates(keepDate,'').then(result=>{
+    if(token!==requestId.current||firebaseAuth?.currentUser?.uid!==uid)return
+    setCandidates(result.candidates)
+    setMasterActivities(result.masterActivities)
+    setMasterPaddocks(result.masterPaddocks)
+    setMasterMaterials(result.masterMaterials)
+    setMaterialWithdrawals(result.withdrawals||[])
+    setBkmActuals(result.bkmActuals||[])
+    setLoadedDate(keepDate)
+    setLoadedAt(result.loadedAt)
+   }).catch(()=>{})
+  }
+ }
  function patchHeader<K extends 'date'|'company'|'division'|'number'>(key:K,value:string){
   if((key==='date'||key==='company')&&(selected.length||incompleteOperation)&&!window.confirm('Mengubah tanggal/PT akan mengosongkan isian pekerjaan. Lanjut?'))return
-  markDirty()
+  if(key==='date'||key==='company')setDirtySinceSave(false)
+  else markDirty()
   setReport(old=>({
    ...old,
    [key]:value,
@@ -722,7 +771,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    }:{}),
   }))
   if(key==='date'||key==='company')setDirtySinceSync(false)
-  if(key==='date'){requestId.current++;setBusy(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('')}
+  if(key==='date'){requestId.current++;lastAutoSyncKeyRef.current='';setBusy(false);setSourceSyncing(false);setCandidates([]);setMaterialWithdrawals([]);setBkmActuals([]);setLoadedDate('');setLoadedAt('')}
  }
  function patch(i:number,rowPatch:Partial<BkmInputRow>){
   markDirty()
@@ -764,27 +813,80 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    return {...old,rows:next}
   })
  }
+ function applyLoadedSourceResult(
+  date:string,
+  result:Awaited<ReturnType<typeof loadBkmCandidates>>,
+  options:{reconcileRows:boolean},
+ ){
+  setCandidates(result.candidates)
+  setMasterActivities(result.masterActivities)
+  setMasterPaddocks(result.masterPaddocks)
+  setMasterMaterials(result.masterMaterials)
+  setMaterialWithdrawals(result.withdrawals||[])
+  setBkmActuals(result.bkmActuals||[])
+  setLoadedDate(date)
+  setLoadedAt(result.loadedAt)
+  const names=new Map(result.masterActivities.map(activity=>[activity.operationCode,activity.description]))
+  setReport(old=>{
+   const autoCompany=old.company||([...new Set(result.candidates.map(c=>c.company))].length===1?result.candidates[0].company:'')
+   if(!options.reconcileRows){
+    return autoCompany===old.company?old:{...old,company:autoCompany}
+   }
+   return {
+    ...old,
+    company:autoCompany,
+    rows:old.rows.map(row=>{
+     if(!row.candidate)return row
+     const source=result.candidates.find(c=>c.id===row.candidate?.id)
+     if(source)return {...row,candidate:{...source,description:names.get(source.operationCode)||source.description}}
+     if(row.candidate.id.startsWith('["manual",'))return row
+     return {...row,candidate:null,...(Object.keys(row.operationFields||{}).length?{operationFields:bkmOperationFields(row)}:{})}
+    }),
+   }
+  })
+ }
  async function load(){
   if(!serverAvailable){setError('Muat sumber memerlukan internet.');return}
   if(selected.length&&!window.confirm('Muat ulang sumber? Pilihan lama yang tidak lagi ditemukan akan dikosongkan.'))return
   const token=++requestId.current,date=report.date
-  setBusy(true);setError('');setMessage('')
+  lastAutoSyncKeyRef.current=`${uid}|${date}`
+  setBusy(true);setSourceSyncing(false);setError('');setMessage('')
   try{
-   const result=await loadBkmCandidates(date,report.id)
+   const result=await loadBkmCandidates(date,report.id,{forceRefreshMaster:true})
    if(token!==requestId.current||firebaseAuth?.currentUser?.uid!==uid)return
-   setCandidates(result.candidates);setMasterActivities(result.masterActivities);setMasterPaddocks(result.masterPaddocks);setMasterMaterials(result.masterMaterials);setMaterialWithdrawals(result.withdrawals||[]);setBkmActuals(result.bkmActuals||[]);setLoadedDate(date);setLoadedAt(result.loadedAt)
-   const names=new Map(result.masterActivities.map(activity=>[activity.operationCode,activity.description]))
-   setReport(old=>({...old,company:old.company||([...new Set(result.candidates.map(c=>c.company))].length===1?result.candidates[0].company:''),rows:old.rows.map(row=>{
-    if(!row.candidate)return row
-    const source=result.candidates.find(c=>c.id===row.candidate?.id)
-    if(source)return {...row,candidate:{...source,description:names.get(source.operationCode)||source.description}}
-    if(row.candidate.id.startsWith('["manual",'))return row
-    return {...row,candidate:null,...(Object.keys(row.operationFields||{}).length?{operationFields:bkmOperationFields(row)}:{})}
-   })}))
+   applyLoadedSourceResult(date,result,{reconcileRows:true})
    setMessage(result.candidates.length+' pekerjaan dari '+result.sourceCount+' record harian. Pilih PT dan pekerjaan.')
   }catch(e){if(token===requestId.current)setError(e instanceof Error?e.message:'Data gagal dimuat.')}
-  finally{if(token===requestId.current)setBusy(false)}
+  finally{if(token===requestId.current){setBusy(false);setSourceSyncing(false)}}
  }
+ useEffect(()=>{
+  if(!serverAvailable){lastAutoSyncKeyRef.current='';return}
+  if(!shouldAutoSyncBkmSource({view,serverAvailable,uid,editable,reportId:report.id,date:report.date,loadedDate}))return
+  const targetDate=report.date
+  const syncKey=`${uid}|${targetDate}`
+  if(lastAutoSyncKeyRef.current===syncKey)return
+  let active=true
+  const timer=window.setTimeout(()=>{
+   lastAutoSyncKeyRef.current=syncKey
+   const token=++requestId.current
+   setSourceSyncing(true)
+   setError('')
+   void loadBkmCandidates(targetDate,'').then(result=>{
+    if(!active||token!==requestId.current||firebaseAuth?.currentUser?.uid!==uid)return
+    applyLoadedSourceResult(targetDate,result,{reconcileRows:false})
+    setMessage(`Sumber tanggal ${targetDate} tersinkron otomatis (${result.candidates.length} pekerjaan dari ${result.sourceCount} record harian).`)
+   }).catch(e=>{
+    if(!active||token!==requestId.current)return
+    setError(e instanceof Error?e.message:'Data sumber tanggal gagal disinkronkan.')
+   }).finally(()=>{
+    if(active&&token===requestId.current)setSourceSyncing(false)
+   })
+  },220)
+  return()=>{
+   active=false
+   window.clearTimeout(timer)
+  }
+ },[view,serverAvailable,uid,editable,report.id,report.date,loadedDate])
  function localSave(){
   try{
    if(!uid||firebaseAuth?.currentUser?.uid!==uid)throw Error('Akun tidak sesuai.')
@@ -805,6 +907,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    try{
     localSave()
     queueBkmRecapOffline(user,payloadDoc)
+    setDirtySinceSave(false)
     setMessage('Offline: Rekap BKM masuk antrean kirim otomatis dan akan terkirim saat sinyal kembali.')
     setSaveConfirmed(true)
     if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)
@@ -817,6 +920,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   try{
    const result=await saveBkm(payloadDoc)
    setReport(old=>({...old,...result,sheetTitle}))
+   setDirtySinceSave(false)
    setMessage('Rekap BKM disimpan dan dikonfirmasi oleh Firestore. Klik "Kirim ke Actual Plan" bila siap memposting ke Actual.')
    setSaveConfirmed(true)
    if(successTimer.current!==undefined)window.clearTimeout(successTimer.current)
@@ -840,6 +944,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    const res=await syncBkmToActualPlan({...report,sheetTitle})
    setReport(old=>({...old,id:res.id,revision:res.revision,rows:res.rows,sheetTitle,actualSync:res.actualSync}))
    setDirtySinceSync(false)
+   setDirtySinceSave(false)
    setSyncModalOpen(false)
    const parts=[
     res.created?`${res.created} baru`:'',
@@ -946,6 +1051,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
   setReport({...doc,rows})
   if(doc.sheetTitle)setSheetTitle(doc.sheetTitle)
   setDirtySinceSync(false)
+  setDirtySinceSave(false)
   setView('input')
   setCandidates([]);setLoadedDate('')
   setMessage(foreign
@@ -1168,19 +1274,33 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    </div>
    <div className="bkm-toolbar bkm-input-toolbar">
     <div className="bkm-input-actions">
-     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy||!editable} loading={busy&&!saving&&!syncingActual} onClick={()=>void load()}><span className="bkm-desktop-label">Muat sumber tanggal</span><span className="bkm-mobile-label">Muat sumber</span></Button>
+     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy||!editable} loading={sourceSyncing||(busy&&!saving&&!syncingActual)} onClick={()=>void load()}><span className="bkm-desktop-label">{sourceSyncing?'Menyinkronkan…':sourceLoaded?'Muat ulang sumber':'Muat sumber tanggal'}</span><span className="bkm-mobile-label">{sourceSyncing?'Sinkron…':sourceLoaded?'Muat ulang':'Muat sumber'}</span></Button>
      <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Simpan draft lokal" disabled={busy||!editable} onClick={localSave}><span className="bkm-desktop-label">Simpan draft lokal</span><span className="bkm-mobile-label">Draft lokal</span></Button>
      <Tooltip title={saving?'Sedang menyimpan':isForeignRecap?'Hanya pembuat rekap atau Owner yang dapat mengubah rekap ini':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':!serverAvailable?'Offline: masuk antrean kirim otomatis':'Simpan Rekap BKM (belum memposting ke Actual Plan)'}><span><Button className={'bkm-icon-button bkm-save-button ux-bounce-glass'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
      <Button className="bkm-sync-actual-btn ux-bounce-glass" type="primary" icon={<ToolbarIcon name="send"/>} loading={syncingActual} disabled={!canSyncActual} onClick={openSyncConfirm}>
       {report.actualSync?'Perbarui Actual Plan':'Kirim ke Actual Plan'}
      </Button>
+     <Tooltip title={!canCreateOrEditBkm?'Tidak memiliki izin edit':(!hasInputData&&!report.id)?'Form sudah bersih':'Bersihkan isian untuk input Rekap BKM baru di tanggal & PT yang sama'}>
+      <span>
+       <Button
+        className="bkm-clean-btn ux-bounce-glass"
+        aria-label="Clean input Rekap BKM"
+        icon={<ToolbarIcon name="clean"/>}
+        disabled={busy||!canCreateOrEditBkm||(!hasInputData&&!report.id)}
+        onClick={cleanInputForm}
+       >
+        Clean
+       </Button>
+      </span>
+     </Tooltip>
      <div ref={infoWrapRef} className={'ua-info-wrap'+(infoOpen?' is-open':'')} onMouseLeave={()=>setInfoOpen(false)}>
       <button type="button" className="ua-info-btn ux-bounce-glass" aria-label="Petunjuk Rekap BKM" aria-expanded={infoOpen} onClick={e=>{e.stopPropagation();setInfoOpen(v=>!v)}}>i</button>
       <div className="ua-info-popover" role="tooltip">
        <strong>Petunjuk Rekap BKM</strong>
-       <div style={{marginTop:4}}>Klik <b>Muat sumber tanggal</b> untuk menarik Daily/Monthly Plan sesuai tanggal &amp; PT. Pilih No WO untuk menautkan rencana kerja, atau tanpa WO pilih Desc dari Master Activity dan Paddock.</div>
+       <div style={{marginTop:4}}>Memilih <b>Tanggal</b> kini otomatis menyinkronkan Daily/Monthly Plan dan Pengambilan Material tanpa perlu menekan tombol muat sumber (klik <b>Muat ulang sumber</b> bila ingin menyegarkan ulang secara manual).</div>
        <div style={{marginTop:6}}>Kolom <b>Shift</b> berada setelah No BKM (otomatis terisi dari Daily Plan bila ada). Tambahan kolom di Operation &amp; Material otomatis tersimpan sebagai format global semua PT.</div>
        <div style={{marginTop:6}}><b>Simpan Rekap</b> hanya menyimpan BKM; klik <b>Kirim ke Actual Plan</b> untuk memposting baris dengan <b>HI &gt; 0</b> ke Actual Plan.</div>
+       <div style={{marginTop:6}}>Klik <b>Clean</b> setelah menyimpan rekap untuk langsung membersihkan tabel dan mulai input rekap baru pada tanggal &amp; PT yang sama tanpa memuat ulang dari awal.</div>
        <div style={{marginTop:6}}>Bagian <b>Material</b> kini menarik data dari <b>Pengambilan Material</b> untuk mencocokkan <b>HI</b> (hari ini) dan <b>SHI</b> (total terpakai sampai hari ini per paddock).</div>
       </div>
      </div>
@@ -1189,7 +1309,9 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
      {report.actualSync&&<span className={'bkm-sync-badge '+(hasPendingSync?'pending':'synced')}>
       {hasPendingSync?`Actual Plan (${report.actualSync.syncedCount}) · Ada perubahan belum dikirim`:`Terkirim ke Actual Plan (${report.actualSync.syncedCount} baris)`}
      </span>}
-     {loadedAt&&<small className="bkm-source-time">Sumber: {new Date(loadedAt).toLocaleString('id-ID')}</small>}
+     {sourceSyncing
+      ?<small className="bkm-source-time">Menyinkronkan sumber tanggal {report.date}…</small>
+      :loadedAt&&<small className="bkm-source-time">Tersinkron · {candidates.length} pekerjaan · {new Date(loadedAt).toLocaleString('id-ID')}</small>}
     </div>
    </div>
    <div className="bkm-grid-scroll"><table className="bkm-grid bkm-operation bkm-sheet-grid bkm-operation-sheet bkm-entry-grid" style={{width:gridWidth(opEntryWidths)}}><EntryCols widths={opEntryWidths}/><OperationHeader extra={operationColumns} actions onRemoveCol={editable&&!busy?removeOperationColumn:undefined} addColSlot={

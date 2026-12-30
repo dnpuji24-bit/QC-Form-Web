@@ -6,7 +6,7 @@ import {canSyncVerifiedNativeUid} from './nativeOfflineRuntime'
 import {buildBkmCandidates,type BkmCandidate,type BkmSource} from './bkmAggregation.mjs'
 import {bkmValidQuantity,type BkmActivity,type BkmPaddock} from './bkmRealization.mjs'
 import {bkmOperationRows,bkmOperationIncomplete,operationFieldLimits,type BkmOperationFields} from './bkmOperation'
-import {buildBkmActualPlan,ensureBkmRowKeys,normalizeBkmDateRange,resolveBkmInputterAccount,sortBkmRecapsForList} from './bkmActualSync.mjs'
+import {buildBkmActualPlan,ensureBkmRowKeys,extractBkmDateScope,mergeScopedBkmSources,normalizeBkmDateRange,resolveBkmInputterAccount,sortBkmRecapsForList} from './bkmActualSync.mjs'
 import {normalizeBkmPdfLayout,type BkmPdfLayoutConfig} from './bkmPdfLayout.mjs'
 import {hasMaterial} from './bkmMaterial'
 import {getUserProfileDoc,type FirestoreUserProfile} from './userRepository'
@@ -19,6 +19,58 @@ export type BkmFormatConfig={schemaVersion:1;sheetTitle:string;operationColumns:
 const COLLECTION='foreman_work_recaps'
 const FORMAT_COLLECTION='foreman_work_recap_formats'
 const FORMAT_DOC_ID='default'
+const MASTER_CACHE_TTL_MS=10*60*1000
+type BkmMasterCacheEntry={
+ loadedAtMs:number
+ paddocks:BkmSource[]
+ materials:BkmSource[]
+ masterActivities:BkmActivity[]
+ masterPaddocks:BkmPaddock[]
+ masterMaterials:Array<{code:string;name:string;unit:string}>
+}
+const bkmMasterCache=new Map<string,BkmMasterCacheEntry>()
+const bkmMasterInFlight=new Map<string,Promise<BkmMasterCacheEntry>>()
+export function clearBkmMasterCache(){
+ bkmMasterCache.clear()
+ bkmMasterInFlight.clear()
+}
+async function loadBkmMasterData(
+ db:NonNullable<typeof firestoreDb>,
+ assertUid:()=>void,
+ forceRefresh=false,
+):Promise<BkmMasterCacheEntry>{
+ const key=db.app?.options?.projectId||'default'
+ const cached=bkmMasterCache.get(key)
+ if(!forceRefresh&&cached&&(Date.now()-cached.loadedAtMs)<MASTER_CACHE_TTL_MS)return cached
+ const existing=bkmMasterInFlight.get(key)
+ if(!forceRefresh&&existing)return existing
+ const promise=(async():Promise<BkmMasterCacheEntry>=>{
+  const [paddockSnap,materialSnap,activitySnap]=await Promise.all([
+   getDocsFromServer(collection(db,'master_paddocks')),
+   getDocsFromServer(collection(db,'master_materials')),
+   getDocsFromServer(collection(db,'master_activity_catalog')),
+  ])
+  assertUid()
+  const materials=materialSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
+  const paddocks=paddockSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
+  const masterActivities:BkmActivity[]=activitySnap.docs
+   .map(d=>({...d.data(),id:d.id}) as BkmSource)
+   .filter(d=>d.active!==false&&text(d.operationCode)&&text(d.name||d.description))
+   .map(d=>({id:d.id,operationCode:text(d.operationCode),description:text(d.name||d.description),uom:'Ha'}))
+  const masterPaddocks:BkmPaddock[]=paddocks
+   .filter(d=>d.active!==false&&text(d.pid)&&text(d.companyCode))
+   .map(d=>({pid:text(d.pid).toUpperCase(),company:text(d.companyCode).toUpperCase(),farm:text(d.farm),area:d.areaPlantedHa!=null&&Number.isFinite(Number(d.areaPlantedHa))?Number(d.areaPlantedHa):null}))
+  const masterMaterials=materials
+   .filter(m=>m.active!==false)
+   .map(m=>({code:text(m.materialCode||m.materialNumber||m.noMaterial),name:text(m.materialName),unit:text(m.unit)}))
+   .filter(m=>m.name)
+  const entry:BkmMasterCacheEntry={loadedAtMs:Date.now(),paddocks,materials,masterActivities,masterPaddocks,masterMaterials}
+  bkmMasterCache.set(key,entry)
+  return entry
+ })().finally(()=>{bkmMasterInFlight.delete(key)})
+ bkmMasterInFlight.set(key,promise)
+ return promise
+}
 const text=(v:unknown)=>String(v??'').trim()
 const unique=(v:string[])=>[...new Set(v.filter(Boolean))]
 const chunks=<T>(v:T[],size=25)=>Array.from({length:Math.ceil(v.length/size)},(_,i)=>v.slice(i*size,(i+1)*size))
@@ -47,42 +99,84 @@ function validateColumns(columns:string[],label:string){
   throw Error(`Nama kolom tambahan ${label} tidak valid (maks. 8 kolom, unik, maks. 60 karakter).`)
  }
 }
-export async function loadBkmCandidates(date:string,excludeBkmDocId=''){
+export async function loadBkmCandidates(date:string,excludeBkmDocId='',options?:{forceRefreshMaster?:boolean}){
  assertDate(date)
  const {db,assertUid}=await context()
- const source=async(name:string,field:string,value:string)=>{const snap=await getDocsFromServer(query(collection(db,name),where(field,'==',value)));assertUid();return snap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)}
- const [daily,actual]=await Promise.all([source('daily_plans','date',date),source('daily_reports','date',date)])
- const lines=unique([...daily,...actual].map(r=>text(r.monthlyPlanLineId)))
- // Master paddocks are loaded explicitly on request so unplanned work can be reported without WO.
- // Query only work lines relevant to the chosen day; no collection-wide listener.
+ const source=async(name:string,field:string,value:string)=>{
+  const snap=await getDocsFromServer(query(collection(db,name),where(field,'==',value)))
+  assertUid()
+  return snap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
+ }
  const byValues=async(name:string,field:string,values:string[])=>{
-  const out:BkmSource[]=[]
-  for(const group of chunks(values)){
+  const cleanValues=unique(values)
+  if(!cleanValues.length)return [] as BkmSource[]
+  const groups=await Promise.all(chunks(cleanValues).map(async group=>{
    const snap=await getDocsFromServer(query(collection(db,name),where(field,'in',group)))
-   assertUid();out.push(...snap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource))
-  }
+   assertUid()
+   return snap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
+  }))
+  const out=groups.flat()
   return [...new Map(out.map(r=>[r.id,r])).values()]
  }
- const [history,monthly,paddockSnap,materialSnap,activitySnap,withdrawalSnap,bkmActualSnap]=await Promise.all([
-  byValues('daily_reports','monthlyPlanLineId',lines),byValues('monthly_plans','planLineId',lines),
-  getDocsFromServer(collection(db,'master_paddocks')),getDocsFromServer(collection(db,'master_materials')),getDocsFromServer(collection(db,'master_activity_catalog')),
-  getDocsFromServer(query(collection(db,'material_withdrawals'),where('tanggal','<=',date))),
-  getDocsFromServer(query(collection(db,'daily_reports'),where('sourceOrigin','==','BKM')))
+ // Stage 1: Load target date Daily/Actual records and session-cached Master Data in parallel.
+ const [daily,actual,masterCache]=await Promise.all([
+  source('daily_plans','date',date),
+  source('daily_reports','date',date),
+  loadBkmMasterData(db,assertUid,Boolean(options?.forceRefreshMaster)),
  ])
- // Older records may use the document ID itself instead of planLineId.
- for(const id of lines.filter(id=>!monthly.some(m=>text(m.planLineId||m.planCode||m.id)===id))){
-  if(id.includes('/'))continue
-  const snap=await getDocFromServer(doc(db,'monthly_plans',id));assertUid()
-  if(snap.exists())monthly.push({...snap.data(),id:snap.id} as BkmSource)
+ const {lines,activeWos,activePids}=extractBkmDateScope({daily,actual})
+ // Stage 2: Load only records scoped to the chosen date and its active Monthly Plan lines, WOs, and Paddocks.
+ const [history,monthly,withdrawalsToday,withdrawalsByWo,withdrawalsByPid,bkmActualsByWo]=await Promise.all([
+  byValues('daily_reports','monthlyPlanLineId',lines),
+  byValues('monthly_plans','planLineId',lines),
+  source('material_withdrawals','tanggal',date),
+  byValues('material_withdrawals','nomorWo',activeWos),
+  byValues('material_withdrawals','kodePaddock',activePids),
+  byValues('daily_reports','woNumber',activeWos),
+ ])
+ // Stage 3: Parallel fallback for legacy monthly_plans doc IDs and any extra WOs introduced only on monthly_plans.
+ const missingMonthlyIds=lines.filter(id=>!id.includes('/')&&!monthly.some(m=>text(m.planLineId||m.planCode||m.id)===id))
+ if(missingMonthlyIds.length){
+  const legacySnaps=await Promise.all(missingMonthlyIds.map(id=>getDocFromServer(doc(db,'monthly_plans',id))))
+  assertUid()
+  for(const snap of legacySnaps){
+   if(snap.exists())monthly.push({...snap.data(),id:snap.id} as BkmSource)
+  }
+ }
+ const coveredWos=new Set(activeWos)
+ const extraWos=unique(monthly.flatMap(m=>{
+  const wo=text(m.woNumber)
+  return wo?[wo,wo.toUpperCase()]:[]
+ })).filter(wo=>!coveredWos.has(wo))
+ let extraWithdrawalsByWo:BkmSource[]=[]
+ let extraBkmActualsByWo:BkmSource[]=[]
+ if(extraWos.length){
+  [extraWithdrawalsByWo,extraBkmActualsByWo]=await Promise.all([
+   byValues('material_withdrawals','nomorWo',extraWos),
+   byValues('daily_reports','woNumber',extraWos),
+  ])
  }
  assertUid()
- const materials=materialSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
- const paddocks=paddockSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
- const withdrawals=withdrawalSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
- const bkmActuals=bkmActualSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
- const masterActivities:BkmActivity[]=activitySnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource).filter(d=>d.active!==false&&text(d.operationCode)&&text(d.name||d.description)).map(d=>({id:d.id,operationCode:text(d.operationCode),description:text(d.name||d.description),uom:'Ha'}))
- const masterPaddocks:BkmPaddock[]=paddocks.filter(d=>d.active!==false&&text(d.pid)&&text(d.companyCode)).map(d=>({pid:text(d.pid).toUpperCase(),company:text(d.companyCode).toUpperCase(),farm:text(d.farm),area:d.areaPlantedHa!=null&&Number.isFinite(Number(d.areaPlantedHa))?Number(d.areaPlantedHa):null}))
- return {masterActivities,masterPaddocks,masterMaterials:materials.filter(m=>m.active!==false).map(m=>({code:text(m.materialCode||m.materialNumber||m.noMaterial),name:text(m.materialName),unit:text(m.unit)})).filter(m=>m.name),withdrawals,bkmActuals,candidates:buildBkmCandidates({date,daily,actual,history,monthly,paddocks,materials,withdrawals,bkmActuals,excludeBkmDocId}),sourceCount:daily.length+actual.length,loadedAt:new Date().toISOString()}
+ const {withdrawals,bkmActuals}=mergeScopedBkmSources({
+  date,
+  actual,
+  history,
+  bkmActualsByWo:[...bkmActualsByWo,...extraBkmActualsByWo],
+  withdrawalsToday,
+  withdrawalsByWo:[...withdrawalsByWo,...extraWithdrawalsByWo],
+  withdrawalsByPid,
+ })
+ const {paddocks,materials,masterActivities,masterPaddocks,masterMaterials}=masterCache
+ return {
+  masterActivities,
+  masterPaddocks,
+  masterMaterials,
+  withdrawals,
+  bkmActuals,
+  candidates:buildBkmCandidates({date,daily,actual,history,monthly,paddocks,materials,withdrawals,bkmActuals,excludeBkmDocId}),
+  sourceCount:daily.length+actual.length,
+  loadedAt:new Date().toISOString(),
+ }
 }
 export async function listBkm(dateFrom:string,dateTo?:string):Promise<BkmDocument[]>{
  const range=normalizeBkmDateRange(dateFrom,dateTo??dateFrom)

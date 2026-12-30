@@ -662,12 +662,20 @@
   }
 
   .bkm-workspace .bkm-input-actions > .bkm-sync-actual-btn {
-    flex: 1 1 calc(100% - 46px) !important;
+    flex: 1 1 auto !important;
     min-width: 0 !important;
     min-height: 38px !important;
     height: 38px !important;
     padding: 4px 10px !important;
     font-size: 12.5px !important;
+    border-radius: 9px !important;
+  }
+
+  .bkm-workspace .bkm-input-actions .bkm-clean-btn {
+    min-height: 38px !important;
+    height: 38px !important;
+    padding: 4px 10px !important;
+    font-size: 12px !important;
     border-radius: 9px !important;
   }
 

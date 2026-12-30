@@ -232,13 +232,18 @@ test('recomputeMaterialSheetShi maintains running cumulative SHI across repeated
   assert.equal(grid[0].note, 'Pengambilan F1-77')
 })
 
-test('static contract: BkmWorkspace uses Pengambilan Material and bkmFirestore queries material_withdrawals + BKM daily_reports', () => {
+test('static contract: BkmWorkspace uses Pengambilan Material and bkmFirestore uses date/WO-scoped queries with cached master data', () => {
   const bkmWs = readRepo('src/BkmWorkspace.tsx')
   assert.match(bkmWs, /Ambil Material dari Pengambilan/)
   assert.doesNotMatch(bkmWs, /Ambil Material dari QC/)
   assert.doesNotMatch(bkmWs, /qcMaterialGrid/)
 
   const bkmFs = readRepo('src/bkmFirestore.ts')
-  assert.match(bkmFs, /collection\(db,'material_withdrawals'\),where\('tanggal','<=',date\)/)
-  assert.match(bkmFs, /collection\(db,'daily_reports'\),where\('sourceOrigin','==','BKM'\)/)
+  assert.match(bkmFs, /loadBkmMasterData/)
+  assert.match(bkmFs, /source\('material_withdrawals','tanggal',date\)/)
+  assert.match(bkmFs, /byValues\('material_withdrawals','nomorWo',activeWos\)/)
+  assert.match(bkmFs, /byValues\('material_withdrawals','kodePaddock',activePids\)/)
+  assert.match(bkmFs, /byValues\('daily_reports','woNumber',activeWos\)/)
+  assert.doesNotMatch(bkmFs, /where\('tanggal','<=',date\)/)
+  assert.doesNotMatch(bkmFs, /where\('sourceOrigin','==','BKM'\)/)
 })
