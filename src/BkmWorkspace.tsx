@@ -7,7 +7,7 @@ import {bkmManualCandidate,type BkmActivity,type BkmPaddock} from './bkmRealizat
 import {loadBkmCandidates,listBkm,saveBkm,loadBkmFormat,saveBkmFormat,syncBkmToActualPlan,type BkmDocument,type BkmInputRow,type BkmMaterialEntry,type BkmTotalInput} from './bkmFirestore'
 import {flushBkmOfflineQueue,queueBkmRecapOffline} from './planAndBkmOfflineSync'
 import {bkmOperationCandidate,bkmOperationFields,bkmOperationIncomplete,bkmOperationRows,operationFieldLimits,type BkmOperationFields,type BkmResolvedRow} from './bkmOperation'
-import {buildBkmActualPlan,buildCleanedBkmDocument,ensureBkmRowKeys,normalizeBkmShift,resolveActualQuantity,shouldAutoSyncBkmSource} from './bkmActualSync.mjs'
+import {buildBkmActualPlan,buildCleanedBkmDocument,ensureBkmRowKeys,normalizeBkmShift,resolveActualQuantity,shouldAutoSyncBkmSource,summarizeBkmRecapJobs} from './bkmActualSync.mjs'
 import {BKM_PAPER_SIZES,DEFAULT_BKM_PDF_LAYOUT,buildBkmPrintPageCss,computeBkmPdfMetrics,normalizeBkmPdfLayout,type BkmPaperSize,type BkmPdfLayoutConfig,type BkmPdfOrientation} from './bkmPdfLayout.mjs'
 import {buildBkmPdfDocument,type BkmPdfRecapInput} from './bkmPdfBuilder.mjs'
 import {blankMaterial,hasMaterial} from './bkmMaterial'
@@ -514,6 +514,12 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
  const [addColOpen,setAddColOpen]=useState(false)
  const [newColumn,setNewColumn]=useState('')
  const [syncModalOpen,setSyncModalOpen]=useState(false)
+ const [summaryDoc,setSummaryDoc]=useState<BkmDocument|null>(null)
+ const summaryData=useMemo(()=>summaryDoc?summarizeBkmRecapJobs({
+  resolvedRows:actualRows(summaryDoc),
+  bkmDocId:summaryDoc.id,
+  syncedActualIds:summaryDoc.actualSync?.syncedActualIds||[],
+ }):null,[summaryDoc])
  const [syncingActual,setSyncingActual]=useState(false)
  const [dirtySinceSync,setDirtySinceSync]=useState(false)
  const [dirtySinceSave,setDirtySinceSave]=useState(false)
@@ -1242,8 +1248,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
        <td>{d.date}</td>
        <td><div className="bkm-inputter-cell"><strong>{d.inputtedByLabel||'—'}</strong>{subParts.length>0&&<small>{subParts.join(' · ')}</small>}</div></td>
        <td>{actualRows(d).length}</td>
-       <td>{d.actualSync?<span className="bkm-sync-badge synced">Terkirim ({d.actualSync.syncedCount})</span>:<span className="bkm-sync-badge">Belum dikirim</span>}</td>
-       <td><button type="button" className="bkm-secondary-cta ux-bounce-glass" disabled={Boolean(bulkBusy)} onClick={()=>openSaved(d)}>Buka</button></td>
+       <td><button type="button" className={'bkm-sync-badge is-clickable'+(d.actualSync?' synced':'')} title="Lihat ringkasan pekerjaan & lokasi" aria-label={`Lihat ringkasan rekap ${d.date} ${d.company}`} onClick={()=>setSummaryDoc(d)}>{d.actualSync?`Terkirim (${d.actualSync.syncedCount})`:'Belum dikirim'}</button></td>
+       <td><div className="bkm-data-row-actions"><button type="button" className="bkm-summary-btn ux-bounce-glass" aria-label={`Ringkasan pekerjaan ${d.date} ${d.company}`} onClick={()=>setSummaryDoc(d)}><ToolbarIcon name="info"/><span>Ringkasan</span></button><button type="button" className="bkm-secondary-cta ux-bounce-glass" disabled={Boolean(bulkBusy)} onClick={()=>openSaved(d)}>Buka</button></div></td>
       </tr>
      })}</tbody>
     </table>
@@ -1520,6 +1526,42 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
      <ul>{syncPreview.skipped.map((s,idx)=><li key={idx}>Baris {s.rowIndex+1} ({s.pid||'—'} · {s.description||'—'}): {s.reason}</li>)}</ul>
     </div>}
    </div>
+  </Modal>
+  <Modal
+   open={Boolean(summaryDoc&&summaryData)}
+   title="Ringkasan Pekerjaan & Lokasi"
+   onCancel={()=>setSummaryDoc(null)}
+   footer={[
+    <Button key="close" className="bkm-secondary-cta ux-bounce-glass" onClick={()=>setSummaryDoc(null)}>Tutup</Button>,
+    summaryDoc?<Button key="open" type="primary" className="bkm-primary-cta ux-bounce-glass" onClick={()=>{const target=summaryDoc;setSummaryDoc(null);openSaved(target)}}>Buka Rekap</Button>:null,
+   ]}
+  >
+   {summaryDoc&&summaryData&&<div className="bkm-recap-summary-body">
+    <p className="bkm-recap-summary-meta">
+     <b>{summaryDoc.company||'—'}</b> · Divisi <b>{summaryDoc.division||'—'}</b> · Tanggal <b>{summaryDoc.date}</b>{summaryDoc.number?` · No ${summaryDoc.number}`:''}
+     {summaryDoc.inputtedByLabel?` · Diinput: ${summaryDoc.inputtedByLabel}`:''}
+    </p>
+    <div className="bkm-recap-summary-pills">
+     <span className="bkm-count-badge">{summaryData.totalRows} baris pekerjaan</span>
+     <span className="bkm-count-badge">{summaryData.uniqueGroups} grup unik (WO &amp; Lokasi)</span>
+     <span className={'bkm-sync-badge'+(summaryDoc.actualSync?' synced':'')}>{summaryDoc.actualSync?`Terkirim (${summaryDoc.actualSync.syncedCount})`:'Belum dikirim'}</span>
+    </div>
+    {summaryData.items.length>0?<div className="bkm-recap-summary-list">
+     {summaryData.items.map(item=><div key={item.key} className="bkm-recap-summary-item">
+      <div className="bkm-recap-summary-item-head">
+       <strong>{item.pid}</strong>
+       <span className="bkm-recap-summary-wo">{item.wo?`WO: ${item.wo}`:'Tanpa WO'}</span>
+       <span className="bkm-recap-summary-count">{item.rowCount>1?`${item.rowCount} baris`:'1 baris'}</span>
+      </div>
+      <div className="bkm-recap-summary-activity">{item.activities.length?item.activities.join(', '):'—'}</div>
+      <div className="bkm-recap-summary-foot">
+       {item.outputsByUnit.length>0&&<span>Hasil HI: <b>{item.outputsByUnit.map(o=>`${format(o.total)} ${o.unit}`).join(' · ')}</b></span>}
+       {item.totalHk!==null&&<span>Total HK: <b>{format(item.totalHk)}</b></span>}
+       {item.shifts.length>0&&<span>Shift: <b>{item.shifts.join(', ')}</b></span>}
+      </div>
+     </div>)}
+    </div>:<p className="bkm-empty-state">Tidak ada baris pekerjaan pada rekap ini.</p>}
+   </div>}
   </Modal>
  </section>
 }

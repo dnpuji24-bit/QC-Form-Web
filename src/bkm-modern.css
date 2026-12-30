@@ -1183,6 +1183,156 @@ html[data-contrast="high"] .bkm-bulk-excel-btn {
   box-shadow: none !important;
 }
 
+/* --- Data Rekap Quick Summary Button & Modal --- */
+.bkm-data-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.bkm-workspace button.bkm-summary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px !important;
+  height: 30px;
+  padding: 3px 10px !important;
+  border-radius: 8px !important;
+  border: 1px solid rgba(15, 118, 110, 0.28) !important;
+  background: linear-gradient(135deg, #f0fdfa, #ecfdf5) !important;
+  color: #0f766e !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 6px rgba(15, 118, 110, 0.08);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.bkm-workspace button.bkm-summary-btn:hover {
+  border-color: #0f766e !important;
+  background: #ccfbf1 !important;
+  color: #115e59 !important;
+  transform: translateY(-1px);
+}
+
+.bkm-workspace button.bkm-summary-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.bkm-workspace button.bkm-sync-badge.is-clickable {
+  cursor: pointer;
+  border: 1px solid transparent;
+  font-family: inherit;
+  transition: border-color 160ms ease, transform 140ms ease, box-shadow 160ms ease;
+}
+
+.bkm-workspace button.bkm-sync-badge.is-clickable:hover {
+  border-color: #046645;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(4, 102, 69, 0.14);
+}
+
+.bkm-recap-summary-body {
+  display: grid;
+  gap: 10px;
+}
+
+.bkm-recap-summary-meta {
+  margin: 0;
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.bkm-recap-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bkm-recap-summary-list {
+  display: grid;
+  gap: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bkm-recap-summary-item {
+  border: 1px solid #d7e3dc;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #ffffff, #f8faf9);
+  padding: 9px 11px;
+  display: grid;
+  gap: 4px;
+}
+
+.bkm-recap-summary-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bkm-recap-summary-item-head strong {
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.bkm-recap-summary-wo {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bkm-recap-summary-count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bkm-recap-summary-activity {
+  font-size: 12.5px;
+  color: #1e293b;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.bkm-recap-summary-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  color: #475569;
+}
+
+html[data-contrast="high"] .bkm-workspace button.bkm-summary-btn,
+html[data-contrast="high"] .bkm-workspace button.bkm-sync-badge.is-clickable,
+html[data-contrast="high"] .bkm-recap-summary-item {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+
 
 /* --- Print Isolation (Keep Physical Paper Authentic) --- */
 @media print {

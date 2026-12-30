@@ -491,3 +491,108 @@ export function mergeScopedBkmSources({
     bkmActuals: [...bkmActualMap.values()],
   }
 }
+
+export function summarizeBkmRecapJobs({
+  resolvedRows = [],
+  bkmDocId = '',
+  syncedActualIds = [],
+} = {}) {
+  const rows = Array.isArray(resolvedRows) ? resolvedRows : []
+  const syncedSet = new Set(Array.isArray(syncedActualIds) ? syncedActualIds.map(id => text(id)).filter(Boolean) : [])
+  const hasSyncedList = syncedSet.size > 0 && Boolean(text(bkmDocId))
+  const groups = new Map()
+  let totalRows = 0
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const cand = row.candidate
+    const wo = text(cand?.wo || row?.operationFields?.wo)
+    const pid = text(cand?.pid || row?.operationFields?.pid)
+    const activity = text(cand?.description || cand?.activity || row?.operationFields?.description)
+    if (!cand && !pid && !activity) continue
+
+    totalRows += 1
+    const upperWo = wo.toUpperCase()
+    const upperPid = pid.toUpperCase()
+    const upperActivity = activity.toUpperCase()
+    const key = upperWo
+      ? `WO|${upperWo}|${upperPid}`
+      : `MANUAL|${upperPid}|${upperActivity}`
+
+    let group = groups.get(key)
+    if (!group) {
+      group = {
+        key,
+        wo,
+        pid: pid || '—',
+        activitySet: new Set(),
+        shiftSet: new Set(),
+        rowCount: 0,
+        syncedRowCount: 0,
+        hkSum: 0,
+        hasHk: false,
+        unitMap: new Map(),
+      }
+      groups.set(key, group)
+    }
+
+    group.rowCount += 1
+    if (activity) group.activitySet.add(activity)
+    const shift = normalizeBkmShift(row.shift || cand?.shift)
+    if (shift) group.shiftSet.add(shift)
+
+    const hkVal = num(row.hkOverride ?? cand?.hk)
+    if (hkVal !== null) {
+      group.hkSum += hkVal
+      group.hasHk = true
+    }
+
+    const hiVal = num(row.realization?.hi ?? row.hiOverride)
+    const unitLabel = text(cand?.uom || row?.operationFields?.uom)
+    if (hiVal !== null && hiVal > 0) {
+      const unitKey = (unitLabel || 'Unit').toLowerCase()
+      const existing = group.unitMap.get(unitKey)
+      if (existing) {
+        existing.total += hiVal
+      } else {
+        group.unitMap.set(unitKey, { unit: unitLabel || 'Unit', total: hiVal })
+      }
+    }
+
+    const rowKey = text(row.rowKey)
+    if (hasSyncedList && rowKey && syncedSet.has(bkmActualDocId(bkmDocId, rowKey))) {
+      group.syncedRowCount += 1
+    } else if (!hasSyncedList && hiVal !== null && hiVal > 0) {
+      group.syncedRowCount += 1
+    }
+  }
+
+  const roundNum = val => Math.round(val * 10000) / 10000
+  const items = [...groups.values()]
+    .map(g => ({
+      key: g.key,
+      wo: g.wo,
+      pid: g.pid,
+      activities: [...g.activitySet],
+      rowCount: g.rowCount,
+      syncedRowCount: g.syncedRowCount,
+      shifts: [...g.shiftSet].sort((a, b) => a.localeCompare(b, 'id', { numeric: true })),
+      totalHk: g.hasHk ? roundNum(g.hkSum) : null,
+      outputsByUnit: [...g.unitMap.values()].map(o => ({ unit: o.unit, total: roundNum(o.total) })),
+    }))
+    .sort((a, b) => {
+      const aHasWo = a.wo ? 0 : 1
+      const bHasWo = b.wo ? 0 : 1
+      if (aHasWo !== bHasWo) return aHasWo - bHasWo
+      const woCmp = a.wo.localeCompare(b.wo, 'id', { numeric: true })
+      if (woCmp !== 0) return woCmp
+      return a.pid.localeCompare(b.pid, 'id', { numeric: true })
+    })
+
+  return {
+    totalRows,
+    uniqueGroups: items.length,
+    items,
+  }
+}
+

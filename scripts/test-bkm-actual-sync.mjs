@@ -645,4 +645,69 @@ test('extractBkmDateScope and mergeScopedBkmSources scope reads to date/WO/PID w
  assert.deepEqual(merged.bkmActuals.map(a=>a.id),['a-bkm-today','a-bkm-prev'])
 })
 
+test('summarizeBkmRecapJobs merges duplicate WO + location into 1 item with per-unit HI totals and UI contracts',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {resolve}=await import('node:path')
+ const {summarizeBkmRecapJobs,bkmActualDocId}=await import('../src/bkmActualSync.mjs')
+
+ // 4 rows sharing the same WO & Paddock (mixed Ha and Jam units) -> MUST collapse into 1 unique group
+ const sameWoRows=[
+  {rowKey:'r1',shift:'1',hkOverride:1,candidate:{wo:'GPA_RFPS_0006',pid:'JAGF-2-H-011',description:'First Post Emergent Herbicide',uom:'Jam',hk:1},realization:{hi:9}},
+  {rowKey:'r2',shift:'1',hkOverride:0.5,candidate:{wo:'GPA_RFPS_0006',pid:'JAGF-2-H-011',description:'First Post Emergent Herbicide',uom:'Ha',hk:0.5},realization:{hi:9.45}},
+  {rowKey:'r3',shift:'1',hkOverride:1,candidate:{wo:'gpa_rfps_0006',pid:'jagf-2-h-011',description:'First Post Emergent Herbicide',uom:'Jam',hk:1},realization:{hi:8}},
+  {rowKey:'r4',shift:'2',hkOverride:1,candidate:{wo:'GPA_RFPS_0006',pid:'JAGF-2-H-011',description:'Supervisi Support',uom:'Jam',hk:1},realization:{hi:8}},
+ ]
+ const resSame=summarizeBkmRecapJobs({
+  resolvedRows:sameWoRows,
+  bkmDocId:'doc-1',
+  syncedActualIds:sameWoRows.map(r=>bkmActualDocId('doc-1',r.rowKey)),
+ })
+ assert.equal(resSame.totalRows,4)
+ assert.equal(resSame.uniqueGroups,1)
+ assert.equal(resSame.items[0].rowCount,4)
+ assert.equal(resSame.items[0].syncedRowCount,4)
+ assert.equal(resSame.items[0].wo,'GPA_RFPS_0006')
+ assert.equal(resSame.items[0].pid,'JAGF-2-H-011')
+ assert.equal(resSame.items[0].totalHk,3.5)
+ assert.deepEqual(resSame.items[0].shifts,['1','2'])
+ assert.deepEqual(resSame.items[0].activities,['First Post Emergent Herbicide','Supervisi Support'])
+ assert.deepEqual(resSame.items[0].outputsByUnit,[
+  {unit:'Jam',total:25},
+  {unit:'Ha',total:9.45},
+ ])
+
+ // Same WO on different paddocks stays separate; manual rows without WO group by pid + activity
+ const mixedRes=summarizeBkmRecapJobs({
+  resolvedRows:[
+   {rowKey:'a1',shift:'1',hkOverride:1,candidate:{wo:'WO-1',pid:'P-01',description:'Spray',uom:'Ha',hk:1},realization:{hi:5}},
+   {rowKey:'a2',shift:'1',hkOverride:1,candidate:{wo:'WO-1',pid:'P-02',description:'Spray',uom:'Ha',hk:1},realization:{hi:3}},
+   {rowKey:'m1',shift:'1',hkOverride:2,candidate:{wo:'',pid:'KM5',description:'Angkut Air',uom:'Jam',hk:2},realization:{hi:4}},
+   {rowKey:'m2',shift:'2',hkOverride:1,candidate:{wo:'',pid:'KM5',description:'Angkut Air',uom:'Jam',hk:1},realization:{hi:2}},
+  ],
+ })
+ assert.equal(mixedRes.totalRows,4)
+ assert.equal(mixedRes.uniqueGroups,3)
+ const manualItem=mixedRes.items.find(i=>!i.wo)
+ assert.equal(manualItem?.rowCount,2)
+ assert.equal(manualItem?.totalHk,3)
+ assert.deepEqual(manualItem?.outputsByUnit,[{unit:'Jam',total:6}])
+
+ const root=resolve(new URL('..',import.meta.url).pathname)
+ const read=p=>readFileSync(resolve(root,p),'utf8')
+ const ws=read('src/BkmWorkspace.tsx')
+ assert.match(ws,/summarizeBkmRecapJobs/)
+ assert.match(ws,/bkm-summary-btn/)
+ assert.match(ws,/Ringkasan Pekerjaan & Lokasi/)
+ assert.match(ws,/bkm-sync-badge is-clickable/)
+
+ const bkmCss=read('src/bkm-modern.css')
+ assert.match(bkmCss,/\.bkm-summary-btn\b/)
+ assert.match(bkmCss,/\.bkm-recap-summary-item\b/)
+ assert.doesNotMatch(bkmCss,/@media\s*\(\s*max-width:/,'bkm-modern.css must remain free of mobile max-width media queries')
+
+ const mobileCss=read('src/ui-mobile.css')
+ assert.match(mobileCss,/\.bkm-workspace\s+button\.bkm-summary-btn\b/)
+})
+
+
 

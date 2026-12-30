@@ -177,3 +177,28 @@ export function mergeScopedBkmSources<T extends { id?: string; date?: unknown; t
   withdrawals: T[]
   bkmActuals: T[]
 }
+
+export type BkmRecapJobSummaryItem = {
+  key: string
+  wo: string
+  pid: string
+  activities: string[]
+  rowCount: number
+  syncedRowCount: number
+  shifts: string[]
+  totalHk: number | null
+  outputsByUnit: Array<{ unit: string; total: number }>
+}
+
+export type BkmRecapJobSummary = {
+  totalRows: number
+  uniqueGroups: number
+  items: BkmRecapJobSummaryItem[]
+}
+
+export function summarizeBkmRecapJobs(input?: {
+  resolvedRows?: BkmResolvedRow[]
+  bkmDocId?: string
+  syncedActualIds?: string[]
+}): BkmRecapJobSummary
+
