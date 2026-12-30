@@ -671,6 +671,8 @@ export function sortAndFilterBkmRecaps(
     const aInput = text(a?.inputtedByLabel)
     const bInput = text(b?.inputtedByLabel)
 
+    const idTie = text(a?.id).localeCompare(text(b?.id))
+
     if (sortBy === 'inputter') {
       const aEmpty = isEmptyLabel(aInput)
       const bEmpty = isEmptyLabel(bInput)
@@ -684,9 +686,10 @@ export function sortAndFilterBkmRecaps(
       if (aWo || bWo) {
         if (!aWo) return 1
         if (!bWo) return -1
-        return aWo.localeCompare(bWo, 'id', { numeric: true })
+        const woCmp = aWo.localeCompare(bWo, 'id', { numeric: true })
+        if (woCmp !== 0) return woCmp
       }
-      return 0
+      return idTie
     }
 
     if (sortBy === 'wo') {
@@ -699,7 +702,9 @@ export function sortAndFilterBkmRecaps(
       }
       const dCmp = bDate.localeCompare(aDate)
       if (dCmp !== 0) return dCmp
-      return aInput.localeCompare(bInput, 'id', { numeric: true })
+      const inCmp = aInput.localeCompare(bInput, 'id', { numeric: true })
+      if (inCmp !== 0) return inCmp
+      return idTie
     }
 
     // Default: sort by date
@@ -712,9 +717,10 @@ export function sortAndFilterBkmRecaps(
     if (aWo || bWo) {
       if (!aWo) return 1
       if (!bWo) return -1
-      return aWo.localeCompare(bWo, 'id', { numeric: true })
+      const woCmp = aWo.localeCompare(bWo, 'id', { numeric: true })
+      if (woCmp !== 0) return woCmp
     }
-    return 0
+    return idTie
   })
 }
 

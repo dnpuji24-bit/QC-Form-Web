@@ -1180,7 +1180,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    setPdfBusy(false)
   }
  }
- const savedPager=useProgressiveRows(displayedSaved,{getId:d=>d.id,resetKey:`${filterDateFrom}|${filterDateTo}|${dataSortBy}|${dataSortDir}|${dataSearch}`})
+ const savedPager=useProgressiveRows(displayedSaved,{resetKey:`${filterDateFrom}|${filterDateTo}|${dataSortBy}|${dataSortDir}|${dataSearch}`})
  const activeRangeLabel=filterDateFrom===filterDateTo?filterDateFrom:`${filterDateFrom} s/d ${filterDateTo}`
  return <section className="bkm-workspace">
   {noticeHolder}
@@ -1291,7 +1291,7 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
        <td>{wos.length>0?<span className="bkm-data-wo-chip" title={wos.join(', ')}>{wos[0]}{wos.length>1?` +${wos.length-1}`:''}</span>:'—'}</td>
        <td>{actualRows(d).length}</td>
        <td><button type="button" className={'bkm-sync-badge is-clickable'+(d.actualSync?' synced':'')} title="Lihat ringkasan pekerjaan & lokasi" aria-label={`Lihat ringkasan rekap ${d.date} ${d.company}`} onClick={()=>setSummaryDoc(d)}>{d.actualSync?`Terkirim (${d.actualSync.syncedCount})`:'Belum dikirim'}</button></td>
-       <td><div className="bkm-data-row-actions"><button type="button" className="bkm-summary-btn ux-bounce-glass" aria-label={`Ringkasan pekerjaan ${d.date} ${d.company}`} onClick={()=>setSummaryDoc(d)}><ToolbarIcon name="info"/><span>Ringkasan</span></button><button type="button" className="bkm-secondary-cta ux-bounce-glass" disabled={Boolean(bulkBusy)} onClick={()=>openSaved(d)}>Buka</button></div></td>
+       <td><button type="button" className="bkm-secondary-cta ux-bounce-glass" disabled={Boolean(bulkBusy)} onClick={()=>openSaved(d)}>Buka</button></td>
       </tr>
      })}</tbody>
     </table>

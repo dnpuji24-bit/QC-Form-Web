@@ -696,17 +696,18 @@ test('summarizeBkmRecapJobs merges duplicate WO + location into 1 item with per-
  const read=p=>readFileSync(resolve(root,p),'utf8')
  const ws=read('src/BkmWorkspace.tsx')
  assert.match(ws,/summarizeBkmRecapJobs/)
- assert.match(ws,/bkm-summary-btn/)
+ assert.doesNotMatch(ws,/bkm-summary-btn/)
  assert.match(ws,/Ringkasan Pekerjaan & Lokasi/)
  assert.match(ws,/bkm-sync-badge is-clickable/)
+ assert.doesNotMatch(ws,/useProgressiveRows\s*\(\s*displayedSaved\s*,\s*\{\s*getId\s*:/)
 
  const bkmCss=read('src/bkm-modern.css')
- assert.match(bkmCss,/\.bkm-summary-btn\b/)
+ assert.doesNotMatch(bkmCss,/\.bkm-summary-btn\b/)
  assert.match(bkmCss,/\.bkm-recap-summary-item\b/)
  assert.doesNotMatch(bkmCss,/@media\s*\(\s*max-width:/,'bkm-modern.css must remain free of mobile max-width media queries')
 
  const mobileCss=read('src/ui-mobile.css')
- assert.match(mobileCss,/\.bkm-workspace\s+button\.bkm-summary-btn\b/)
+ assert.doesNotMatch(mobileCss,/\.bkm-workspace\s+button\.bkm-summary-btn\b/)
 })
 
 test('extractBkmRecapWoNumbers and sortAndFilterBkmRecaps sort by date/inputter/WO, filter fast, and match UI contracts',async()=>{
