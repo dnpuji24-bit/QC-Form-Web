@@ -10,5 +10,6 @@ export function renderMonthlyPlanSemiExcelPdf(
     summary: MonthlyPlanPdfSummary
     bkmError?: string
     companyLabel?: string
+    weekConfigs?: Array<{ code: string; startDay: number; endDay: number; startDate: string; endDate: string }>
   },
 ): void

@@ -1818,7 +1818,7 @@ html[data-contrast="high"] .monthly-outside-paddock-note {
 }
 
 .monthly-plan-workspace .monthly-top-period-controls .monthly-top-week-select {
-  width: 102px;
+  width: 132px;
 }
 
 .monthly-plan-workspace .monthly-info-btn {
@@ -2374,6 +2374,437 @@ html[data-contrast="high"] .monthly-pdf-accordion-toggle,
 html[data-contrast="high"] .monthly-pdf-week-chip.is-selected {
   color: #000000 !important;
 }
+
+/* ===== Manual Week Settings (Atur Week) ===== */
+.monthly-plan-workspace .monthly-week-settings-shortcut {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f766e;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.monthly-plan-workspace .monthly-week-settings-shortcut:hover {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}
+
+.monthly-plan-workspace .monthly-week-settings-shortcut svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.monthly-week-settings-panel {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.monthly-week-settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.monthly-week-settings-head h3 {
+  margin: 4px 0 2px;
+  font-size: 18px;
+}
+
+.monthly-week-settings-head p {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.monthly-week-status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.monthly-week-status-chip.is-custom {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #6ee7b7;
+}
+
+.monthly-week-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.monthly-week-year-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.monthly-week-year-stepper button {
+  border: 0;
+  background: transparent;
+  padding: 5px 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.monthly-week-year-stepper button:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.monthly-week-year-stepper input {
+  width: 72px;
+  border: 0;
+  border-left: 1px solid #e2e8f0;
+  border-right: 1px solid #e2e8f0;
+  background: #ffffff;
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 5px 4px;
+}
+
+.monthly-week-year-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.monthly-week-month-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid #d7e0dc;
+  background: #f8faf9;
+  color: #1e293b;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.monthly-week-month-tile strong {
+  font-size: 13px;
+}
+
+.monthly-week-month-tile small {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.monthly-week-month-tile.is-custom {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.monthly-week-month-tile.is-custom small {
+  color: #047857;
+}
+
+.monthly-week-month-tile.is-active {
+  border-color: #0f766e;
+  background: linear-gradient(180deg, #e6fffa, #f0fdfa);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.16);
+}
+
+.monthly-week-editor-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid #d7e0dc;
+  background: #fafcfb;
+}
+
+.monthly-week-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.monthly-week-editor-head h4 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.monthly-week-editor-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.monthly-week-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.monthly-week-preset-bar button {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.monthly-week-preset-bar button:hover:not(:disabled) {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}
+
+.monthly-week-preset-bar .monthly-week-btn-add {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.monthly-week-preset-bar .monthly-week-btn-add:hover:not(:disabled) {
+  background: #115e59;
+}
+
+.monthly-week-preset-bar .monthly-week-btn-reset {
+  color: #b45309;
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.monthly-week-coverage-box {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid #dce5e1;
+  background: #ffffff;
+}
+
+.monthly-week-coverage-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #334155;
+}
+
+.monthly-week-coverage-head strong.is-ok {
+  color: #047857;
+}
+
+.monthly-week-coverage-head strong.is-warn {
+  color: #b45309;
+}
+
+.monthly-week-coverage-head strong.is-error {
+  color: #b91c1c;
+}
+
+.monthly-week-coverage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.monthly-week-day-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 3px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.monthly-week-day-pill.is-empty {
+  border: 1px dashed #94a3b8;
+}
+
+.monthly-week-day-pill.is-overlap {
+  box-shadow: 0 0 0 1px #991b1b;
+}
+
+.monthly-week-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.monthly-week-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.monthly-week-legend-item i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.monthly-week-table-wrap {
+  border: 1px solid #dce5e1;
+  border-radius: 11px;
+  background: #ffffff;
+}
+
+.monthly-week-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.monthly-week-table th,
+.monthly-week-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #edf2ef;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.monthly-week-table th {
+  background: #f3f6f4;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.monthly-week-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.monthly-week-code-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.monthly-week-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.monthly-week-table input[type="text"] {
+  width: 78px;
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+
+.monthly-week-table input[type="date"] {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.monthly-week-duration {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.monthly-week-duration.is-invalid {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.monthly-week-remove-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.monthly-week-feedback-list {
+  margin: 4px 0 0 18px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.monthly-week-save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #dce5e1;
+}
+
+.monthly-week-sync-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.monthly-week-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.monthly-week-save-btn {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 10px;
+}
+
 
 
 

@@ -1,4 +1,5 @@
 import { resolveActualQuantity } from './bkmActualSync.mjs'
+import { compareWeekCodes, formatWeekDateRangeId } from './planWeekCore.mjs'
 
 export const WEEKS = ['W1', 'W2', 'W3', 'W4']
 
@@ -27,15 +28,8 @@ export function formatPercentId(actual, target) {
   }) + '%'
 }
 
-export function formatWeekRange(monthKey, week) {
-  const [year, m] = str(monthKey).split('-').map(Number)
-  if (!year || !m) return str(week)
-  const last = new Date(year, m, 0).getDate()
-  const bounds = { W1: [1, 7], W2: [8, 15], W3: [16, 22], W4: [23, last] }
-  const [a, b] = bounds[week] || [1, last]
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
-  const monLabel = monthNames[m - 1] || String(m).padStart(2, '0')
-  return `${String(a).padStart(2, '0')}–${String(b).padStart(2, '0')} ${monLabel} ${year}`
+export function formatWeekRange(monthKey, week, weekConfigs, ascii = false) {
+  return formatWeekDateRangeId(monthKey, week, weekConfigs, ascii)
 }
 
 export function normalizeUnitKey(unit) {
@@ -474,7 +468,7 @@ export function buildMonthlyPlanPdfSummary({
   }
 
   // Group rows per week (Option B: WO + Activity + Description + Operation Code + CoA)
-  const orderedWeeks = WEEKS.filter((w) => weeks.includes(w))
+  const orderedWeeks = [...new Set(weeks.map((w) => str(w).toUpperCase()).filter(Boolean))].sort(compareWeekCodes)
   const byWeek = orderedWeeks.map((week) => {
     const items = rows.filter((r) => r.week === week)
     const groupMap = new Map()

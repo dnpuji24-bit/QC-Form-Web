@@ -11,6 +11,8 @@ import {ACTIVITY_COA_COLLECTION,parseCoaActivity,type CoaActivity} from './Maste
 import {findCatalogForValidation} from './activityCatalogModel'
 import MonthlyActivitySmartSearch from './MonthlyActivitySmartSearch'
 import {monthlyWorkIdentity,type MonthlyActivityChoice} from './monthlyActivitySearch'
+import { getWeekRange, isValidWeekCode } from './planWeekCore.mjs'
+import { useMonthWeekConfig } from './planWeekStore'
 
 type Props={user:User;selectedMonth?:string;selectedWeek?:string;allowPeriodEdit?:boolean;onPeriodChange?:(month:string,week:string)=>void;onSaved?:()=>void;onBackToList?:()=>void}
 type VarietyArea={variety:string;areaHa:number}
@@ -21,13 +23,11 @@ type Existing={planLineId:string;monthKey:string;week:string;pid:string;activity
 type LineDraft={id:string;pid:string;activityId:string;woNumber:string;plannedShift:string;plannedDate:string;target:string;notes:string;varieties?:string[]}
 type Draft={month:string;week:string;company:string;farm:string;lines:LineDraft[]}
 
-function pad(v:number){return String(v).padStart(2,'0')}
 function companyFromData(id:string,d:Record<string,unknown>):CompanyRecord{return{id,code:planText(d.code||id).toUpperCase(),name:planText(d.name),prefixes:Array.isArray(d.prefixes)?d.prefixes.map(x=>planText(x).toUpperCase()).filter(Boolean):[],active:d.active!==false}}
 function components(v:unknown):Component[]{if(!Array.isArray(v))return[];return v.map((x,i)=>{const d=(x&&typeof x==='object'?x:{}) as Record<string,unknown>;return{sequence:planNum(d.sequence)||i+1,label:planText(d.label)||'Bahan '+(i+1),activeIngredient:planText(d.activeIngredient),dosePerHa:planNum(d.dosePerHa),unit:planText(d.unit)}}).filter(x=>x.activeIngredient&&x.dosePerHa>0)}
 function varietyBreakdownFromData(value:unknown):VarietyArea[]{if(!Array.isArray(value))return[];return value.map(item=>{const row=(item&&typeof item==='object'?item:{}) as Record<string,unknown>;return{variety:planText(row.variety),areaHa:planNum(row.areaHa)}}).filter(item=>item.variety&&item.areaHa>=0).sort((a,b)=>b.areaHa-a.areaHa||a.variety.localeCompare(b.variety,undefined,{numeric:true}))}
 function plantAreaFromData(d:Record<string,unknown>){const explicit=planNum(d.varietyAreaTotalHa||d.plantAreaHa);if(explicit>0)return explicit;if(!Array.isArray(d.plantProgress))return 0;return d.plantProgress.reduce((sum,item)=>{const row=(item&&typeof item==='object'?item:{}) as Record<string,unknown>;return sum+planNum(row.areaHa||row.progressHa||row.area)},0)}
 function planDocId(v:string){return encodeURIComponent(v.replaceAll('/','-')).slice(0,1400)}
-function weekDates(monthKey:string,week:string){if(!/^\d{4}-\d{2}$/.test(monthKey))return{start:'',end:''};const[y,m]=monthKey.split('-').map(Number),last=new Date(y,m,0).getDate(),map:Record<string,[number,number]>={W1:[1,7],W2:[8,15],W3:[16,22],W4:[23,last]},range=map[week]||[1,last];return{start:monthKey+'-'+pad(range[0]),end:monthKey+'-'+pad(range[1])}}
 function blankLine():LineDraft{return{id:planRowId('monthly'),pid:'',activityId:'',woNumber:'',plannedShift:'1',plannedDate:'',target:'',notes:'',varieties:[]}}
 function normalizedWo(value:string){return value.trim().toUpperCase()}
 function woDocId(value:string){return encodeURIComponent(normalizedWo(value))}
@@ -39,6 +39,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
   const initial={...storedInitial,month:selectedMonth||storedInitial.month,week:selectedWeek||storedInitial.week}
   const[companies,setCompanies]=useState<CompanyRecord[]>([]),[paddocks,setPaddocks]=useState<Paddock[]>([]),[activities,setActivities]=useState<Activity[]>([]),[coaCatalog,setCoaCatalog]=useState<CoaActivity[]>([]),[existing,setExisting]=useState<Existing[]>([])
   const[draft,setDraft]=useState<Draft>(()=>({...initial,lines:initial.lines?.length?initial.lines:[blankLine()]})),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+  const { weeks: monthWeeks, loading: weeksLoading } = useMonthWeekConfig(draft.month)
 
   async function loadMasters(){if(!firestoreDb)return;setBusy(true);try{const[c,p,a,coaSnap]=await Promise.all([getDocs(collection(firestoreDb,'master_companies')),getDocs(collection(firestoreDb,'master_paddocks')),getDocs(collection(firestoreDb,'master_activities')),getDocs(collection(firestoreDb,ACTIVITY_COA_COLLECTION))]);setCoaCatalog(coaSnap.docs.map(x=>parseCoaActivity(x.id,x.data() as Record<string,unknown>)));setCompanies(c.empty?FALLBACK_COMPANIES:c.docs.map(x=>companyFromData(x.id,x.data() as Record<string,unknown>)).filter(x=>x.active));setPaddocks(p.docs.map(x=>{const d=x.data() as Record<string,unknown>,varietyBreakdown=varietyBreakdownFromData(d.varietyBreakdown);return{pid:planText(d.pid||x.id).toUpperCase(),companyCode:planText(d.companyCode).toUpperCase(),farm:planText(d.farm),variety:planText(d.variety),varietyBreakdown,stage:planText(d.currentStage||d.stage),areaPaddockHa:planNum(d.areaPlantedHa||d.areaPaddockHa),plantAreaHa:plantAreaFromData(d)}}));setActivities(a.docs.map(x=>{const d=x.data() as Record<string,unknown>;return{id:x.id,activityCode:planText(d.activityCode),description:planText(d.description),activity:planText(d.activity),coaCode:planText(d.coaCode),catalogActivityId:planText(d.catalogActivityId),type:planText(d.type),activityCategory:planText(d.activityCategory),companyScope:planText(d.companyScope||'GLOBAL').toUpperCase(),active:d.active===true,components:components(d.components)}}))}catch(e){setMessage(e instanceof Error?e.message:'Master data gagal dimuat.')}finally{setBusy(false)}}
   async function loadPeriod(month=draft.month){if(!firestoreDb||!month)return;try{const m=await getDocs(fsQuery(collection(firestoreDb,'monthly_plans'),where('monthKey','==',month)));setExisting(m.docs.map(x=>{const d=x.data() as Record<string,unknown>;return{planLineId:planText(d.planLineId||x.id),monthKey:planText(d.monthKey),week:planText(d.week),pid:planText(d.pid).toUpperCase(),activity:planText(d.activity),catalogActivityId:planText(d.catalogActivityId),masterActivityId:planText(d.masterActivityId),plannedShift:planText(d.plannedShift),plannedDate:planText(d.plannedDate)}}))}catch(e){setMessage(e instanceof Error?e.message:'Monthly periode gagal dimuat.')}}
@@ -46,6 +47,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
   useEffect(()=>{void loadPeriod(draft.month)},[draft.month])
   useEffect(()=>{onPeriodChange?.(draft.month,draft.week)},[draft.month,draft.week,onPeriodChange])
   useEffect(()=>{if((selectedMonth&&selectedMonth!==draft.month)||(selectedWeek&&selectedWeek!==draft.week))setDraft(current=>({...current,month:selectedMonth||current.month,week:selectedWeek||current.week}))},[selectedMonth,selectedWeek])
+  useEffect(()=>{if(!weeksLoading&&monthWeeks.length&&!monthWeeks.some(w=>w.code===draft.week)&&isValidWeekCode(monthWeeks[0].code)){setDraft(current=>({...current,week:monthWeeks[0].code}))}},[weeksLoading,monthWeeks,draft.week])
   useEffect(()=>{writePlanDraft(draftKey,draft)},[draft,draftKey])
 
   const farms=useMemo(()=>[...new Set(paddocks.filter(x=>!draft.company||x.companyCode===draft.company).map(x=>x.farm).filter(Boolean))].sort(),[paddocks,draft.company])
@@ -60,7 +62,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
       department:mapped?.department||'',activityCategory:item.activityCategory}
   }),[activityOptions,coaCatalog])
   const lineInfo=useMemo(()=>draft.lines.map(line=>{const pidValue=planText(line.pid).toUpperCase(),paddock=pidValue?(paddocks.find(x=>x.pid===pidValue)||null):null,isOutsidePaddock=Boolean(pidValue&&!paddock),activity=activityOptions.find(x=>x.id===line.activityId)||null,target=planNum(line.target),materials=materialLinesFromComponents(activity?.components||[],target),varietyOptions=paddock?(paddock.varietyBreakdown.length?paddock.varietyBreakdown:(paddock.variety?[{variety:paddock.variety,areaHa:paddock.plantAreaHa}]:[])):[],requested=(line.varieties||[]).filter(name=>varietyOptions.some(option=>option.variety===name)),selectedVarieties=requested.length?requested:(varietyOptions.length===1?[varietyOptions[0].variety]:[]),selectedVarietyDetails=varietyOptions.filter(option=>selectedVarieties.includes(option.variety)),selectedPlantArea=selectedVarietyDetails.reduce((sum,item)=>sum+item.areaHa,0);const mapped=activity?findCatalogForValidation(coaCatalog,{catalogActivityId:activity.catalogActivityId,activity:activity.activity,coaCode:activity.coaCode}):undefined;return{line,pidValue,paddock,isOutsidePaddock,activity,coaCode:mapped?.coaCode||'',catalogActivityId:mapped?.id||activity?.catalogActivityId||'',operationCode:mapped?.operationCode||'',department:mapped?.department||'',target,materials,varietyOptions,selectedVarieties,selectedVarietyDetails,selectedPlantArea}}),[draft.lines,paddocks,activityOptions,coaCatalog])
-  const dates=weekDates(draft.month,draft.week)
+  const dates=getWeekRange(draft.month,draft.week,monthWeeks)
   const totalArea=lineInfo.reduce((s,x)=>s+x.target,0)
   const totalMaterials=aggregateMaterials(lineInfo.map(x=>x.materials))
 
@@ -220,7 +222,7 @@ export default function MonthlyPlanWebEntryPanel({user,selectedMonth,selectedWee
         </div>
         <div className="plan-grid monthly-period-company-grid">
           {(allowPeriodEdit||!selectedMonth)&&<label><span>Bulan</span><input type="month" value={draft.month} onChange={e=>patchDraft({month:e.target.value})}/></label>}
-          {(allowPeriodEdit||!selectedWeek)&&<label><span>Week</span><select value={draft.week} onChange={e=>patchDraft({week:e.target.value})}>{['W1','W2','W3','W4'].map(x=><option key={x} value={x}>{x}</option>)}</select></label>}
+          {(allowPeriodEdit||!selectedWeek)&&<label><span>Week</span><select value={draft.week} onChange={e=>patchDraft({week:e.target.value})}>{monthWeeks.map(x=><option key={x.code} value={x.code}>{x.code} ({x.startDay}–{x.endDay})</option>)}</select></label>}
           {!allowPeriodEdit&&selectedMonth&&selectedWeek&&<div className="monthly-period-chip"><span>Periode Aktif</span><strong>{draft.month} · {draft.week}</strong></div>}
           <label><span>Company</span><select value={draft.company} onChange={e=>patchDraft({company:e.target.value,farm:'',lines:draft.lines.map(line=>({...line,pid:'',activityId:'',varieties:[]}))})}>{companies.map(x=><option key={x.id} value={x.code}>{x.code} — {x.name}</option>)}</select></label>
           <label><span>Farm</span><select value={draft.farm} onChange={e=>patchDraft({farm:e.target.value,lines:draft.lines.map(line=>({...line,pid:'',varieties:[]}))})}><option value="">Semua Farm</option>{farms.map(x=><option key={x} value={x}>{x}</option>)}</select></label>

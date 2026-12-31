@@ -469,8 +469,15 @@ export function validateImportWorkbook(buffer, schema) {
         } else {
           parsed[col.key] = strVal
         }
+      } else if (col.pattern && !col.pattern.test(strVal)) {
+        rowIssues.push({
+          rowNumber,
+          column: col.header,
+          message: col.patternMessage || `Nilai "${strVal}" tidak sesuai format yang diizinkan.`,
+        })
+        rowFailed = true
       } else {
-        parsed[col.key] = strVal
+        parsed[col.key] = col.uppercase ? strVal.toUpperCase() : strVal
       }
     }
 
@@ -706,7 +713,17 @@ export const SCHEMA_MONTHLY_PLAN = {
   columns: [
     { key: 'planLineId', header: 'id_plan', type: 'string', required: true, example: 'MP-202612-0001' },
     { key: 'monthKey', header: 'periode', type: 'string', required: true, example: '2026-12', note: 'Format YYYY-MM' },
-    { key: 'week', header: 'week', type: 'choice', required: true, choices: ['W1', 'W2', 'W3', 'W4'], example: 'W1' },
+    {
+      key: 'week',
+      header: 'week',
+      type: 'string',
+      required: true,
+      pattern: /^W[1-9]\d*$/i,
+      patternMessage: 'Kode Week harus berformat W1, W2, W3, W4, W5, dst.',
+      uppercase: true,
+      note: 'Kode Week, mis. W1, W2, W3, W4, W5, dst.',
+      example: 'W1',
+    },
     { key: 'pid', header: 'kode_paddock', type: 'string', required: true, example: 'A01' },
     { key: 'description', header: 'deskripsi', type: 'string', required: true, example: 'Post Emergence A' },
     { key: 'activity', header: 'activity', type: 'string', required: true, example: 'Spraying' },

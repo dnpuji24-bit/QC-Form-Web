@@ -344,10 +344,11 @@ export function renderMonthlyPlanSemiExcelPdf(doc, {
   summary,
   bkmError = '',
   companyLabel = 'PT GLOBAL PAPUA ABADI',
+  weekConfigs,
 }) {
   const weeksLabel = weeks.length === 1
-    ? `${weeks[0]} (${formatWeekRange(monthKey, weeks[0])})`
-    : weeks.map((w) => `${w} (${formatWeekRange(monthKey, w)})`).join(' · ')
+    ? `${weeks[0]} (${formatWeekRange(monthKey, weeks[0], weekConfigs, true)})`
+    : weeks.map((w) => `${w} (${formatWeekRange(monthKey, w, weekConfigs, true)})`).join(' · ')
 
   let y = MARGIN_T
   const addNewPage = () => {
@@ -451,7 +452,7 @@ export function renderMonthlyPlanSemiExcelPdf(doc, {
       const h = 5.0
       const fill = idx % 2 === 1 ? COLOR.zebraBg : COLOR.white
       const vals = [
-        `${w.week}  ·  ${formatWeekRange(monthKey, w.week)}`,
+        `${w.week}  ·  ${formatWeekRange(monthKey, w.week, weekConfigs, true)}`,
         `${w.items.length} PID`,
         formatNumberId(w.target),
         formatNumberId(w.actual),
@@ -482,7 +483,7 @@ export function renderMonthlyPlanSemiExcelPdf(doc, {
 
   // Section A — Detail Pekerjaan & Pemakaian Bahan (Option B: Grouped by No. WO & Activity)
   const sectionALabel = weeks.length === 1
-    ? `A. DETAIL PEKERJAAN & PEMAKAIAN BAHAN — ${weeks[0]} (${formatWeekRange(monthKey, weeks[0])})`
+    ? `A. DETAIL PEKERJAAN & PEMAKAIAN BAHAN — ${weeks[0]} (${formatWeekRange(monthKey, weeks[0], weekConfigs, true)})`
     : `A. DETAIL PEKERJAAN & PEMAKAIAN BAHAN — ${monthKey}`
   y = drawSectionBand(doc, y, sectionALabel, 'Baris hijau = Actual > 0 Ha · Header berulang di tiap halaman')
 
@@ -490,7 +491,7 @@ export function renderMonthlyPlanSemiExcelPdf(doc, {
   for (const weekData of summary.byWeek) {
     if (weeks.length > 1) {
       if (y + 18 > CONTENT_BOTTOM) y = addNewPage()
-      y = drawSectionBand(doc, y, `${weekData.week}  |  ${formatWeekRange(monthKey, weekData.week)}`, `${weekData.items.length} PID`)
+      y = drawSectionBand(doc, y, `${weekData.week}  |  ${formatWeekRange(monthKey, weekData.week, weekConfigs, true)}`, `${weekData.items.length} PID`)
     }
     y = drawTableHeader(doc, y, DETAIL_COLS, 7.2)
 
@@ -773,7 +774,7 @@ export function renderMonthlyPlanSemiExcelPdf(doc, {
       if (y + 38 > CONTENT_BOTTOM) y = addNewPage()
       y = drawMaterialSummaryTable(doc, {
         startY: y,
-        sectionTitle: `C. RINCIAN PEMAKAIAN BAHAN — ${wk.week} (${formatWeekRange(monthKey, wk.week)})`,
+        sectionTitle: `C. RINCIAN PEMAKAIAN BAHAN — ${wk.week} (${formatWeekRange(monthKey, wk.week, weekConfigs, true)})`,
         sectionRight: `${wk.items.length} jenis material`,
         items: wk.items,
         unitTotals: wk.unitTotals,

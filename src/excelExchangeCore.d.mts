@@ -8,6 +8,9 @@ export type ExcelColumnDef = {
   type: ExcelColumnType
   required?: boolean
   choices?: string[]
+  pattern?: RegExp
+  patternMessage?: string
+  uppercase?: boolean
   note?: string
   example: string | number | boolean
 }

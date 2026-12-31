@@ -3,7 +3,6 @@ import { collection, getDocs, orderBy, query, where } from 'firebase/firestore'
 import { jsPDF } from 'jspdf'
 import { firestoreDb } from './firebase'
 import {
-  WEEKS,
   buildMonthlyPlanPdfSummary,
   formatNumberId,
   formatWeekRange,
@@ -14,6 +13,8 @@ import {
   type PdfPlan,
 } from './monthlyPlanPdfModel.mjs'
 import { renderMonthlyPlanSemiExcelPdf } from './monthlyPlanPdfBuilder.mjs'
+import { isValidWeekCode, mergeWeekCodesForMonth } from './planWeekCore.mjs'
+import { useMonthWeekConfig } from './planWeekStore'
 
 type Raw = Record<string, unknown>
 
@@ -28,10 +29,11 @@ function formatBkmLoadError(err: unknown): string {
 }
 
 export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string }) {
+  const { weeks: monthWeeks } = useMonthWeekConfig(monthKey)
   const [mode, setMode] = useState<'all' | 'range' | 'custom'>('all')
   const [from, setFrom] = useState('W1')
   const [to, setTo] = useState('W4')
-  const [custom, setCustom] = useState<string[]>([...WEEKS])
+  const [custom, setCustom] = useState<string[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [plans, setPlans] = useState<PdfPlan[]>([])
   const [actuals, setActuals] = useState<PdfActual[]>([])
@@ -46,11 +48,26 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
   const [searchWork, setSearchWork] = useState('')
   const [showMaterial, setShowMaterial] = useState(false)
 
+  const availableWeeks = useMemo(
+    () => mergeWeekCodesForMonth(monthWeeks, plans.map((p) => p.week).filter(isValidWeekCode)),
+    [monthWeeks, plans],
+  )
+
+  useEffect(() => {
+    if (!availableWeeks.length) return
+    setFrom((prev) => (availableWeeks.includes(prev) ? prev : availableWeeks[0]))
+    setTo((prev) => (availableWeeks.includes(prev) ? prev : availableWeeks[availableWeeks.length - 1]))
+    setCustom((prev) => {
+      const kept = prev.filter((w) => availableWeeks.includes(w))
+      return kept.length ? kept : [...availableWeeks]
+    })
+  }, [availableWeeks.join('|')])
+
   const weeks = mode === 'all'
-    ? [...WEEKS]
+    ? [...availableWeeks]
     : mode === 'range'
-      ? WEEKS.filter((w) => WEEKS.indexOf(w) >= WEEKS.indexOf(from) && WEEKS.indexOf(w) <= WEEKS.indexOf(to))
-      : WEEKS.filter((w) => custom.includes(w))
+      ? availableWeeks.filter((w) => availableWeeks.indexOf(w) >= availableWeeks.indexOf(from) && availableWeeks.indexOf(w) <= availableWeeks.indexOf(to))
+      : availableWeeks.filter((w) => custom.includes(w))
 
   useEffect(() => {
     let active = true
@@ -68,8 +85,9 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
         const snapshot = await getDocs(query(collection(db, 'monthly_plans'), where('monthKey', '==', monthKey)))
         if (!active) return
         const rows = snapshot.docs
+          .filter((d) => (d.data() as Raw).deleted !== true)
           .map((d) => parsePlanFromDoc(d.id, d.data() as Raw))
-          .filter((p) => WEEKS.includes(p.week))
+          .filter((p) => Boolean(p.week))
         setPlans(rows)
         setSelectedIds(rows.map((p) => `${p.id}|${p.pid}|${p.activity}`))
 
@@ -144,12 +162,12 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
 
   const chosen = useMemo(
     () => plans.filter((p) => weeks.includes(p.week) && selectedIds.includes(`${p.id}|${p.pid}|${p.activity}`)),
-    [plans, selectedIds, mode, from, to, custom],
+    [plans, selectedIds, mode, from, to, custom, availableWeeks],
   )
 
   const summary = useMemo(
     () => buildMonthlyPlanPdfSummary({ plans, chosen, actuals, bkmRecaps, weeks, cutoff }),
-    [plans, chosen, actuals, bkmRecaps, cutoff, mode, from, to, custom],
+    [plans, chosen, actuals, bkmRecaps, cutoff, mode, from, to, custom, availableWeeks],
   )
 
   const visibleWorks = plans.filter(
@@ -167,6 +185,7 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
         weeks,
         summary,
         bkmError,
+        weekConfigs: monthWeeks,
       })
       doc.save(`Monthly-Plan-Actual-${monthKey}-${weeks.join('-')}.pdf`)
     } catch (e) {
@@ -192,7 +211,9 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
         <label className="monthly-pdf-field">
           <span>Week yang dicetak</span>
           <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-            <option value="all">Semua Week (1–4)</option>
+            <option value="all">
+              {availableWeeks.length > 1 ? `Semua Week (${availableWeeks[0]}–${availableWeeks[availableWeeks.length - 1]})` : `Semua Week (${availableWeeks[0] || 'W1'})`}
+            </option>
             <option value="range">Pilih rentang Week</option>
             <option value="custom">Pilih Week tertentu</option>
           </select>
@@ -206,21 +227,21 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
         <div className="monthly-pdf-range-row">
           <label className="monthly-pdf-field">
             <span>Dari</span>
-            <select value={from} onChange={(e) => { setFrom(e.target.value); if (WEEKS.indexOf(e.target.value) > WEEKS.indexOf(to)) setTo(e.target.value) }}>
-              {WEEKS.map((w) => <option key={w}>{w}</option>)}
+            <select value={from} onChange={(e) => { setFrom(e.target.value); if (availableWeeks.indexOf(e.target.value) > availableWeeks.indexOf(to)) setTo(e.target.value) }}>
+              {availableWeeks.map((w) => <option key={w}>{w}</option>)}
             </select>
           </label>
           <label className="monthly-pdf-field">
             <span>Sampai</span>
-            <select value={to} onChange={(e) => { setTo(e.target.value); if (WEEKS.indexOf(e.target.value) < WEEKS.indexOf(from)) setFrom(e.target.value) }}>
-              {WEEKS.map((w) => <option key={w}>{w}</option>)}
+            <select value={to} onChange={(e) => { setTo(e.target.value); if (availableWeeks.indexOf(e.target.value) < availableWeeks.indexOf(from)) setFrom(e.target.value) }}>
+              {availableWeeks.map((w) => <option key={w}>{w}</option>)}
             </select>
           </label>
         </div>
       )}
       {mode === 'custom' && (
         <div className="monthly-pdf-custom-weeks">
-          {WEEKS.map((w) => (
+          {availableWeeks.map((w) => (
             <label key={w} className={'monthly-pdf-week-chip' + (custom.includes(w) ? ' is-selected' : '')}>
               <input type="checkbox" checked={custom.includes(w)} onChange={(e) => setCustom((old) => e.target.checked ? [...old, w] : old.filter((x) => x !== w))} />
               <span>{w}</span>
@@ -229,7 +250,7 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
         </div>
       )}
       <p className="muted monthly-pdf-week-ranges">
-        {weeks.length ? weeks.map((w) => `${w}: ${formatWeekRange(monthKey, w)}`).join('  ·  ') : 'Pilih setidaknya satu Week.'}
+        {weeks.length ? weeks.map((w) => `${w}: ${formatWeekRange(monthKey, w, monthWeeks)}`).join('  ·  ') : 'Pilih setidaknya satu Week.'}
       </p>
       {loading && <p role="status">Memuat data pekerjaan…</p>}
       {error && <p role="alert" className="alert danger">{error}</p>}

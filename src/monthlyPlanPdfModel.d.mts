@@ -156,7 +156,7 @@ export interface MonthlyPlanPdfSummary {
 
 export function formatNumberId(value: number, decimals?: number): string
 export function formatPercentId(actual: number, target: number): string
-export function formatWeekRange(monthKey: string, week: string): string
+export function formatWeekRange(monthKey: string, week: string, weekConfigs?: Array<{ code: string; startDay: number; endDay: number; startDate: string; endDate: string }>, ascii?: boolean): string
 export function normalizeUnitKey(unit: unknown): string
 export function canonicalUnitDisplay(unit: unknown): string
 export function shortUnitLabel(unit: unknown): string

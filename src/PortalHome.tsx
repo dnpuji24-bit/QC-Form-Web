@@ -4,7 +4,8 @@ import { firestoreDb } from './firebase'
 import { canViewAccess } from './accessControl'
 import { loadDraft } from './draftStore'
 import { getPlanDocsWithCache } from './planOfflineReads'
-import { monthDays, weekFromDate } from './planWeek'
+import { monthDays, resolveWeekFromDate, weekFromDate } from './planWeek'
+import { useMonthWeekConfig } from './planWeekStore'
 import { planText as text, planNum as number } from './planInputUtils'
 import { operationalQueuedRecords } from './qcOperationalAdapters'
 import { flushAllExtraOfflineQueues } from './planAndBkmOfflineSync'
@@ -177,6 +178,14 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
   const [hasCultivatorDraft,setHasCultivatorDraft]=useState(false)
   const [pendingCache,setPendingCache]=useState<PendingCache|null>(()=>readPendingCache(user))
   const [unclearRevision,setUnclearRevision]=useState(0)
+  const { weeks: monthWeeks } = useMonthWeekConfig(month)
+
+  useEffect(()=>{
+    if(!monthWeeks.length)return
+    if(!monthWeeks.some(w=>w.code===week)){
+      setWeek(month===todayWit.slice(0,7)?resolveWeekFromDate(todayWit,monthWeeks):monthWeeks[0].code)
+    }
+  },[month,monthWeeks,week,todayWit])
 
   useEffect(()=>{
     const onUnclearChange=()=>setUnclearRevision(v=>v+1)
@@ -374,10 +383,10 @@ export default function PortalHome({user,offline=false,groups,showPlan,showHabit
     {/* 6. Ringkasan Operasional */}
     <div className="home-grid">
       {showPlan&&<section className="home-card home-week">
-        <div className="home-card-heading"><h3>Pencapaian target harian</h3><select aria-label="Week pencapaian" value={week} onChange={event=>setWeek(event.target.value as ReturnType<typeof weekFromDate>)}>
-          <option value="W1">W1 · 1–7</option><option value="W2">W2 · 8–15</option><option value="W3">W3 · 16–22</option><option value="W4">W4 · 23–akhir bulan</option>
+        <div className="home-card-heading"><h3>Pencapaian target harian</h3><select aria-label="Week pencapaian" value={week} onChange={event=>setWeek(event.target.value)}>
+          {monthWeeks.map(w=><option key={w.code} value={w.code}>{w.code} · {w.startDay}–{w.endDay}</option>)}
         </select></div>
-        {planError?<p role="status">Ringkasan Plan gagal dimuat.</p>:period?<Attainment days={days.filter(day=>weekFromDate(day.date)===week)}/>:<p role="status">Memuat Plan dan Aktual…</p>}
+        {planError?<p role="status">Ringkasan Plan gagal dimuat.</p>:period?<Attainment days={days.filter(day=>weekFromDate(day.date,monthWeeks)===week)}/>:<p role="status">Memuat Plan dan Aktual…</p>}
       </section>}
       {showPlan&&<section className="home-card"><div className="home-card-heading"><h3>Kalender Rekap</h3><button type="button" onClick={()=>openCalendar(month+'-01',true)}>Buka kalender <DailyActionIcon name="calendar"/></button></div>
         {period&&<><div className="home-totals"><span>Plan <strong>{ha(days.reduce((sum,day)=>sum+day.plan,0))}</strong></span><span>Aktual <strong>{ha(days.reduce((sum,day)=>sum+day.actual,0))}</strong></span></div>

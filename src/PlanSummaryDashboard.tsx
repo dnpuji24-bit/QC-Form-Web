@@ -5,7 +5,8 @@ import YinYangRefreshButton from './YinYangRefreshButton'
 import MonthlyPlanPdfReport from './MonthlyPlanPdfReport'
 import { exportAllPlanSummary } from './planSummaryExcelExport'
 import { aggregateActivityShares, calculateMonthlyActivityAchievement, type MonthlyAchievementActualRow, type MonthlyActivityAchievement } from './activityAchievement'
-import { monthDays, weekFromDate } from './planWeek'
+import { mergeWeekCodesForMonth, monthDays, weekFromDate } from './planWeek'
+import { useMonthWeekConfig } from './planWeekStore'
 import { witNowParts } from './witTime'
 import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
@@ -454,6 +455,7 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange,
   const[excelBusy,setExcelBusy]=useState(false),[excelProgress,setExcelProgress]=useState(''),[excelMessage,setExcelMessage]=useState('')
   const[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[shift,setShift]=useState('ALL'),[foreman,setForeman]=useState('ALL'),[jobType,setJobType]=useState<JobType>('ALL'),[activityBasis,setActivityBasis]=useState<ActivityBasis>('ACTUAL'),[selectedActivity,setSelectedActivity]=useState<string|null>(null),[paddockFilter,setPaddockFilter]=useState(''),[paddockPage,setPaddockPage]=useState(1),[paddockPageSize,setPaddockPageSize]=useState(50),[paddockHistoryRefreshKey,setPaddockHistoryRefreshKey]=useState(0)
   const monthKey=selectedYear+'-'+selectedMonth
+  const { weeks: monthWeeks } = useMonthWeekConfig(monthKey)
   const loadVersionRef=useRef(0)
   const yearOptions=useMemo(()=>Array.from({length:7},(_,i)=>String(currentYear-4+i)),[currentYear])
   useEffect(()=>{
@@ -538,15 +540,21 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange,
   const shiftOptions=useMemo(()=>[...new Set([...daily.map(x=>x.shift),...actual.map(x=>x.shift)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[daily,actual])
   const foremanOptions=useMemo(()=>[...new Set([...daily.map(x=>x.foreman),...actual.map(x=>x.foreman)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[daily,actual])
 
+  const availableWeeks=useMemo(()=>mergeWeekCodesForMonth(monthWeeks,monthly.map(r=>r.week).filter(Boolean)),[monthWeeks,monthly])
+  useEffect(()=>{
+    if(selectedWeek!=='ALL'&&availableWeeks.length&&!availableWeeks.includes(selectedWeek)){
+      setSelectedWeek('ALL')
+    }
+  },[availableWeeks.join('|'),selectedWeek])
   const activityTypeIndex=useMemo(()=>{const map=new Map<string,string>();masterActivities.forEach(row=>{if(row.type!=='SPRAY'&&row.type!=='FERTILIZER')return;for(const value of [row.description,row.activity]){const key=normalizeActivity(value);if(key&&!map.has(key))map.set(key,row.type)}});return map},[masterActivities])
   const monthlyBaseScope=useMemo(()=>monthly.filter(row=>(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(selectedWeek==='ALL'||row.week===selectedWeek)),[monthly,company,farm,selectedWeek])
-  const dailyBaseScope=useMemo(()=>daily.filter(row=>(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(selectedWeek==='ALL'||weekFromDate(row.date)===selectedWeek)&&(shift==='ALL'||row.shift===shift)&&(foreman==='ALL'||row.foreman===foreman)),[daily,company,farm,selectedWeek,shift,foreman])
-  const actualBaseScope=useMemo(()=>actual.filter(row=>(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(selectedWeek==='ALL'||weekFromDate(row.date)===selectedWeek)&&(shift==='ALL'||row.shift===shift)&&(foreman==='ALL'||row.foreman===foreman)),[actual,company,farm,selectedWeek,shift,foreman])
+  const dailyBaseScope=useMemo(()=>daily.filter(row=>(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(selectedWeek==='ALL'||weekFromDate(row.date,monthWeeks)===selectedWeek)&&(shift==='ALL'||row.shift===shift)&&(foreman==='ALL'||row.foreman===foreman)),[daily,company,farm,selectedWeek,shift,foreman,monthWeeks])
+  const actualBaseScope=useMemo(()=>actual.filter(row=>(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(selectedWeek==='ALL'||weekFromDate(row.date,monthWeeks)===selectedWeek)&&(shift==='ALL'||row.shift===shift)&&(foreman==='ALL'||row.foreman===foreman)),[actual,company,farm,selectedWeek,shift,foreman,monthWeeks])
   const monthlyScope=useMemo(()=>jobType==='ALL'?monthlyBaseScope:monthlyBaseScope.filter(row=>resolveJobType(row.type,row.activity,row.description,activityTypeIndex)===jobType),[monthlyBaseScope,jobType,activityTypeIndex])
   const dailyScope=useMemo(()=>jobType==='ALL'?dailyBaseScope:dailyBaseScope.filter(row=>resolveJobType(row.type,row.activity,'',activityTypeIndex)===jobType),[dailyBaseScope,jobType,activityTypeIndex])
   const actualScope=useMemo(()=>jobType==='ALL'?actualBaseScope:actualBaseScope.filter(row=>resolveJobType(row.type,row.activity,'',activityTypeIndex)===jobType),[actualBaseScope,jobType,activityTypeIndex])
 
-  const selectedDays=useMemo(()=>monthDays(monthKey).filter(date=>selectedWeek==='ALL'||weekFromDate(date)===selectedWeek),[monthKey,selectedWeek])
+  const selectedDays=useMemo(()=>monthDays(monthKey).filter(date=>selectedWeek==='ALL'||weekFromDate(date,monthWeeks)===selectedWeek),[monthKey,selectedWeek,monthWeeks])
   const productivityRows=useMemo<DayProductivity[]>(()=>selectedDays.map(date=>({date,plan:dailyScope.filter(row=>row.date===date).reduce((sum,row)=>sum+row.areaHa,0),actual:actualScope.filter(row=>row.date===date).reduce((sum,row)=>sum+row.actualAreaHa,0)})),[selectedDays,dailyScope,actualScope])
 
   const activeMonthly=useMemo(()=>monthlyScope.filter(row=>!cancelled(row)),[monthlyScope])
@@ -689,7 +697,7 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange,
       <div className="summary-filter-grid summary-filter-grid-main premium-filter-grid">
         <label className="premium-filter-field"><span>Tahun</span><select value={selectedYear} onChange={e=>setSelectedYear(e.target.value)}>{yearOptions.map(year=><option key={year} value={year}>{year}</option>)}</select></label>
         <label className="premium-filter-field"><span>Bulan</span><select value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)}>{MONTHS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="premium-filter-field"><span>Week</span><select value={selectedWeek} onChange={e=>setSelectedWeek(e.target.value)}><option value="ALL">Semua Week</option>{['W1','W2','W3','W4'].map(week=><option key={week} value={week}>{week}</option>)}</select></label>
+        <label className="premium-filter-field"><span>Week</span><select value={selectedWeek} onChange={e=>setSelectedWeek(e.target.value)}><option value="ALL">Semua Week</option>{availableWeeks.map(w=>{const cfg=monthWeeks.find(x=>x.code===w);return <option key={w} value={w}>{cfg?`${w} (${cfg.startDay}–${cfg.endDay})`:w}</option>})}</select></label>
         <label className="premium-filter-field"><span>Company</span><select value={company} onChange={e=>{setCompany(e.target.value);setFarm('ALL')}}><option value="ALL">Semua Company</option>{companies.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
         <label className="premium-filter-field"><span>Farm</span><select value={farm} onChange={e=>setFarm(e.target.value)}><option value="ALL">Semua Farm</option>{farms.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
         <label className="premium-filter-field"><span>Shift</span><select value={shift} onChange={e=>setShift(e.target.value)}><option value="ALL">Semua Shift</option>{shiftOptions.map(x=><option key={x} value={x}>Shift {x}</option>)}</select></label>

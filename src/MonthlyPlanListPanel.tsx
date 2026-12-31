@@ -33,6 +33,8 @@ import { ACTIVITY_COA_COLLECTION, parseCoaActivity, type CoaActivity } from './M
 import { findCatalogForValidation } from './activityCatalogModel'
 import MonthlyActivitySmartSearch from './MonthlyActivitySmartSearch'
 import type { MonthlyActivityChoice } from './monthlyActivitySearch'
+import { compareWeekCodes, getWeekRange, isValidWeekCode, mergeWeekCodesForMonth } from './planWeekCore.mjs'
+import { loadMonthWeekConfig, useMonthWeekConfig } from './planWeekStore'
 
 type Props={user:User;selectedMonth?:string;selectedWeek?:string;compact?:boolean;refreshKey?:number;onSummaryChange?:(summary:{monthTotal:number;filteredCount:number;busy:boolean})=>void;onOpenDailyPlan?:(request:{date:string;monthlyPlanLineId:string;pid:string})=>void;onOpenActualSource?:(request:{monthlyPlanLineId:string;actualReportIds:string[];label:string})=>void}
 type PlanMaterialItem={material:string;dosePerHa:number;unit:string;totalMaterial:number}
@@ -97,13 +99,11 @@ function MonthlyActionIcon({name}:{name:'edit'|'update'|'finish'|'cancel'|'trash
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m6 7 1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg>
 }
 function statusTone(value:string,cancelled=false){if(cancelled)return'cancelled';const status=text(value).toUpperCase();if(status==='DONE')return'done';if(status==='ON PROGRESS')return'progress';if(status==='OVER ACTUAL')return'over';return'planned'}
-function weekDates(monthKey:string,week:string){if(!/^\d{4}-\d{2}$/.test(monthKey))return{start:'',end:''};const[y,m]=monthKey.split('-').map(Number),last=new Date(y,m,0).getDate(),ranges:Record<string,[number,number]>={W1:[1,7],W2:[8,15],W3:[16,22],W4:[23,last]},range=ranges[week]||[1,last];return{start:monthKey+'-'+String(range[0]).padStart(2,'0'),end:monthKey+'-'+String(range[1]).padStart(2,'0')}}
-const EXPORT_WEEKS=['W1','W2','W3','W4'] as const
 function ExcelIcon(){return <svg className="monthly-excel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="3" width="14.5" height="18" rx="2.2" fill="currentColor" opacity=".18"/><path d="M11 6h7v2h-7zm0 4h7v2h-7zm0 4h7v2h-7z" fill="currentColor"/><rect x="2" y="5.5" width="10" height="13" rx="1.8" fill="currentColor"/><path d="m4.6 9 1.45 2.35L7.55 9h1.7l-2.3 3.48L9.4 16H7.62l-1.6-2.46L4.43 16H2.7l2.4-3.52L2.88 9z" fill="#fff"/></svg>}
 async function writerContext(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum aktif. Login ulang lalu coba lagi.');const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_monthly'))throw new Error('Hak akses Edit Monthly Plan belum diberikan.');return{db,username:text(p.username)||appUser.username}}
 
 export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,compact=false,refreshKey=0,onSummaryChange,onOpenDailyPlan,onOpenActualSource}:Props){
-  const defaultExportMonth=selectedMonth||new Date().toISOString().slice(0,7),initialExportWeeks=selectedWeek&&EXPORT_WEEKS.includes(selectedWeek as typeof EXPORT_WEEKS[number])?[selectedWeek]:[...EXPORT_WEEKS]
+  const defaultExportMonth=selectedMonth||new Date().toISOString().slice(0,7)
   const[rows,setRows]=useState<PlanRow[]>([]),[daily,setDaily]=useState<DailyRef[]>([]),[actuals,setActuals]=useState<ActualRef[]>([]),[logs,setLogs]=useState<ImportLog[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const[month,setMonth]=useState('ALL'),[week,setWeek]=useState('ALL'),[company,setCompany]=useState('ALL'),[farm,setFarm]=useState('ALL'),[status,setStatus]=useState('ALL'),[activityFilter,setActivityFilter]=useState('ALL'),[query,setQuery]=useState('')
   const[editMode,setEditMode]=useState<'details'|'progress'|''>(''),[editingId,setEditingId]=useState('')
@@ -117,10 +117,16 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const[activityDrawerOpen,setActivityDrawerOpen]=useState(false)
   const[periodSort,setPeriodSort]=useState<'paddock'|'activity'|'wo'|'recent'>('paddock')
   const[progressManual,setProgressManual]=useState(''),[progressNote,setProgressNote]=useState(''),[expandedDailyPlanId,setExpandedDailyPlanId]=useState('')
-  const[exportOpen,setExportOpen]=useState(false),[exporting,setExporting]=useState(false),[exportFrom,setExportFrom]=useState(defaultExportMonth),[exportTo,setExportTo]=useState(defaultExportMonth),[exportWeeks,setExportWeeks]=useState<string[]>(initialExportWeeks)
+  const[exportOpen,setExportOpen]=useState(false),[exporting,setExporting]=useState(false),[exportFrom,setExportFrom]=useState(defaultExportMonth),[exportTo,setExportTo]=useState(defaultExportMonth),[exportWeeks,setExportWeeks]=useState<string[]>([])
   const[sourceCatalog,setSourceCatalog]=useState<PlanRow[]>([]),[sourceSearchLoaded,setSourceSearchLoaded]=useState(false),[sourceSearchBusy,setSourceSearchBusy]=useState(false)
   const[searchDaily,setSearchDaily]=useState<DailyRef[]>([]),[searchActuals,setSearchActuals]=useState<ActualRef[]>([])
   const isOwner=user.role==='owner',canWrite=canEditAccess(user,'data_plan_monthly')
+  const activeWeekMonth=selectedMonth||(month!=='ALL'?month:defaultExportMonth)
+  const { weeks: activeMonthWeeks } = useMonthWeekConfig(activeWeekMonth)
+  const { weeks: editMonthWeeks } = useMonthWeekConfig(editMonth||activeWeekMonth)
+  const availableFilterWeeks=useMemo(()=>mergeWeekCodesForMonth(activeMonthWeeks,rows.map(r=>r.week).filter(isValidWeekCode)),[activeMonthWeeks,rows])
+  const availableEditWeeks=useMemo(()=>mergeWeekCodesForMonth(editMonthWeeks,editWeek?[editWeek]:[]),[editMonthWeeks,editWeek])
+  const availableExportWeeks=useMemo(()=>mergeWeekCodesForMonth(activeMonthWeeks,[...rows.map(r=>r.week).filter(isValidWeekCode),...exportWeeks]),[activeMonthWeeks,rows,exportWeeks])
 
   async function load(){if(!firestoreDb){setMessage('Firestore belum tersedia.');return}const db=firestoreDb;setSourceSearchLoaded(false);setSourceCatalog([]);setSearchDaily([]);setSearchActuals([]);setBusy(true);const monthFilter=selectedMonth||new Date().toISOString().slice(0,7);setMessage('Memuat Monthly '+monthFilter+'…');try{
     const planSnap=await getDocs(fsQuery(collection(db,'monthly_plans'),where('monthKey','==',monthFilter)))
@@ -465,10 +471,10 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   function openExportDialog(){
     const activeMonth=selectedMonth||new Date().toISOString().slice(0,7)
     setExportFrom(activeMonth);setExportTo(activeMonth)
-    setExportWeeks(selectedWeek&&EXPORT_WEEKS.includes(selectedWeek as typeof EXPORT_WEEKS[number])?[selectedWeek]:[...EXPORT_WEEKS])
+    setExportWeeks(selectedWeek&&selectedWeek!=='ALL'&&availableFilterWeeks.includes(selectedWeek)?[selectedWeek]:[...availableFilterWeeks])
     setExportOpen(true)
   }
-  function toggleExportWeek(value:string){setExportWeeks(current=>current.includes(value)?current.filter(item=>item!==value):EXPORT_WEEKS.filter(item=>[...current,value].includes(item)))}
+  function toggleExportWeek(value:string){setExportWeeks(current=>current.includes(value)?current.filter(item=>item!==value):[...current,value].sort(compareWeekCodes))}
   async function exportMonthlyExcel(){
     if(!firestoreDb){setMessage('Firestore belum tersedia.');return}
     if(!/^\d{4}-\d{2}$/.test(exportFrom)||!/^\d{4}-\d{2}$/.test(exportTo)){setMessage('Rentang bulan export tidak valid.');return}
@@ -477,7 +483,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     setExporting(true);setMessage('Menyiapkan Excel Monthly Plan '+exportFrom+' s.d. '+exportTo+'…')
     try{
       const planSnap=await getDocs(fsQuery(collection(firestoreDb,'monthly_plans'),where('monthKey','>=',exportFrom),where('monthKey','<=',exportTo)))
-      const selectedWeekSet=new Set(exportWeeks),planRows=planSnap.docs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).map(x=>rowFromData(x.id,x.data() as Record<string,unknown>)).filter(row=>selectedWeekSet.has(row.week.toUpperCase())).sort((a,b)=>a.monthKey.localeCompare(b.monthKey)||a.week.localeCompare(b.week,undefined,{numeric:true})||a.planLineId.localeCompare(b.planLineId,undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+      const selectedWeekSet=new Set(exportWeeks),planRows=planSnap.docs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).map(x=>rowFromData(x.id,x.data() as Record<string,unknown>)).filter(row=>selectedWeekSet.has(row.week.toUpperCase())).sort((a,b)=>a.monthKey.localeCompare(b.monthKey)||compareWeekCodes(a.week,b.week)||a.planLineId.localeCompare(b.planLineId,undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
       if(!planRows.length){setMessage('Tidak ada Monthly Plan pada rentang bulan dan Week yang dipilih.');setExportOpen(false);return}
       const ids=[...new Set(planRows.map(row=>row.planLineId).filter(Boolean))],dailyDocs:any[]=[],actualDocs:any[]=[]
       for(let i=0;i<ids.length;i+=30){const part=ids.slice(i,i+30),[d,a]=await Promise.all([getDocs(fsQuery(collection(firestoreDb,'daily_plans'),where('monthlyPlanLineId','in',part))),getDocs(fsQuery(collection(firestoreDb,'daily_reports'),where('monthlyPlanLineId','in',part)))]);dailyDocs.push(...d.docs);actualDocs.push(...a.docs)}
@@ -490,7 +496,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
       sheet['!cols']=headers.map(header=>({wch:/Description|Activity|Variety|Notes|Alasan/i.test(header)?24:/Plan Line|Paddock|Company|Status/i.test(header)?18:Math.min(22,Math.max(11,header.length+2))}))
       sheet['!autofilter']={ref:'A1:'+XLSX.utils.encode_col(headers.length-1)+(exportRows.length+1)}
       XLSX.utils.book_append_sheet(workbook,sheet,'Monthly Plan')
-      const weekLabel=exportWeeks.length===EXPORT_WEEKS.length?'ALL_WEEK':exportWeeks.join('-')
+      const weekLabel=exportWeeks.length===availableExportWeeks.length?'ALL_WEEK':exportWeeks.join('-')
       const fileName='Monthly_Plan_'+exportFrom+'_to_'+exportTo+'_'+weekLabel+'.xlsx'
       XLSX.writeFile(workbook,fileName)
       const workbookBytes=XLSX.write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer
@@ -558,7 +564,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     }
     setBusy(true)
     try{
-      const{db,username}=await writerContext(user),dates=weekDates(editMonth,editWeek),[nextYear,nextMonthNumber]=editMonth.split('-').map(Number),nextMonthLabel=new Date(nextYear,nextMonthNumber-1,1).toLocaleString('id-ID',{month:'short'})
+      const{db,username}=await writerContext(user),dates=getWeekRange(editMonth,editWeek,editMonthWeeks),[nextYear,nextMonthNumber]=editMonth.split('-').map(Number),nextMonthLabel=new Date(nextYear,nextMonthNumber-1,1).toLocaleString('id-ID',{month:'short'})
       const patch:Record<string,unknown>={targetAreaHa:target,year:nextYear,monthNumber:nextMonthNumber,monthKey:editMonth,monthLabel:nextMonthLabel,variety:editVariety,masterVariety:editMasterVariety||editVariety,stage:editStage,farm:editFarm,week:editWeek,startDate:dates.start,endDate:dates.end,notes:editNotes,balanceHa:Math.max(target-editing.systemActualAreaHa,0),calculatedBalanceHa:target-editing.systemActualAreaHa}
       if(hasCascadeChange){
         const res=await executeMonthlyWoCascade({
@@ -645,6 +651,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   async function importMonthlyFromExcel(importedRows:Array<Record<string,unknown>>){
     const{db,username}=await writerContext(user)
     let applied=0,skipped=0
+    const weekConfigsByMonth = new Map<string, Awaited<ReturnType<typeof loadMonthWeekConfig>>>()
     for(const item of importedRows){
       const planLineId=text(item.planLineId)
       const monthKey=text(item.monthKey)
@@ -654,9 +661,12 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
       const activityVal=text(item.activity)
       const targetVal=num(item.targetAreaHa)
       if(!planLineId||!/^\d{4}-\d{2}$/.test(monthKey)||!pidVal||!activityVal||targetVal<=0){skipped++;continue}
+      if(!weekConfigsByMonth.has(monthKey)){
+        weekConfigsByMonth.set(monthKey, await loadMonthWeekConfig(monthKey))
+      }
       const docId=encodeURIComponent(planLineId.replaceAll('/','-')).slice(0,1400)
       const[y,m]=monthKey.split('-').map(Number)
-      const dates=weekDates(monthKey,weekVal)
+      const dates=getWeekRange(monthKey,weekVal,weekConfigsByMonth.get(monthKey)?.weeks)
       const monthLabel=new Date(y,m-1,1).toLocaleString('id-ID',{month:'short'})
       await setDoc(doc(db,'monthly_plans',docId),{
         planLineId,year:y,monthNumber:m,monthKey,monthLabel,week:weekVal,startDate:dates.start,endDate:dates.end,
@@ -676,7 +686,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const exportDialog=exportOpen?createPortal(<div className="monthly-export-backdrop" role="dialog" aria-modal="true" aria-label="Export Monthly Plan ke Excel" onMouseDown={event=>{if(event.target===event.currentTarget&&!exporting)setExportOpen(false)}}><div className="monthly-export-dialog" onMouseDown={event=>event.stopPropagation()}>
     <div className="monthly-export-title"><div className="monthly-export-logo"><ExcelIcon/></div><div><span className="eyebrow">EXPORT MONTHLY PLAN</span><h3>Export ke Excel</h3><p>Pilih rentang bulan dan Week. Data diambil langsung dari Firestore, termasuk Daily, Actual, Balance, dan Status.</p></div><button type="button" className="monthly-export-close" disabled={exporting} onClick={()=>setExportOpen(false)} aria-label="Tutup">×</button></div>
     <div className="monthly-export-range"><label><span>Bulan Mulai</span><input type="month" value={exportFrom} onChange={e=>setExportFrom(e.target.value)}/></label><label><span>Bulan Sampai</span><input type="month" value={exportTo} onChange={e=>setExportTo(e.target.value)}/></label></div>
-    <fieldset className="monthly-export-week-box"><legend>Week yang diexport</legend><div className="monthly-export-weeks">{EXPORT_WEEKS.map(item=><label className={exportWeeks.includes(item)?'selected':''} key={item}><input type="checkbox" checked={exportWeeks.includes(item)} onChange={()=>toggleExportWeek(item)}/><span>{item}</span></label>)}</div><div className="monthly-export-week-actions"><button type="button" onClick={()=>setExportWeeks([...EXPORT_WEEKS])}>Semua Week</button><button type="button" onClick={()=>setExportWeeks([])}>Kosongkan</button></div></fieldset>
+    <fieldset className="monthly-export-week-box"><legend>Week yang diexport</legend><div className="monthly-export-weeks">{availableExportWeeks.map(item=><label className={exportWeeks.includes(item)?'selected':''} key={item}><input type="checkbox" checked={exportWeeks.includes(item)} onChange={()=>toggleExportWeek(item)}/><span>{item}</span></label>)}</div><div className="monthly-export-week-actions"><button type="button" onClick={()=>setExportWeeks([...availableExportWeeks])}>Semua Week</button><button type="button" onClick={()=>setExportWeeks([])}>Kosongkan</button></div></fieldset>
     <div className="monthly-export-note">Rentang bersifat inklusif. Contoh 2026-08 s.d. 2026-10 dengan W2 + W4 akan mengekspor W2 dan W4 dari ketiga bulan tersebut.</div>
     <div className="monthly-export-actions"><button type="button" className="secondary" disabled={exporting} onClick={()=>setExportOpen(false)}>Batal</button><button type="button" className="monthly-excel-confirm" disabled={exporting||!exportWeeks.length} onClick={()=>void exportMonthlyExcel()}><ExcelIcon/>{exporting?'Menyiapkan Excel…':'Export Excel'}</button></div>
   </div></div>,document.body):null
@@ -691,7 +701,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     {editMode==='details'?<>
       <div className="daily-form-group"><div className="daily-form-group-title"><span>01</span><div><strong>Periode, Nomor WO &amp; Target</strong><small>Ubah periode, target luas baris ini, atau Nomor WO tanpa memutus Plan ID dan PID.</small></div></div><div className="plan-grid monthly-edit-period-grid">
         <label><span>Bulan</span><input type="month" value={editMonth} onChange={e=>setEditMonth(e.target.value)}/></label>
-        <label><span>Week</span><select value={editWeek} onChange={e=>setEditWeek(e.target.value)}>{['W1','W2','W3','W4'].map(x=><option key={x}>{x}</option>)}</select></label>
+        <label><span>Week</span><select value={editWeek} onChange={e=>setEditWeek(e.target.value)}>{availableEditWeeks.map(x=>{const cfg=editMonthWeeks.find(item=>item.code===x);return <option key={x} value={x}>{cfg?`${x} (${cfg.startDay}–${cfg.endDay})`:x}</option>})}</select></label>
         <label><span>Target Luas (Ha)</span><input type="number" min="0.0001" step="0.0001" value={editTarget} onChange={e=>setEditTarget(e.target.value)}/></label>
         <label><span>Nomor WO</span><input aria-label="Edit Nomor WO" value={editWo} onChange={e=>setEditWo(e.target.value.toUpperCase())} placeholder="Contoh: WO_931" maxLength={80} autoComplete="off"/></label>
       </div></div>
@@ -1009,7 +1019,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     {message&&<div className="alert" style={{whiteSpace:'pre-line'}}>{message}</div>}
     <div className="panel premium-filter-panel compact-filter-panel" style={{marginTop:18}}><div className="premium-filter-grid filter-grid-auto">
       <label className="premium-filter-field"><span>Bulan</span><select value={month} onChange={e=>setMonth(e.target.value)}><option value="ALL">Semua Bulan</option>{months.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
-      <label className="premium-filter-field"><span>Week</span><select value={week} onChange={e=>setWeek(e.target.value)}><option value="ALL">Semua Week</option>{['W1','W2','W3','W4'].map(x=><option key={x}>{x}</option>)}</select></label>
+      <label className="premium-filter-field"><span>Week</span><select value={week} onChange={e=>setWeek(e.target.value)}><option value="ALL">Semua Week</option>{availableFilterWeeks.map(x=>{const cfg=activeMonthWeeks.find(item=>item.code===x);return <option key={x} value={x}>{cfg?`${x} (${cfg.startDay}–${cfg.endDay})`:x}</option>})}</select></label>
       <label className="premium-filter-field"><span>Company</span><select value={company} onChange={e=>{setCompany(e.target.value);setFarm('ALL')}}><option value="ALL">Semua Company</option>{companies.map(x=><option key={x}>{x}</option>)}</select></label>
       <label className="premium-filter-field"><span>Farm</span><select value={farm} onChange={e=>setFarm(e.target.value)}><option value="ALL">Semua Farm</option>{farms.map(x=><option key={x}>{x}</option>)}</select></label><label className="premium-filter-field"><span>Activity</span><select value={activityFilter} onChange={e=>setActivityFilter(e.target.value)}><option value="ALL">Semua Activity</option>{activitySummary.map(item=><option key={item.activity} value={item.activity}>{item.activity} ({item.count})</option>)}</select></label>
       <label className="premium-filter-field"><span>Status Sistem</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="ALL">Semua Status</option>{statuses.map(x=><option key={x}>{x}</option>)}</select></label>
