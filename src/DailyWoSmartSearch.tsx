@@ -4,9 +4,10 @@ import './activity-catalog-smartsearch.css'
 
 type Props={
   value:string;selectedId:string;rows:DailyWoChoice[];loading?:boolean;disabled?:boolean
+  activeDate?:string;outOfRangeCount?:number
   onQuery:(value:string)=>void;onSelect:(row:DailyWoChoice)=>void;onClear:()=>void
 }
-export default function DailyWoSmartSearch({value,selectedId,rows,loading=false,disabled=false,onQuery,onSelect,onClear}:Props){
+export default function DailyWoSmartSearch({value,selectedId,rows,loading=false,disabled=false,activeDate,outOfRangeCount=0,onQuery,onSelect,onClear}:Props){
   const id=useId().replace(/:/g,'')
   const ref=useRef<HTMLDivElement>(null)
   const input=useRef<HTMLInputElement>(null)
@@ -45,9 +46,9 @@ export default function DailyWoSmartSearch({value,selectedId,rows,loading=false,
           onPointerDown={e=>e.preventDefault()} onMouseEnter={()=>setIndex(i)} onClick={()=>choose(row)}>
           <span className="activity-smartsearch-title">WO {row.woNumber} · {row.pid}</span>
           <span className="activity-smartsearch-meta">{row.description||row.activity} · {row.department||'-'}</span>
-          <span className="activity-smartsearch-meta">Operation {row.operationCode||'-'} · CoA {row.coaCode||'-'} · Rencana Shift {row.plannedShift==='ALL'?'Semua Shift':row.plannedShift||'-'} · {row.monthKey}/{row.week} · Plan ID {row.planLineId}{row.plannedDate?' · Tgl '+row.plannedDate:''}</span>
+          <span className="activity-smartsearch-meta">Operation {row.operationCode||'-'} · CoA {row.coaCode||'-'} · Rencana Shift {row.plannedShift==='ALL'?'Semua Shift':row.plannedShift||'-'} · {row.monthKey}/{row.week}{row.startDate&&row.endDate?` · ${row.startDate} s.d. ${row.endDate}`:''} · Plan ID {row.planLineId}{row.plannedDate?' · Tgl '+row.plannedDate:''}</span>
         </button>)}
-        {!matches.length&&<div className="activity-smartsearch-empty">{loading?'Mencari WO lintas bulan di Firestore…':normalizeWo(value).length<2?'Ketik minimal 2 karakter atau pilih WO periode saat ini.':'WO tidak ditemukan / tidak aktif. Periksa nomor atau refresh.'}</div>}
+        {!matches.length&&<div className="activity-smartsearch-empty">{loading?'Mencari WO lintas bulan di Firestore…':outOfRangeCount>0?`Ditemukan ${outOfRangeCount} WO cocok, tetapi di luar rentang tanggal Monthly Plan untuk tanggal ${activeDate||'terpilih'}. Ubah tanggal Daily Plan sesuai Week Monthly Plan.`:normalizeWo(value).length<2?'Ketik minimal 2 karakter atau pilih WO periode saat ini.':'WO tidak ditemukan / tidak aktif. Periksa nomor atau refresh.'}</div>}
       </div>}
     </div>
   </div>

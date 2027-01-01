@@ -1142,3 +1142,62 @@ html[data-contrast="high"] .plan-status.plan-status--bkm {
   color: #ffffff !important;
   border: 2px solid #000000 !important;
 }
+
+/* --- Daily Plan: Monthly Plan Date Range Guard Indicators --- */
+.daily-range-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  background: #eefaf3;
+  color: #065f46;
+  border: 1px solid rgba(4, 102, 69, 0.24);
+}
+
+.daily-range-error-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid rgba(185, 28, 28, 0.3);
+}
+
+.daily-range-review-alert {
+  margin: 0 0 12px;
+  border: 1px solid rgba(185, 28, 28, 0.38);
+  background: #fef2f2;
+  color: #991b1b;
+  font-weight: 700;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-range-scope-badge {
+  background: rgba(24, 72, 54, 0.88) !important;
+  color: #d8f5e5 !important;
+  border-color: rgba(124, 226, 176, 0.42) !important;
+}
+
+.plan-scene[data-plan-scene="2"] .daily-range-error-chip,
+.plan-scene[data-plan-scene="2"] .daily-range-review-alert {
+  background: rgba(112, 34, 44, 0.88) !important;
+  color: #ffe2e5 !important;
+  border-color: rgba(248, 165, 174, 0.5) !important;
+}
+
+html[data-contrast="high"] .daily-range-scope-badge,
+html[data-contrast="high"] .daily-range-error-chip,
+html[data-contrast="high"] .daily-range-review-alert {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+}
+

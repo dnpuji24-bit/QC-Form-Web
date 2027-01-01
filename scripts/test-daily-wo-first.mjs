@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {dailyWoSnapshot,normalizeWo,searchDailyWo,shiftIsCrossOver} from '../src/dailyWoPlanning.ts'
+import {
+  dailyWoSnapshot,
+  formatMonthlyDateRange,
+  intersectMonthlyDateRanges,
+  isDateWithinMonthlyRange,
+  normalizeWo,
+  resolveMonthlyPlanDateRange,
+  searchDailyWo,
+  shiftIsCrossOver,
+} from '../src/dailyWoPlanning.ts'
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 const entry=read('src/DailyPlanWebEntryPanel.tsx')
@@ -80,3 +89,69 @@ test('Saved Daily / WhatsApp display WO without breaking historical Daily cards'
 })
 
 test('WO repeated results can be distinguished by Monthly Plan ID and optional scheduled date',()=>{const picker=read('src/DailyWoSmartSearch.tsx');assert.match(picker,/Plan ID \{row\.planLineId\}/);assert.match(picker,/row\.plannedDate/);assert.match(entry,/plannedDate:planText\(r\.plannedDate\)/)})
+
+test('Daily Plan date restriction honors stored startDate/endDate inclusive bounds',()=>{
+  const row={monthKey:'2026-12',week:'W2',startDate:'2026-12-08',endDate:'2026-12-15',plannedDate:'2026-12-10'}
+  assert.deepEqual(resolveMonthlyPlanDateRange(row),{start:'2026-12-08',end:'2026-12-15'})
+  assert.equal(formatMonthlyDateRange(resolveMonthlyPlanDateRange(row)),'2026-12-08 s.d. 2026-12-15')
+  assert.equal(isDateWithinMonthlyRange('2026-12-08',row),true)
+  assert.equal(isDateWithinMonthlyRange('2026-12-12',row),true)
+  assert.equal(isDateWithinMonthlyRange('2026-12-15',row),true)
+  assert.equal(isDateWithinMonthlyRange('2026-12-07',row),false)
+  assert.equal(isDateWithinMonthlyRange('2026-12-16',row),false)
+  assert.equal(isDateWithinMonthlyRange('2027-01-10',row),false)
+  assert.equal(isDateWithinMonthlyRange('',row),false)
+  assert.equal(isDateWithinMonthlyRange('invalid-date',row),false)
+})
+
+test('Daily Plan date restriction falls back to monthKey/week (default & custom 5-week configs)',()=>{
+  const defaultRow={monthKey:'2026-11',week:'W3'}
+  assert.deepEqual(resolveMonthlyPlanDateRange(defaultRow),{start:'2026-11-16',end:'2026-11-22'})
+  assert.equal(isDateWithinMonthlyRange('2026-11-16',defaultRow),true)
+  assert.equal(isDateWithinMonthlyRange('2026-11-22',defaultRow),true)
+  assert.equal(isDateWithinMonthlyRange('2026-11-23',defaultRow),false)
+
+  const customWeeks=[
+    {code:'W1',startDay:1,endDay:6,startDate:'2026-11-01',endDate:'2026-11-06'},
+    {code:'W2',startDay:7,endDay:13,startDate:'2026-11-07',endDate:'2026-11-13'},
+    {code:'W3',startDay:14,endDay:20,startDate:'2026-11-14',endDate:'2026-11-20'},
+    {code:'W4',startDay:21,endDay:26,startDate:'2026-11-21',endDate:'2026-11-26'},
+    {code:'W5',startDay:27,endDay:30,startDate:'2026-11-27',endDate:'2026-11-30'},
+  ]
+  const w5Row={monthKey:'2026-11',week:'W5'}
+  assert.deepEqual(resolveMonthlyPlanDateRange(w5Row,customWeeks),{start:'2026-11-27',end:'2026-11-30'})
+  assert.equal(isDateWithinMonthlyRange('2026-11-26',w5Row,customWeeks),false)
+  assert.equal(isDateWithinMonthlyRange('2026-11-28',w5Row,customWeeks),true)
+
+  assert.deepEqual(
+    intersectMonthlyDateRanges([
+      {start:'2026-11-01',end:'2026-11-15'},
+      {start:'2026-11-10',end:'2026-11-20'},
+    ]),
+    {start:'2026-11-10',end:'2026-11-15'},
+  )
+  assert.equal(
+    intersectMonthlyDateRanges([
+      {start:'2026-11-01',end:'2026-11-07'},
+      {start:'2026-11-08',end:'2026-11-15'},
+    ]),
+    null,
+  )
+})
+
+test('DailyPlanWebEntryPanel and DailyWoSmartSearch enforce Monthly Plan Week date range',()=>{
+  assert.ok((entry.match(/startDate:planText\(r\.startDate\),endDate:planText\(r\.endDate\)/g)||[]).length>=4)
+  assert.match(entry,/const selectableMonthly=useMemo\(\(\)=>openMonthly\.filter\(row=>monthlyInDailyRange\(row,state\.date\)\)/)
+  assert.match(entry,/if\(!monthlyInDailyRange\(monthlyRow,state\.date\)\)/)
+  assert.match(entry,/if\(matched&&!monthlyInDailyRange\(matched,state\.date\)\)/)
+  assert.match(entry,/const outOfRangePid=info\.pids\.find\(p=>info\.work\.sourceType==='MONTHLY'&&p\.selected&&!monthlyInDailyRange\(p\.selected,state\.date\)\)/)
+  assert.match(entry,/daily-range-scope-badge/)
+  assert.match(entry,/daily-range-review-alert/)
+  assert.match(picker,/outOfRangeCount>0/)
+  assert.match(picker,/di luar rentang tanggal Monthly Plan/)
+  const css=read('src/daily-actual-plan-modern.css')
+  assert.doesNotMatch(css,/@media\s*\(\s*max-width:/)
+  assert.match(css,/\.daily-range-scope-badge/)
+  assert.match(css,/\.daily-range-error-chip/)
+})
+
