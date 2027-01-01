@@ -20,6 +20,11 @@ import {
   assertSchemaRoundTrip,
   SCHEMA_MATERIAL_WITHDRAWAL,
 } from '../src/excelExchangeCore.mjs'
+import {
+  getDefaultWithdrawalPeriod,
+  resolveMonthlyPlanKeysForWithdrawal,
+  resolveWithdrawalPeriodRange,
+} from '../src/materialWithdrawalPeriod.mjs'
 
 const readRepo = rel => readFileSync(new URL('../' + rel, import.meta.url), 'utf8')
 
@@ -505,9 +510,12 @@ test('Permission catalog, Firestore rules, navigation, and portal wiring are com
   assert.match(cssSrc, /\.mw-sheet-wrap\s*\{[\s\S]*overflow-x:\s*auto/)
 })
 
-test('MaterialWithdrawalWorkspace reads daily_reports filtered by sourceOrigin BKM and never reads qc_records', () => {
+test('MaterialWithdrawalWorkspace reads daily_reports filtered by sourceOrigin BKM and date bounds, and never reads qc_records', () => {
   const wsSrc = readRepo('src/MaterialWithdrawalWorkspace.tsx')
-  assert.match(wsSrc, /query\(collection\(db,\s*'daily_reports'\),\s*where\('sourceOrigin',\s*'==',\s*'BKM'\)\)/)
+  assert.match(wsSrc, /where\('sourceOrigin',\s*'==',\s*'BKM'\)/)
+  assert.match(wsSrc, /where\('date',\s*'>=',\s*targetRange\.bkmFromDate\)/)
+  assert.match(wsSrc, /where\('date',\s*'<=',\s*targetRange\.bkmToDate\)/)
+  assert.match(wsSrc, /query\(collection\(db,\s*'daily_reports'\),\s*\.\.\.bkmConstraints\)/)
   assert.doesNotMatch(wsSrc, /'qc_records'/)
   assert.doesNotMatch(wsSrc, /reconcileWithdrawalWithQc/)
 })
@@ -560,4 +568,65 @@ test('Pengambilan Material keeps headers sticky on list table, Excel input grid,
   assert.match(mobileCss, /@media \(max-width:\s*799px\)[\s\S]*\.material-withdrawal-workspace \.mw-table-wrap\s*\{[\s\S]*max-height:/)
   assert.match(mobileCss, /@media \(max-width:\s*799px\)[\s\S]*\.material-withdrawal-workspace \.mw-sheet-wrap\s*\{[\s\S]*max-height:/)
   assert.match(sidebarCss, /html,\s*body,\s*#root\s*\{[\s\S]*overflow-x:\s*clip/)
+})
+
+test('materialWithdrawalPeriod resolves WIT default month/year, leap Feb, full year, ALL, and cross-year monthly_plans keys', () => {
+  assert.deepEqual(getDefaultWithdrawalPeriod('2027-01-01'), { year: '2027', month: '01' })
+
+  const jan = resolveWithdrawalPeriodRange({ year: '2027', month: '01' })
+  assert.equal(jan.fromDate, '2027-01-01')
+  assert.equal(jan.toDate, '2027-01-31')
+  assert.equal(jan.bkmFromDate, '2027-01-01')
+  assert.equal(jan.bkmToDate, '2027-02-14')
+  assert.equal(jan.monthKey, '2027-01')
+  assert.equal(jan.prevMonthKey, '2026-12')
+  assert.equal(jan.cacheKeySuffix, '2027-01')
+  assert.equal(jan.label, 'Januari 2027')
+
+  const febLeap = resolveWithdrawalPeriodRange({ year: '2024', month: '02' })
+  assert.equal(febLeap.fromDate, '2024-02-01')
+  assert.equal(febLeap.toDate, '2024-02-29')
+  assert.equal(febLeap.bkmToDate, '2024-03-14')
+
+  const fullYear = resolveWithdrawalPeriodRange({ year: '2026', month: 'ALL' })
+  assert.equal(fullYear.fromDate, '2026-01-01')
+  assert.equal(fullYear.toDate, '2026-12-31')
+  assert.equal(fullYear.bkmToDate, '2027-01-14')
+  assert.equal(fullYear.cacheKeySuffix, '2026-ALL')
+
+  const all = resolveWithdrawalPeriodRange({ year: 'ALL', month: 'ALL' })
+  assert.equal(all.fromDate, null)
+  assert.equal(all.toDate, null)
+  assert.equal(all.bkmFromDate, null)
+  assert.equal(all.bkmToDate, null)
+  assert.equal(all.cacheKeySuffix, 'ALL')
+  assert.equal(all.label, 'Semua Periode')
+
+  assert.deepEqual(
+    resolveMonthlyPlanKeysForWithdrawal({ year: '2027', month: '01' }, '2027-01-01'),
+    ['2027-01', '2026-12'],
+  )
+  assert.deepEqual(
+    resolveMonthlyPlanKeysForWithdrawal({ year: 'ALL', month: 'ALL' }, '2027-01-15', ['2026-12', '2026-11']),
+    ['2027-01', '2026-12', '2026-11'],
+  )
+})
+
+test('Pengambilan Material scopes material_withdrawals by tanggal and lazy-loads month-scoped monthly_plans only on form tab', () => {
+  const fsSrc = readRepo('src/materialWithdrawalFirestore.ts')
+  assert.match(fsSrc, /where\('tanggal',\s*'>=',\s*options\.fromDate\)/)
+  assert.match(fsSrc, /where\('tanggal',\s*'<=',\s*options\.toDate\)/)
+
+  const wsSrc = readRepo('src/MaterialWithdrawalWorkspace.tsx')
+  assert.doesNotMatch(wsSrc, /query\(collection\(db,\s*'monthly_plans'\)\)/)
+  assert.match(wsSrc, /if \(tab !== 'form' \|\| !firestoreDb \|\| !formPlanMonthsKey\) return/)
+  assert.match(wsSrc, /query\(collection\(db,\s*'monthly_plans'\),\s*where\('monthKey',\s*'in',\s*monthKeys\)\)/)
+  assert.match(wsSrc, /aria-label="Filter Bulan"/)
+  assert.match(wsSrc, /aria-label="Filter Tahun"/)
+  assert.match(wsSrc, /Bulan Ini/)
+  assert.doesNotMatch(wsSrc, /mw-sheet-subrow/)
+  assert.doesNotMatch(wsSrc, /mw-wo-pids-inline/)
+  assert.match(wsSrc, /<datalist id="mw-wo-list">/)
+  assert.match(wsSrc, /mw-wo-pids-/)
+  assert.match(wsSrc, /handleRowLocationChange/)
 })

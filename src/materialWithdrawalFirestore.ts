@@ -11,7 +11,9 @@ import {
   query,
   serverTimestamp,
   updateDoc,
+  where,
   writeBatch,
+  type QueryConstraint,
 } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import { loadCollectionOfflineAware } from './firestoreOfflineRead'
@@ -84,13 +86,20 @@ function parseWithdrawalDoc(id: string, raw: Record<string, unknown>): MaterialW
   }
 }
 
-export async function loadMaterialWithdrawalsWithMeta(): Promise<{
+export async function loadMaterialWithdrawalsWithMeta(options?: {
+  fromDate?: string | null
+  toDate?: string | null
+  cacheKeySuffix?: string
+}): Promise<{
   items: MaterialWithdrawalDoc[]
   freshness: OfflineFreshnessInfo
 }> {
+  const cacheKey = options?.cacheKeySuffix
+    ? `${MATERIAL_WITHDRAWAL_CACHE_KEY}:${options.cacheKeySuffix}`
+    : MATERIAL_WITHDRAWAL_CACHE_KEY
   const db = firestoreDb
   if (!db) {
-    const cached = readOfflineCache<MaterialWithdrawalDoc[]>(MATERIAL_WITHDRAWAL_CACHE_KEY)
+    const cached = readOfflineCache<MaterialWithdrawalDoc[]>(cacheKey)
     const items = (Array.isArray(cached?.data) ? cached.data : []).filter(row => !row.deleted)
     return {
       items,
@@ -101,9 +110,14 @@ export async function loadMaterialWithdrawalsWithMeta(): Promise<{
       }),
     }
   }
+  const constraints: QueryConstraint[] = []
+  if (options?.fromDate) constraints.push(where('tanggal', '>=', options.fromDate))
+  if (options?.toDate) constraints.push(where('tanggal', '<=', options.toDate))
   const result = await loadCollectionOfflineAware<MaterialWithdrawalDoc>(
-    query(collection(db, MATERIAL_WITHDRAWAL_COLLECTION)),
-    MATERIAL_WITHDRAWAL_CACHE_KEY,
+    constraints.length
+      ? query(collection(db, MATERIAL_WITHDRAWAL_COLLECTION), ...constraints)
+      : query(collection(db, MATERIAL_WITHDRAWAL_COLLECTION)),
+    cacheKey,
     parseWithdrawalDoc,
   )
   const active = result.items

@@ -1093,6 +1093,39 @@
     gap: 8px;
   }
 
+  .material-withdrawal-workspace .mw-period-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .material-withdrawal-workspace .mw-period-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 7px;
+  }
+
+  .material-withdrawal-workspace .mw-period-field {
+    min-width: 0;
+  }
+
+  .material-withdrawal-workspace .mw-period-field select,
+  .material-withdrawal-workspace .mw-period-field .ux-glass-trigger {
+    min-height: 38px;
+  }
+
+  .material-withdrawal-workspace .mw-period-today-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 38px;
+  }
+
+  .material-withdrawal-workspace .mw-period-meta {
+    padding-bottom: 0;
+  }
+
   .material-withdrawal-workspace .mw-filter-grid,
   .material-withdrawal-workspace .mw-quickfill-grid,
   .material-withdrawal-workspace .mw-header-grid,

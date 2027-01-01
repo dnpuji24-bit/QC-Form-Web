@@ -9,8 +9,8 @@
  * - Lokasi diambil dari Master Paddock, tetapi mendukung ketik manual (otomatis ditandai Luar Paddock).
  * - Hak akses dikendalikan per peran melalui izin `data_material_withdrawal`.
  */
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { collection, query, where } from 'firebase/firestore'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { collection, query, where, type QueryConstraint } from 'firebase/firestore'
 import { canEditAccess } from './accessControl'
 import { firestoreDb } from './firebase'
 import { loadCollectionOfflineAware } from './firestoreOfflineRead'
@@ -64,6 +64,13 @@ import {
 import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
 import type { User } from './types'
 import { witToday } from './witTime.mjs'
+import {
+  MONTH_OPTIONS_ID,
+  buildWithdrawalYearOptions,
+  getDefaultWithdrawalPeriod,
+  resolveMonthlyPlanKeysForWithdrawal,
+  resolveWithdrawalPeriodRange,
+} from './materialWithdrawalPeriod.mjs'
 
 type Tab = 'list' | 'form' | 'excel'
 
@@ -144,7 +151,20 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
   const [masterPaddocks, setMasterPaddocks] = useState<string[]>([])
   const [monthlyPlans, setMonthlyPlans] = useState<MonthlyPlanWoOption[]>([])
 
-  // Filters
+  // Period (server-side read scope) & filters
+  const todayWit = witToday()
+  const defaultPeriod = useMemo(() => getDefaultWithdrawalPeriod(todayWit), [todayWit])
+  const [periodYear, setPeriodYear] = useState<string>(() => getDefaultWithdrawalPeriod(witToday()).year)
+  const [periodMonth, setPeriodMonth] = useState<string>(() => getDefaultWithdrawalPeriod(witToday()).month)
+  const periodRange = useMemo(
+    () => resolveWithdrawalPeriodRange({ year: periodYear, month: periodMonth }),
+    [periodYear, periodMonth],
+  )
+  const yearOptions = useMemo(
+    () => buildWithdrawalYearOptions(Number(defaultPeriod.year)),
+    [defaultPeriod.year],
+  )
+  const isCurrentPeriod = periodYear === defaultPeriod.year && periodMonth === defaultPeriod.month
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 200)
   const [statusFilter, setStatusFilter] = useState<'ALL' | MaterialWithdrawalStatus>('ALL')
@@ -174,20 +194,34 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
 
   // Direct Template (.ods/.xlsx) import state
   const templateFileRef = useRef<HTMLInputElement>(null)
+  const loadedPlanMonthsKeyRef = useRef('')
   const [templateImportResult, setTemplateImportResult] = useState<WithdrawalImportParseResult | null>(null)
   const [templateImportName, setTemplateImportName] = useState('')
 
-  async function loadAll(statusNote = '') {
+  const formPlanMonthsKey = useMemo(
+    () => resolveMonthlyPlanKeysForWithdrawal({ year: periodYear, month: periodMonth }, todayWit, [quickDate.slice(0, 7)]).join(','),
+    [periodYear, periodMonth, todayWit, quickDate],
+  )
+
+  async function loadAll(statusNote = '', overridePeriod?: { year: string; month: string }) {
     setLoading(true)
     setError('')
     try {
       const db = firestoreDb
-      const [withdrawalRes, bkmRes, matRes, actRes, padRes, mpRes] = await Promise.all([
-        loadMaterialWithdrawalsWithMeta(),
+      const targetRange = resolveWithdrawalPeriodRange(overridePeriod ?? { year: periodYear, month: periodMonth })
+      const bkmConstraints: QueryConstraint[] = [where('sourceOrigin', '==', 'BKM')]
+      if (targetRange.bkmFromDate) bkmConstraints.push(where('date', '>=', targetRange.bkmFromDate))
+      if (targetRange.bkmToDate) bkmConstraints.push(where('date', '<=', targetRange.bkmToDate))
+      const [withdrawalRes, bkmRes, matRes, actRes, padRes] = await Promise.all([
+        loadMaterialWithdrawalsWithMeta({
+          fromDate: targetRange.fromDate,
+          toDate: targetRange.toDate,
+          cacheKeySuffix: targetRange.cacheKeySuffix,
+        }),
         db
           ? loadCollectionOfflineAware<Record<string, unknown>>(
-              query(collection(db, 'daily_reports'), where('sourceOrigin', '==', 'BKM')),
-              'mw_bkm_actual_records_v1',
+              query(collection(db, 'daily_reports'), ...bkmConstraints),
+              `mw_bkm_actual_records_v1:${targetRange.cacheKeySuffix}`,
               (id, raw) => ({ ...raw, id }),
             )
           : Promise.resolve({ items: [] as Array<Record<string, unknown>> }),
@@ -228,21 +262,6 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
               items: docs.map(d => cleanText(d.data.pid || d.data.paddock || d.id)).filter(Boolean),
             }))
           : Promise.resolve({ items: [] as string[] }),
-        db
-          ? loadCollectionOfflineAware<MonthlyPlanWoOption>(
-              query(collection(db, 'monthly_plans')),
-              'mw_monthly_plans_v1',
-              (id, raw) => ({
-                id,
-                woNumber: cleanText(raw.woNumber),
-                pid: cleanText(raw.pid),
-                activity: cleanText(raw.activity),
-                description: cleanText(raw.description),
-                targetAreaHa: roundQty(raw.targetAreaHa),
-                monthKey: cleanText(raw.monthKey),
-              }),
-            )
-          : Promise.resolve({ items: [] as MonthlyPlanWoOption[] }),
       ])
 
       setWithdrawals(withdrawalRes.items)
@@ -261,11 +280,6 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
       setMasterPaddocks(
         Array.from(new Set(padRes.items.filter(Boolean))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       )
-      setMonthlyPlans(
-        mpRes.items
-          .filter(p => p.woNumber)
-          .sort((a, b) => b.monthKey.localeCompare(a.monthKey) || a.woNumber.localeCompare(b.woNumber)),
-      )
       if (statusNote) setMessage(statusNote)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Pengambilan Material.')
@@ -276,7 +290,42 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
 
   useEffect(() => {
     void loadAll()
-  }, [])
+  }, [periodYear, periodMonth])
+
+  useEffect(() => {
+    if (tab !== 'form' || !firestoreDb || !formPlanMonthsKey) return
+    if (loadedPlanMonthsKeyRef.current === formPlanMonthsKey) return
+    const db = firestoreDb
+    const monthKeys = formPlanMonthsKey.split(',').filter(Boolean)
+    if (!monthKeys.length) return
+    let cancelled = false
+    void loadCollectionOfflineAware<MonthlyPlanWoOption>(
+      query(collection(db, 'monthly_plans'), where('monthKey', 'in', monthKeys)),
+      `mw_monthly_plans_v2:${formPlanMonthsKey}`,
+      (id, raw) => ({
+        id,
+        woNumber: cleanText(raw.woNumber),
+        pid: cleanText(raw.pid),
+        activity: cleanText(raw.activity),
+        description: cleanText(raw.description),
+        targetAreaHa: roundQty(raw.targetAreaHa),
+        monthKey: cleanText(raw.monthKey),
+      }),
+    )
+      .then(res => {
+        if (cancelled) return
+        loadedPlanMonthsKeyRef.current = formPlanMonthsKey
+        setMonthlyPlans(
+          res.items
+            .filter(p => p.woNumber)
+            .sort((a, b) => b.monthKey.localeCompare(a.monthKey) || a.woNumber.localeCompare(b.woNumber)),
+        )
+      })
+      .catch(() => {
+        // Keep manual WO / Paddock input usable even if Monthly Plan suggestions fail
+      })
+    return () => { cancelled = true }
+  }, [tab, formPlanMonthsKey])
 
   const materialByNormName = useMemo(() => {
     const map = new Map<string, MasterMaterialOption>()
@@ -406,7 +455,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
           next.luasPlan = mp.targetAreaHa
         }
       } else if (matches.length > 1) {
-        // 1 WO covers multiple PIDs: auto-fill Aktivitas, let user pick PID chip or type manually
+        // 1 WO covers multiple PIDs: auto-fill Aktivitas, user selects PID via smart-search dropdown or types manually
         const firstAct = matches[0].activity || matches[0].description
         if (firstAct) next.aktivitas = firstAct
         const currentPidHit = matches.find(m => normalizeKeyText(m.pid) === normalizeKeyText(row.lokasi))
@@ -418,71 +467,18 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     }))
   }
 
-  function applyWoPidToRow(index: number, mp: MonthlyPlanWoOption) {
-    setItemRows(prev => prev.map((row, i) => (
-      i !== index
-        ? row
-        : {
-            ...row,
-            lokasi: mp.pid,
-            aktivitas: mp.activity || mp.description || row.aktivitas,
-            luasPlan: mp.targetAreaHa > 0 ? mp.targetAreaHa : row.luasPlan,
-          }
-    )))
-  }
-
-  function expandAllPidsForRowWo(index: number) {
-    const source = itemRows[index]
-    if (!source) return
-    const matches = monthlyPlansByWo.get(normalizeKeyText(source.nomorWo)) || []
-    if (matches.length < 2) return
-    const existingPidsForSameWoAndMat = new Set(
-      itemRows
-        .filter(r =>
-          normalizeKeyText(r.nomorWo) === normalizeKeyText(source.nomorWo)
-          && normalizeKeyText(r.namaMaterial) === normalizeKeyText(source.namaMaterial),
-        )
-        .map(r => normalizeKeyText(r.lokasi))
-        .filter(Boolean),
-    )
-    const missing = matches.filter(mp => !existingPidsForSameWoAndMat.has(normalizeKeyText(mp.pid)))
-    if (!missing.length) return
-
-    setItemRows(prev => {
-      const next = [...prev]
-      let cursor = index
-      // If current row has empty lokasi, fill the first missing PID into the current row itself
-      const toAppend = [...missing]
-      if (!cleanText(source.lokasi) && toAppend.length > 0) {
-        const firstMp = toAppend.shift()!
-        next[index] = {
-          ...source,
-          lokasi: firstMp.pid,
-          aktivitas: firstMp.activity || firstMp.description || source.aktivitas,
-          luasPlan: firstMp.targetAreaHa > 0 ? firstMp.targetAreaHa : source.luasPlan,
-        }
-      }
-      for (const mp of toAppend) {
-        cursor++
-        next.splice(cursor, 0, {
-          tanggal: source.tanggal || quickDate || headerForm.tanggal,
-          noYonyouReqF1: source.noYonyouReqF1 || quickYonyou || headerForm.noYonyouReqF1,
-          nomorWo: source.nomorWo,
-          lokasi: mp.pid,
-          aktivitas: mp.activity || mp.description || source.aktivitas,
-          luasPlan: mp.targetAreaHa > 0 ? mp.targetAreaHa : '',
-          namaMaterial: source.namaMaterial,
-          materialId: source.materialId,
-          kemasan: source.kemasan,
-          uom: source.uom,
-          qtyRequest: '',
-          qtyDiambil: '',
-          status: source.status || headerForm.status,
-          keterangan: '',
-        })
+  function handleRowLocationChange(index: number, rawLokasi: string) {
+    setItemRows(prev => prev.map((row, i) => {
+      if (i !== index) return row
+      const next: WithdrawalBatchItemInput = { ...row, lokasi: rawLokasi }
+      const matches = monthlyPlansByWo.get(normalizeKeyText(row.nomorWo)) || []
+      const hit = matches.find(mp => normalizeKeyText(mp.pid) === normalizeKeyText(rawLokasi))
+      if (hit) {
+        next.aktivitas = hit.activity || hit.description || row.aktivitas
+        if (hit.targetAreaHa > 0) next.luasPlan = hit.targetAreaHa
       }
       return next
-    })
+    }))
   }
 
   function cloneRowForOtherPid(index: number) {
@@ -763,8 +759,24 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
       const note = editingRowId
         ? `Perubahan disimpan (${savedCount} baris material).`
         : `${savedCount} baris pengambilan material tersimpan ke database.`
+      const firstSavedDate = expanded.docs[0]?.tanggal || ''
       resetForm(true)
-      await loadAll(note)
+      const outsideCurrent = Boolean(
+        firstSavedDate
+        && /^\d{4}-\d{2}-\d{2}$/.test(firstSavedDate)
+        && ((periodRange.fromDate && firstSavedDate < periodRange.fromDate)
+          || (periodRange.toDate && firstSavedDate > periodRange.toDate)),
+      )
+      if (outsideCurrent) {
+        const nextPeriod = getDefaultWithdrawalPeriod(firstSavedDate)
+        setPeriodYear(nextPeriod.year)
+        setPeriodMonth(nextPeriod.month)
+        setDateFrom('')
+        setDateTo('')
+        setMessage(`${note} Periode dialihkan ke ${resolveWithdrawalPeriodRange(nextPeriod).label}.`)
+      } else {
+        await loadAll(note)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan Pengambilan Material.')
     } finally {
@@ -823,8 +835,8 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
       return
     }
     const periodLabel = dateFrom || dateTo
-      ? `${dateFrom || 'Awal'} s.d. ${dateTo || 'Sekarang'}`
-      : 'Semua Tanggal'
+      ? `${dateFrom || periodRange.fromDate || 'Awal'} s.d. ${dateTo || periodRange.toDate || 'Sekarang'}`
+      : periodRange.label
     const text = formatWithdrawalWhatsappText(filteredRows.slice(0, 30), {
       title: 'REKAP PENGAMBILAN MATERIAL',
       periodLabel: filteredRows.length > 30 ? `${periodLabel} (30 baris pertama dari ${filteredRows.length})` : periodLabel,
@@ -1011,6 +1023,69 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
 
           {/* Filter & Action Toolbar */}
           <div className="panel mw-filter-card">
+            <div className="mw-period-bar" role="region" aria-label="Filter Periode Bulan dan Tahun Pengambilan Material">
+              <div className="mw-period-controls">
+                <label className="mw-period-field">
+                  <span>Bulan</span>
+                  <select
+                    aria-label="Filter Bulan"
+                    value={periodYear === 'ALL' ? 'ALL' : periodMonth}
+                    disabled={periodYear === 'ALL'}
+                    onChange={e => {
+                      setPeriodMonth(e.target.value)
+                      setDateFrom('')
+                      setDateTo('')
+                    }}
+                  >
+                    {MONTH_OPTIONS_ID.map(item => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                    <option value="ALL">Semua Bulan</option>
+                  </select>
+                </label>
+                <label className="mw-period-field">
+                  <span>Tahun</span>
+                  <select
+                    aria-label="Filter Tahun"
+                    value={periodYear}
+                    onChange={e => {
+                      const nextYear = e.target.value
+                      setPeriodYear(nextYear)
+                      if (nextYear === 'ALL') {
+                        setPeriodMonth('ALL')
+                      } else if (periodYear === 'ALL' || periodMonth === 'ALL') {
+                        setPeriodMonth(defaultPeriod.month)
+                      }
+                      setDateFrom('')
+                      setDateTo('')
+                    }}
+                  >
+                    {yearOptions.map(y => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                    <option value="ALL">Semua Tahun</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="mw-period-today-btn"
+                  disabled={isCurrentPeriod}
+                  onClick={() => {
+                    setPeriodYear(defaultPeriod.year)
+                    setPeriodMonth(defaultPeriod.month)
+                    setDateFrom('')
+                    setDateTo('')
+                  }}
+                >
+                  Bulan Ini
+                </button>
+              </div>
+              <div className="mw-period-meta">
+                <span className="mw-period-badge">Periode: {periodRange.label}</span>
+                <small>{periodYear !== 'ALL' ? 'hemat kuota baca' : 'seluruh riwayat'}</small>
+              </div>
+            </div>
+
             <div className="mw-filter-grid">
               <label>
                 <span>Cari (WO / Yonyou F1 / Material / Lokasi / PIC)</span>
@@ -1023,11 +1098,23 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
               </label>
               <label>
                 <span>Dari Tanggal</span>
-                <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
+                <input
+                  type="date"
+                  min={periodRange.fromDate || undefined}
+                  max={periodRange.toDate || undefined}
+                  value={dateFrom}
+                  onChange={e => setDateFrom(e.target.value)}
+                />
               </label>
               <label>
                 <span>Sampai Tanggal</span>
-                <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} />
+                <input
+                  type="date"
+                  min={periodRange.fromDate || undefined}
+                  max={periodRange.toDate || undefined}
+                  value={dateTo}
+                  onChange={e => setDateTo(e.target.value)}
+                />
               </label>
               <label>
                 <span>Status</span>
@@ -1530,6 +1617,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                       const rowDate = item.tanggal || quickDate || headerForm.tanggal
                       const rowLocInfo = resolveWithdrawalLocation(item.lokasi, masterPaddocks)
                       const woMatches = monthlyPlansByWo.get(normalizeKeyText(item.nomorWo)) || []
+                      const rowPidListId = woMatches.length > 0 ? `mw-wo-pids-${idx}` : 'mw-paddock-list'
                       const qtyReq = Math.max(0, toFiniteNumber(item.qtyRequest, 0))
                       const qtyTak = Math.max(0, toFiniteNumber(item.qtyDiambil, 0))
                       const kekurangan = calculateKekuranganRequest(qtyReq, qtyTak)
@@ -1547,8 +1635,7 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                       const liveReturn = calculateReturnQty(qtyTak, liveBkm.pemakaianMaterial)
 
                       return (
-                        <Fragment key={item.id || `sheet-${idx}`}>
-                          <tr className={liveReturn < 0 ? 'mw-row-minus' : undefined}>
+                          <tr key={item.id || `sheet-${idx}`} className={liveReturn < 0 ? 'mw-row-minus' : undefined}>
                             <td className="mw-cell-idx">{idx + 1}</td>
 
                             <td className="mw-cell-input">
@@ -1589,13 +1676,27 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                               <div className="mw-cell-loc-wrap">
                                 <input
                                   type="text"
-                                  list="mw-paddock-list"
+                                  list={rowPidListId}
                                   aria-label={`Baris ${idx + 1} Lokasi`}
                                   placeholder="PID / manual…"
                                   value={item.lokasi}
-                                  onChange={e => updateItemRow(idx, { lokasi: e.target.value })}
+                                  onChange={e => handleRowLocationChange(idx, e.target.value)}
                                   onKeyDown={e => handleCellKeyDown(e, idx, 'lokasi')}
                                 />
+                                {woMatches.length > 0 && (
+                                  <datalist id={rowPidListId}>
+                                    {woMatches.map(mp => (
+                                      <option
+                                        key={mp.id}
+                                        value={mp.pid}
+                                        label={[
+                                          mp.targetAreaHa > 0 ? `${formatQty(mp.targetAreaHa)} Ha` : '',
+                                          mp.activity || mp.description,
+                                        ].filter(Boolean).join(' · ')}
+                                      />
+                                    ))}
+                                  </datalist>
+                                )}
                                 {rowLocInfo.luarPaddock && (
                                   <span className="mw-badge-luar" title="Lokasi manual di luar Master Paddock">Luar</span>
                                 )}
@@ -1766,42 +1867,6 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                               )}
                             </td>
                           </tr>
-
-                          {/* Inline multi-PID helper sub-row when 1 WO covers >= 2 PIDs */}
-                          {woMatches.length > 1 && (
-                            <tr className="mw-sheet-subrow">
-                              <td colSpan={20}>
-                                <div className="mw-wo-pids-bar mw-wo-pids-inline">
-                                  <span className="mw-wo-pids-label">
-                                    Baris #{idx + 1} · WO <strong>{item.nomorWo}</strong> ({woMatches.length} PID):
-                                  </span>
-                                  <div className="mw-wo-pids-chips">
-                                    {woMatches.map(mp => {
-                                      const selected = normalizeKeyText(item.lokasi) === normalizeKeyText(mp.pid)
-                                      return (
-                                        <button
-                                          key={mp.id}
-                                          type="button"
-                                          className={`mw-pid-chip${selected ? ' is-selected' : ''}`}
-                                          onClick={() => applyWoPidToRow(idx, mp)}
-                                        >
-                                          {mp.pid}{mp.targetAreaHa > 0 ? ` (${formatQty(mp.targetAreaHa)} Ha)` : ''}
-                                        </button>
-                                      )
-                                    })}
-                                    <button
-                                      type="button"
-                                      className="mw-pid-chip is-expand-all"
-                                      onClick={() => expandAllPidsForRowWo(idx)}
-                                    >
-                                      + Buat baris semua PID WO ini
-                                    </button>
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
                       )
                     })}
                   </tbody>

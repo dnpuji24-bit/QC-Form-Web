@@ -196,6 +196,125 @@
   max-width: 100%;
 }
 
+.mw-period-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid #d5e4dc;
+  background: #f4faf7;
+  min-width: 0;
+}
+
+.mw-period-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mw-period-field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #1f4032;
+  min-width: 132px;
+}
+
+.mw-period-field select,
+.mw-period-field .ux-glass-trigger {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  border: 1px solid #b5cec1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.mw-period-field select:disabled {
+  background: #eef2f0;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.mw-period-today-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid #0b6e4f;
+  background: #ffffff;
+  color: #0b6e4f;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mw-period-today-btn:hover:not(:disabled) {
+  background: #0b6e4f;
+  color: #ffffff;
+}
+
+.mw-period-today-btn:disabled {
+  border-color: #c5d4cb;
+  background: #eef2f0;
+  color: #6b7d74;
+  cursor: not-allowed;
+}
+
+.mw-period-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  font-size: 0.74rem;
+  color: #365949;
+}
+
+.mw-period-meta small {
+  color: #4b695c;
+  font-size: 0.72rem;
+}
+
+.mw-period-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #dff3e8;
+  color: #0d4a36;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+html[data-contrast="high"] .mw-period-bar,
+html[data-contrast="high"] .mw-period-field select,
+html[data-contrast="high"] .mw-period-today-btn {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .mw-period-badge,
+html[data-contrast="high"] .mw-period-meta small {
+  color: #000000 !important;
+}
+
 .mw-filter-grid {
   display: grid;
   grid-template-columns: minmax(170px, 1.5fr) repeat(4, minmax(110px, 1fr));
