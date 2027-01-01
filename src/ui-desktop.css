@@ -20,6 +20,15 @@
     grid-template-columns: 256px minmax(0, 1fr);
   }
 
+  .qc-sidebar-shell.sidebar-hidden {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .qc-mobile-pill,
+  .qc-pill-backdrop {
+    display: none !important;
+  }
+
   /* Form QC Desktop Grids */
   .qc-form-shell .session-bar {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
