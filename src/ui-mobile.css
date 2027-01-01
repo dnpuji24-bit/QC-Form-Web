@@ -354,6 +354,60 @@
     display: none;
   }
 
+  .monthly-calendar-fab {
+    right: 12px;
+    bottom: 14px;
+    padding: 8px 13px;
+    font-size: 12px;
+    gap: 6px;
+  }
+
+  .monthly-calendar-fab svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .monthly-calendar-backdrop {
+    padding: 6px;
+  }
+
+  .monthly-calendar-panel.is-split,
+  .monthly-calendar-panel.is-popup {
+    position: fixed;
+    inset: 8px;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    z-index: 1025;
+    border-radius: 14px;
+  }
+
+  .monthly-calendar-mode-toggle {
+    display: none;
+  }
+
+  .monthly-calendar-cell,
+  .monthly-calendar-panel.is-popup .monthly-calendar-cell {
+    min-height: 54px;
+    padding: 3px;
+  }
+
+  .monthly-calendar-day-total {
+    display: none;
+  }
+
+  .monthly-calendar-wo-chip strong {
+    font-size: 7.5px;
+  }
+
+  .monthly-calendar-wo-chip em {
+    font-size: 7px;
+  }
+
+  .monthly-calendar-detail-list {
+    grid-template-columns: 1fr;
+  }
+
   .monthly-plan-workspace .monthly-search-scope-bar,
   .monthly-plan-workspace .monthly-source-search-bar {
     flex-direction: column;

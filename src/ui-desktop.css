@@ -219,3 +219,10 @@
     transform: translateY(0) scale(1);
   }
 }
+
+@media (min-width: 1280px) {
+  .monthly-plan-workspace.is-calendar-split-open {
+    padding-right: 540px;
+    transition: padding-right 0.2s ease;
+  }
+}

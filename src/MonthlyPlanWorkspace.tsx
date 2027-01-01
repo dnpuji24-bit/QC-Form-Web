@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import MonthlyPlanCalendarOverlay from './MonthlyPlanCalendarOverlay'
 import MonthlyPlanImportPanel from './MonthlyPlanImportPanel'
 import MonthlyPlanListPanel from './MonthlyPlanListPanel'
 import MonthlyPlanMasterSyncPanel from './MonthlyPlanMasterSyncPanel'
@@ -45,6 +46,8 @@ export default function MonthlyPlanWorkspace({ user, onOpenDailyPlan, onOpenActu
   const [refreshKey, setRefreshKey] = useState(0)
   const [planMeta, setPlanMeta] = useState({ monthTotal: 0, filteredCount: 0, busy: false })
   const [infoOpen, setInfoOpen] = useState(false)
+  const [calendarOpen, setCalendarOpen] = useState(false)
+  const [calendarMode, setCalendarMode] = useState<'split' | 'popup'>('split')
   const infoWrapRef = useRef<HTMLDivElement>(null)
 
   const { weeks: monthWeeks, config: monthWeekConfig } = useMonthWeekConfig(monthKey)
@@ -128,7 +131,7 @@ export default function MonthlyPlanWorkspace({ user, onOpenDailyPlan, onOpenActu
     : `${week} · ${formatWeekDateRangeId(monthKey, week, monthWeeks)}`
 
   return (
-    <section className="plan-subworkspace monthly-plan-workspace">
+    <section className={'plan-subworkspace monthly-plan-workspace' + (calendarOpen && calendarMode === 'split' ? ' is-calendar-split-open' : '')}>
       <div className="monthly-top-command-bar">
         <PageTabs<View>
           ariaLabel="Menu Monthly Plan"
@@ -307,6 +310,18 @@ export default function MonthlyPlanWorkspace({ user, onOpenDailyPlan, onOpenActu
             onSaved={() => setRefreshKey((x) => x + 1)}
           />
         </div>
+      )}
+
+      {canPlan && (
+        <MonthlyPlanCalendarOverlay
+          monthKey={monthKey}
+          refreshKey={refreshKey}
+          todayWit={todayWit}
+          open={calendarOpen}
+          mode={calendarMode}
+          onOpenChange={setCalendarOpen}
+          onModeChange={setCalendarMode}
+        />
       )}
     </section>
   )
