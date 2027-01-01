@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import {
   CALENDAR_WEEKDAYS_ID,
   buildMonthlyPlanCalendarModel,
+  filterCalendarModelByWeek,
   formatCalendarHa,
   formatCalendarHaCompact,
   isActiveCalendarPlanDoc,
@@ -91,6 +92,48 @@ test('buildMonthlyPlanCalendarModel aggregates WO area per date, handles undated
   assert.equal(leapModel.cells.length % 7, 0)
 })
 
+test('filterCalendarModelByWeek returns strictly the dates in the filtered week and scoped totals', () => {
+  const docs = [
+    { woNumber: 'GPA_PMWD_0004', plannedDate: '2027-01-02', week: 'W1', targetAreaHa: 15.37 },
+    { woNumber: 'GPA_RFPS_0001', plannedDate: '2027-01-07', week: 'W1', targetAreaHa: 91 },
+    { woNumber: 'GPA_RFPS_0002', plannedDate: '2027-01-12', week: 'W2', targetAreaHa: 8.2 },
+    { woNumber: 'GPA_NODATE_W1', plannedDate: '', week: 'W1', targetAreaHa: 5 },
+    { woNumber: 'GPA_NODATE_W2', plannedDate: '', week: 'W2', targetAreaHa: 7 },
+  ]
+  const customWeeks = [
+    { code: 'W1', startDay: 1, endDay: 10 },
+    { code: 'W2', startDay: 11, endDay: 20 },
+    { code: 'W3', startDay: 21, endDay: 31 },
+  ]
+  const model = buildMonthlyPlanCalendarModel(docs, '2027-01', customWeeks)
+
+  const w1 = filterCalendarModelByWeek(model, 'W1', customWeeks)
+  assert.equal(w1.days.length, 10)
+  assert.equal(w1.days[0].date, '2027-01-01')
+  assert.equal(w1.days[9].date, '2027-01-10')
+  assert.equal(w1.activeDaysCount, 2)
+  assert.equal(w1.distinctWoCount, 2)
+  assert.equal(w1.totalScheduledAreaHa, 106.37)
+  assert.equal(w1.undatedWoCount, 1)
+  assert.equal(w1.undatedTotalAreaHa, 5)
+  assert.equal(w1.totalScopeAreaHa, 111.37)
+
+  const w2 = filterCalendarModelByWeek(model, 'W2', customWeeks)
+  assert.equal(w2.days.length, 10)
+  assert.equal(w2.days[0].date, '2027-01-11')
+  assert.equal(w2.days[9].date, '2027-01-20')
+  assert.equal(w2.activeDaysCount, 1)
+  assert.equal(w2.distinctWoCount, 1)
+  assert.equal(w2.totalScheduledAreaHa, 8.2)
+  assert.equal(w2.undatedWoCount, 1)
+  assert.equal(w2.undatedTotalAreaHa, 7)
+
+  const all = filterCalendarModelByWeek(model, 'ALL', customWeeks)
+  assert.equal(all.days.length, 31)
+  assert.equal(all.activeDaysCount, 3)
+  assert.equal(all.undatedWoCount, 2)
+})
+
 test('MonthlyPlanCalendarOverlay and MonthlyPlanWorkspace satisfy static contracts and CSS isolation', () => {
   const overlaySrc = read('src/MonthlyPlanCalendarOverlay.tsx')
   assert.match(overlaySrc, /createPortal/)
@@ -98,9 +141,14 @@ test('MonthlyPlanCalendarOverlay and MonthlyPlanWorkspace satisfy static contrac
   assert.match(overlaySrc, /where\('monthKey',\s*'==',\s*calendarMonth\)/)
   assert.match(overlaySrc, /'split'/)
   assert.match(overlaySrc, /'popup'/)
+  assert.match(overlaySrc, /filterCalendarModelByWeek/)
+  assert.match(overlaySrc, /aria-label="Filter Week Kalender"/)
+  assert.match(overlaySrc, /monthly-calendar-wo-row/)
+  assert.doesNotMatch(overlaySrc, /overflowCount/)
 
   const wsSrc = read('src/MonthlyPlanWorkspace.tsx')
   assert.match(wsSrc, /MonthlyPlanCalendarOverlay/)
+  assert.match(wsSrc, /selectedWeek=/)
   assert.match(wsSrc, /is-calendar-split-open/)
 
   const cssSrc = read('src/monthly-plan-modern.css')

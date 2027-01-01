@@ -408,6 +408,16 @@
     grid-template-columns: 1fr;
   }
 
+  .monthly-calendar-day-grid,
+  .monthly-calendar-panel.is-popup .monthly-calendar-day-grid {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .monthly-calendar-week-select {
+    flex: 1 1 120px;
+  }
+
   .monthly-plan-workspace .monthly-search-scope-bar,
   .monthly-plan-workspace .monthly-source-search-bar {
     flex-direction: column;

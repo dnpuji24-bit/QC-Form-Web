@@ -3071,6 +3071,7 @@ html[data-contrast="high"] .monthly-pdf-week-chip.is-selected {
 
 .monthly-calendar-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 8px 12px;
@@ -3100,8 +3101,8 @@ html[data-contrast="high"] .monthly-pdf-week-chip.is-selected {
 }
 
 .monthly-calendar-month-input {
-  flex: 1 1 auto;
-  min-width: 130px;
+  flex: 1 1 135px;
+  min-width: 120px;
   height: 32px;
   padding: 4px 9px;
   border-radius: 8px;
@@ -3109,6 +3110,19 @@ html[data-contrast="high"] .monthly-pdf-week-chip.is-selected {
   background: #ffffff;
   color: #0f172a;
   font-size: 12.5px;
+  font-weight: 700;
+}
+
+.monthly-calendar-week-select {
+  flex: 0 1 124px;
+  min-width: 102px;
+  height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid #b9cfc4;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -3405,10 +3419,147 @@ html[data-contrast="high"] .monthly-pdf-week-chip.is-selected {
   padding: 3px 7px;
 }
 
+.monthly-calendar-day-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+
+.monthly-calendar-panel.is-popup .monthly-calendar-day-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.monthly-calendar-day-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid #d5e2db;
+  background: #ffffff;
+  color: #0f172a;
+  min-width: 0;
+}
+
+.monthly-calendar-day-card.has-plans {
+  background: #f2fbf6;
+  border-color: #8cc9ab;
+}
+
+.monthly-calendar-day-card.is-blank {
+  background: #f6f8f7;
+  border-color: #e1e8e4;
+  padding: 7px 10px;
+  gap: 3px;
+}
+
+.monthly-calendar-day-card.is-today {
+  box-shadow: inset 0 0 0 1.5px #0b6e4f;
+}
+
+.monthly-calendar-day-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(15, 77, 56, 0.12);
+}
+
+.monthly-calendar-day-card.is-blank .monthly-calendar-day-card-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.monthly-calendar-day-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.monthly-calendar-day-label strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: #123528;
+}
+
+.monthly-calendar-today-pill {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #0b6e4f;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.monthly-calendar-day-sum {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.monthly-calendar-day-sum.has-val {
+  color: #065f46;
+  font-weight: 800;
+}
+
+.monthly-calendar-day-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.monthly-calendar-wo-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1px solid #b9dac8;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.monthly-calendar-wo-code {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0f172a;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.monthly-calendar-wo-area {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #046645;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.monthly-calendar-empty-label {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
 html[data-contrast="high"] .monthly-calendar-fab,
 html[data-contrast="high"] .monthly-calendar-panel,
 html[data-contrast="high"] .monthly-calendar-cell,
 html[data-contrast="high"] .monthly-calendar-wo-chip,
+html[data-contrast="high"] .monthly-calendar-day-card,
+html[data-contrast="high"] .monthly-calendar-wo-row,
+html[data-contrast="high"] .monthly-calendar-week-select,
 html[data-contrast="high"] .monthly-calendar-day-detail,
 html[data-contrast="high"] .monthly-calendar-detail-row {
   background: #ffffff !important;
@@ -3424,6 +3575,8 @@ html[data-contrast="high"] .monthly-calendar-head {
 
 html[data-contrast="high"] .monthly-calendar-wo-chip em,
 html[data-contrast="high"] .monthly-calendar-day-total,
+html[data-contrast="high"] .monthly-calendar-day-sum,
+html[data-contrast="high"] .monthly-calendar-wo-area,
 html[data-contrast="high"] .monthly-calendar-detail-row span {
   color: #000000 !important;
 }

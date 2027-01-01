@@ -315,6 +315,7 @@ export default function MonthlyPlanWorkspace({ user, onOpenDailyPlan, onOpenActu
       {canPlan && (
         <MonthlyPlanCalendarOverlay
           monthKey={monthKey}
+          selectedWeek={view === 'entry' ? activeEntryWeek : week}
           refreshKey={refreshKey}
           todayWit={todayWit}
           open={calendarOpen}

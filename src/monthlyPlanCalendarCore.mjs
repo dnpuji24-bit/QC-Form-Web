@@ -1,4 +1,4 @@
-import { compareWeekCodes, resolveWeekFromDate } from './planWeekCore.mjs'
+import { compareWeekCodes, getWeekRange, resolveWeekFromDate } from './planWeekCore.mjs'
 
 export const CALENDAR_WEEKDAYS_ID = Object.freeze(['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'])
 
@@ -158,5 +158,58 @@ export function buildMonthlyPlanCalendarModel(docs, monthKey, weekConfigs) {
     undatedTotalAreaHa,
     undatedWoCount: undatedWoSet.size,
     totalMonthAreaHa: roundArea(totalScheduledAreaHa + undatedTotalAreaHa),
+  }
+}
+
+export function filterCalendarModelByWeek(model, weekCode, weekConfigs) {
+  const cleanWeek = String(weekCode || 'ALL').trim().toUpperCase() || 'ALL'
+  const monthDays = (Array.isArray(model?.cells) ? model.cells : []).filter((c) => c.inMonth && c.date)
+
+  let days = monthDays
+  let undatedGroups = Array.isArray(model?.undatedGroups) ? model.undatedGroups : []
+  let startDay = 1
+  let endDay = Number(model?.daysInMonth || monthDays.length)
+
+  if (cleanWeek !== 'ALL') {
+    const range = getWeekRange(model?.monthKey || '', cleanWeek, weekConfigs)
+    if (range.found) {
+      days = monthDays.filter((c) => Number(c.day) >= range.startDay && Number(c.day) <= range.endDay)
+      startDay = range.startDay
+      endDay = range.endDay
+    } else {
+      days = monthDays.filter((c) => String(c.weekCode || '').toUpperCase() === cleanWeek)
+      startDay = Number(days[0]?.day || 0)
+      endDay = Number(days[days.length - 1]?.day || 0)
+    }
+    undatedGroups = undatedGroups.filter((g) => String(g.weekCode || '').toUpperCase() === cleanWeek)
+  }
+
+  const distinctWoSet = new Set()
+  let activeDaysCount = 0
+  let totalScheduledAreaHa = 0
+  for (const day of days) {
+    const items = Array.isArray(day.items) ? day.items : []
+    if (items.length > 0) activeDaysCount += 1
+    totalScheduledAreaHa = roundArea(totalScheduledAreaHa + toFiniteNumber(day.totalAreaHa))
+    for (const item of items) {
+      if (item?.wo) distinctWoSet.add(item.wo)
+    }
+  }
+
+  const undatedTotalAreaHa = roundArea(undatedGroups.reduce((sum, g) => sum + toFiniteNumber(g.totalAreaHa), 0))
+  const undatedWoCount = new Set(undatedGroups.flatMap((g) => (g.items || []).map((i) => i.wo))).size
+
+  return {
+    weekCode: cleanWeek,
+    startDay,
+    endDay,
+    days,
+    activeDaysCount,
+    distinctWoCount: distinctWoSet.size,
+    totalScheduledAreaHa,
+    undatedGroups,
+    undatedTotalAreaHa,
+    undatedWoCount,
+    totalScopeAreaHa: roundArea(totalScheduledAreaHa + undatedTotalAreaHa),
   }
 }

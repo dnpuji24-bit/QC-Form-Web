@@ -52,6 +52,20 @@ export interface MonthlyPlanCalendarModel {
   totalMonthAreaHa: number
 }
 
+export interface FilteredMonthlyPlanCalendarModel {
+  weekCode: string
+  startDay: number
+  endDay: number
+  days: CalendarCell[]
+  activeDaysCount: number
+  distinctWoCount: number
+  totalScheduledAreaHa: number
+  undatedGroups: CalendarUndatedGroup[]
+  undatedTotalAreaHa: number
+  undatedWoCount: number
+  totalScopeAreaHa: number
+}
+
 export function shiftMonthKey(monthKey: string, deltaMonths: number): string
 export function isActiveCalendarPlanDoc(raw: CalendarPlanSourceDoc | null | undefined): boolean
 export function formatCalendarHa(area: number): string
@@ -61,3 +75,8 @@ export function buildMonthlyPlanCalendarModel(
   monthKey: string,
   weekConfigs?: Array<{ code: string; startDay: number; endDay: number; label?: string }>,
 ): MonthlyPlanCalendarModel
+export function filterCalendarModelByWeek(
+  model: MonthlyPlanCalendarModel,
+  weekCode: string,
+  weekConfigs?: Array<{ code: string; startDay: number; endDay: number; label?: string }>,
+): FilteredMonthlyPlanCalendarModel

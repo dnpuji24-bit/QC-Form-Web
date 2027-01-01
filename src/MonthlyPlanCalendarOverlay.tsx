@@ -2,18 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { firestoreDb } from './firebase'
+import { resolveWeekFromDate } from './planWeekCore.mjs'
 import { useMonthWeekConfig } from './planWeekStore'
 import {
-  CALENDAR_WEEKDAYS_ID,
   buildMonthlyPlanCalendarModel,
+  filterCalendarModelByWeek,
   formatCalendarHa,
-  formatCalendarHaCompact,
   shiftMonthKey,
   type CalendarPlanSourceDoc,
 } from './monthlyPlanCalendarCore.mjs'
 
 type Props = {
   monthKey: string
+  selectedWeek: string
   refreshKey: number
   todayWit: string
   open: boolean
@@ -29,16 +30,17 @@ function formatMonthLabel(monthKey: string): string {
   return Number.isNaN(d.getTime()) ? monthKey : d.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
 }
 
-function formatDayHeading(dateStr: string): string {
+function formatShortDayLabel(dateStr: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr
   const d = new Date(`${dateStr}T00:00:00`)
   return Number.isNaN(d.getTime())
     ? dateStr
-    : d.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
+    : d.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short' })
 }
 
 export default function MonthlyPlanCalendarOverlay({
   monthKey,
+  selectedWeek,
   refreshKey,
   todayWit,
   open,
@@ -47,10 +49,10 @@ export default function MonthlyPlanCalendarOverlay({
   onModeChange,
 }: Props) {
   const [calendarMonth, setCalendarMonth] = useState(monthKey)
+  const [calendarWeek, setCalendarWeek] = useState<string>(selectedWeek || 'ALL')
   const [docs, setDocs] = useState<CalendarPlanSourceDoc[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [selectedDate, setSelectedDate] = useState('')
   const [localReload, setLocalReload] = useState(0)
   const cacheRef = useRef<Map<string, CalendarPlanSourceDoc[]>>(new Map())
 
@@ -60,6 +62,19 @@ export default function MonthlyPlanCalendarOverlay({
   useEffect(() => {
     setCalendarMonth(monthKey)
   }, [monthKey])
+
+  useEffect(() => {
+    setCalendarWeek(selectedWeek || 'ALL')
+  }, [selectedWeek])
+
+  useEffect(() => {
+    if (!monthWeeks.length || calendarWeek === 'ALL') return
+    const validCodes = new Set(monthWeeks.map((w) => w.code))
+    if (!validCodes.has(calendarWeek)) {
+      const next = calendarMonth === currentMonthWit ? resolveWeekFromDate(todayWit, monthWeeks) : monthWeeks[0].code
+      setCalendarWeek(validCodes.has(next) ? next : monthWeeks[0].code)
+    }
+  }, [calendarMonth, monthWeeks, calendarWeek, currentMonthWit, todayWit])
 
   useEffect(() => {
     if (!open) return
@@ -122,26 +137,22 @@ export default function MonthlyPlanCalendarOverlay({
     [docs, calendarMonth, monthWeeks],
   )
 
-  useEffect(() => {
-    if (!open) return
-    if (selectedDate && selectedDate.startsWith(`${calendarMonth}-`)) return
-    if (todayWit.startsWith(`${calendarMonth}-`) && model.byDate[todayWit]?.items.length) {
-      setSelectedDate(todayWit)
-      return
-    }
-    const firstActive = Object.keys(model.byDate).sort()[0] || ''
-    setSelectedDate(firstActive)
-  }, [open, calendarMonth, todayWit, model.byDate, selectedDate])
+  const scoped = useMemo(
+    () => filterCalendarModelByWeek(model, calendarWeek, monthWeeks),
+    [model, calendarWeek, monthWeeks],
+  )
+
+  const activeWeekCfg = monthWeeks.find((w) => w.code === scoped.weekCode)
+  const weekBadgeLabel = scoped.weekCode === 'ALL'
+    ? 'Semua Week'
+    : activeWeekCfg
+      ? `${activeWeekCfg.code} (${activeWeekCfg.startDay}–${activeWeekCfg.endDay})`
+      : scoped.weekCode
 
   function handleManualRefresh() {
     cacheRef.current.delete(`${calendarMonth}|${refreshKey}`)
     setLocalReload((v) => v + 1)
   }
-
-  const maxVisibleChips = mode === 'popup' ? 5 : 3
-  const selectedDayCell = model.cells.find((c) => c.inMonth && c.date === selectedDate) || null
-  const selectedDayItems = selectedDate ? (model.byDate[selectedDate]?.items || []) : []
-  const selectedDayArea = selectedDate ? (model.byDate[selectedDate]?.totalAreaHa || 0) : 0
 
   const fab = (
     <button
@@ -171,7 +182,7 @@ export default function MonthlyPlanCalendarOverlay({
         <div className="monthly-calendar-title">
           <h3>Kalender</h3>
           <small>
-            {formatMonthLabel(calendarMonth)} · {model.activeDaysCount} hari · {formatCalendarHa(model.totalScheduledAreaHa)}
+            {formatMonthLabel(calendarMonth)} · {weekBadgeLabel} · {scoped.activeDaysCount} hari · {formatCalendarHa(scoped.totalScheduledAreaHa)}
           </small>
         </div>
         <div className="monthly-calendar-head-actions">
@@ -247,13 +258,26 @@ export default function MonthlyPlanCalendarOverlay({
         >
           ›
         </button>
+        <select
+          className="monthly-calendar-week-select"
+          aria-label="Filter Week Kalender"
+          value={calendarWeek}
+          onChange={(e) => setCalendarWeek(e.target.value)}
+        >
+          <option value="ALL">Semua W</option>
+          {monthWeeks.map((w) => (
+            <option key={w.code} value={w.code}>
+              {w.code} ({w.startDay}–{w.endDay})
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           className="monthly-calendar-today-btn"
           disabled={calendarMonth === currentMonthWit}
           onClick={() => {
             setCalendarMonth(currentMonthWit)
-            setSelectedDate(todayWit)
+            setCalendarWeek(resolveWeekFromDate(todayWit, monthWeeks) || selectedWeek || 'ALL')
           }}
         >
           Bulan Ini
@@ -264,108 +288,70 @@ export default function MonthlyPlanCalendarOverlay({
         {loading && !docs.length && <p className="monthly-calendar-status" role="status">Memuat Kalender {calendarMonth}…</p>}
         {error && <div className="alert error" role="alert">{error}</div>}
 
-        <div className="monthly-calendar-weekdays" aria-hidden="true">
-          {CALENDAR_WEEKDAYS_ID.map((day) => (
-            <span key={day}>{day}</span>
-          ))}
-        </div>
-
-        <div className="monthly-calendar-grid" role="grid" aria-label={`Kalender ${formatMonthLabel(calendarMonth)}`}>
-          {model.cells.map((cell, idx) => {
-            if (!cell.inMonth || !cell.date) {
-              return <div key={cell.key} className="monthly-calendar-cell is-empty" aria-hidden="true" />
-            }
+        <div className="monthly-calendar-day-grid" aria-label={`Daftar tanggal ${weekBadgeLabel}`}>
+          {scoped.days.map((cell) => {
+            if (!cell.date) return null
             const items = cell.items || []
-            const prevCell = idx > 0 ? model.cells[idx - 1] : null
-            const showWeekTag = cell.day === 1 || (prevCell?.inMonth && prevCell.weekCode !== cell.weekCode)
             const isToday = cell.date === todayWit
-            const isSelected = cell.date === selectedDate
-            const visibleItems = items.slice(0, maxVisibleChips)
-            const overflowCount = items.length - visibleItems.length
+            const hasPlans = items.length > 0
 
             return (
-              <button
+              <article
                 key={cell.key}
-                type="button"
                 className={
-                  'monthly-calendar-cell'
+                  'monthly-calendar-day-card'
+                  + (hasPlans ? ' has-plans' : ' is-blank')
                   + (isToday ? ' is-today' : '')
-                  + (isSelected ? ' is-selected' : '')
-                  + (items.length > 0 ? ' has-plans' : '')
                 }
-                aria-pressed={isSelected}
-                aria-label={`${cell.date}${cell.weekCode ? ` ${cell.weekCode}` : ''}: ${items.length} WO, ${formatCalendarHa(cell.totalAreaHa || 0)}`}
-                onClick={() => setSelectedDate(cell.date!)}
               >
-                <div className="monthly-calendar-cell-top">
-                  <span className="monthly-calendar-day-num">{cell.day}</span>
-                  {showWeekTag && cell.weekCode && (
-                    <span className="monthly-calendar-week-tag">{cell.weekCode}</span>
-                  )}
-                  {(cell.totalAreaHa || 0) > 0 && (
-                    <span className="monthly-calendar-day-total">{formatCalendarHaCompact(cell.totalAreaHa || 0)}</span>
-                  )}
-                </div>
-                {visibleItems.length > 0 && (
-                  <div className="monthly-calendar-cell-items">
-                    {visibleItems.map((item) => (
-                      <span key={item.wo} className="monthly-calendar-wo-chip" title={`${item.wo} — ${formatCalendarHa(item.areaHa)}`}>
-                        <strong>{item.wo}</strong>
-                        <em>{formatCalendarHa(item.areaHa)}</em>
-                      </span>
-                    ))}
-                    {overflowCount > 0 && (
-                      <span className="monthly-calendar-wo-more">+{overflowCount} WO</span>
+                <div className="monthly-calendar-day-card-head">
+                  <div className="monthly-calendar-day-label">
+                    <strong>{formatShortDayLabel(cell.date)}</strong>
+                    {scoped.weekCode === 'ALL' && cell.weekCode && (
+                      <span className="monthly-calendar-week-tag">{cell.weekCode}</span>
                     )}
+                    {isToday && <span className="monthly-calendar-today-pill">Hari Ini</span>}
                   </div>
+                  <span className={'monthly-calendar-day-sum' + (hasPlans ? ' has-val' : '')}>
+                    {hasPlans ? formatCalendarHa(cell.totalAreaHa || 0) : '0,00 Ha'}
+                  </span>
+                </div>
+
+                {hasPlans ? (
+                  <div className="monthly-calendar-day-card-list">
+                    {items.map((item) => (
+                      <div key={item.wo} className="monthly-calendar-wo-row">
+                        <strong className="monthly-calendar-wo-code">{item.wo}</strong>
+                        <span className="monthly-calendar-wo-area">{formatCalendarHa(item.areaHa)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="monthly-calendar-empty-label">Belum ada plan</span>
                 )}
-              </button>
+              </article>
             )
           })}
         </div>
 
-        {selectedDate && selectedDate.startsWith(`${calendarMonth}-`) && (
-          <div className="monthly-calendar-day-detail">
-            <div className="monthly-calendar-day-detail-head">
-              <strong>
-                {formatDayHeading(selectedDate)}
-                {selectedDayCell?.weekCode ? ` (${selectedDayCell.weekCode})` : ''}
-              </strong>
-              <span>{selectedDayItems.length} WO · {formatCalendarHa(selectedDayArea)}</span>
-            </div>
-            {selectedDayItems.length === 0 ? (
-              <p className="monthly-calendar-empty-day">Belum ada No WO dengan tanggal rencana ini.</p>
-            ) : (
-              <div className="monthly-calendar-detail-list">
-                {selectedDayItems.map((item) => (
-                  <div key={item.wo} className="monthly-calendar-detail-row">
-                    <strong>{item.wo}</strong>
-                    <span>{formatCalendarHa(item.areaHa)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {model.undatedWoCount > 0 && (
+        {scoped.undatedWoCount > 0 && (
           <details className="monthly-calendar-undated">
             <summary>
-              Belum ada tanggal rencana ({model.undatedWoCount} WO · {formatCalendarHa(model.undatedTotalAreaHa)})
+              Belum ada tanggal rencana ({scoped.undatedWoCount} WO · {formatCalendarHa(scoped.undatedTotalAreaHa)})
             </summary>
             <div className="monthly-calendar-undated-groups">
-              {model.undatedGroups.map((group) => (
+              {scoped.undatedGroups.map((group) => (
                 <div key={group.weekCode} className="monthly-calendar-undated-group">
                   <div className="monthly-calendar-undated-head">
                     <strong>{group.weekCode}</strong>
                     <span>{formatCalendarHa(group.totalAreaHa)}</span>
                   </div>
-                  <div className="monthly-calendar-undated-chips">
+                  <div className="monthly-calendar-day-card-list">
                     {group.items.map((item) => (
-                      <span key={`${group.weekCode}-${item.wo}`} className="monthly-calendar-wo-chip">
-                        <strong>{item.wo}</strong>
-                        <em>{formatCalendarHa(item.areaHa)}</em>
-                      </span>
+                      <div key={`${group.weekCode}-${item.wo}`} className="monthly-calendar-wo-row">
+                        <strong className="monthly-calendar-wo-code">{item.wo}</strong>
+                        <span className="monthly-calendar-wo-area">{formatCalendarHa(item.areaHa)}</span>
+                      </div>
                     ))}
                   </div>
                 </div>
