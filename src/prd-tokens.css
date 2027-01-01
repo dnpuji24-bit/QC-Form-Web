@@ -363,7 +363,11 @@ button.primary:hover,
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   overflow-x: auto;
+  overflow-y: hidden;
   padding: 4px 2px 10px;
   margin-bottom: 12px;
   -webkit-overflow-scrolling: touch;

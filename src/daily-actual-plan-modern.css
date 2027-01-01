@@ -15,8 +15,16 @@
 .daily-plan-workspace,
 .actual-plan-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
+  max-width: 100%;
+}
+
+.daily-plan-workspace > *,
+.actual-plan-workspace > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* --- Sub-Menu Emerald Pill Bar (.plan-sub-tabs) --- */

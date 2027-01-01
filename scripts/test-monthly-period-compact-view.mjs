@@ -98,3 +98,22 @@ test('Reports Summary, Monthly Plan PDF, and Sinkron Master enforce mobile grid 
   assert.match(mobileCss, /\.monthly-pdf-panel\s+\.monthly-pdf-controls\s*\{\s*grid-template-columns:\s*1fr;/)
 })
 
+test('Monthly Plan mobile command bar and shared PageTabs allow horizontal swipe to reach Laporan PDF and Week', () => {
+  const mobileCss = readRepo('src/ui-mobile.css')
+  assert.doesNotMatch(mobileCss, /@media[^{]*min-width:/)
+  assert.match(mobileCss, /\.monthly-plan-workspace \.monthly-top-command-bar\s*\{[\s\S]*display:\s*grid;[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
+  assert.match(mobileCss, /\.monthly-plan-workspace \.monthly-top-command-bar \.monthly-sub-tabs\.prd-page-tabs\s*\{[\s\S]*overflow-x:\s*auto\s*!important;[\s\S]*touch-action:\s*pan-x pan-y;/)
+  assert.match(mobileCss, /\.monthly-plan-workspace \.monthly-top-period-controls \.yin-refresh-button > span\s*\{\s*display:\s*none;\s*\}/)
+
+  const pageTabs = readRepo('src/components/PageTabs.tsx')
+  assert.match(pageTabs, /list\.scrollTo\(/)
+
+  const dailyCss = readRepo('src/daily-actual-plan-modern.css')
+  assert.doesNotMatch(dailyCss, /@media\s*\(\s*max-width:/)
+  assert.match(dailyCss, /\.daily-plan-workspace,\s*\.actual-plan-workspace\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
+
+  const prdCss = readRepo('src/prd-tokens.css')
+  assert.match(prdCss, /\.prd-page-tabs\s*\{[\s\S]*max-width:\s*100%;[\s\S]*min-width:\s*0;[\s\S]*overflow-y:\s*hidden;/)
+})
+
+

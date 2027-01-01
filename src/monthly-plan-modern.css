@@ -1771,6 +1771,10 @@ html[data-contrast="high"] .monthly-outside-paddock-note {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 5px 8px;
   border-radius: 14px;
   border: 1px solid var(--color-border-subtle, #ebe7e1);
@@ -1781,6 +1785,10 @@ html[data-contrast="high"] .monthly-outside-paddock-note {
 .monthly-top-command-bar .monthly-sub-tabs.prd-page-tabs {
   flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
   padding: 0;
   margin: 0;
   border: 0;
