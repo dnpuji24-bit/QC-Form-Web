@@ -1,4 +1,4 @@
-import { collection, getDocs, getDocsFromCache, getDocsFromServer } from 'firebase/firestore'
+import { getCachedMasterCollection } from './masterDataCache'
 import { firestoreDb } from './firebase'
 import { key, normalizeUnitNumber } from './unitDispatchModel'
 
@@ -42,11 +42,9 @@ function text(value:unknown){return value===null||value===undefined?'':String(va
 
 export async function loadOperationalResources(kind:OperationalResourceKind,serverOnly=false):Promise<OperationalResource[]>{
   if(!firestoreDb){if(serverOnly)throw Error('Firestore belum tersedia.');return[]}
-  const offline=typeof navigator!=='undefined'&&!navigator.onLine
-  const reader=serverOnly?getDocsFromServer:offline?getDocsFromCache:getDocs
-  const snap=await reader(collection(firestoreDb,OPERATIONAL_RESOURCE_COLLECTIONS[kind]))
-  return snap.docs.map(item=>{
-    const row=item.data() as Record<string,unknown>
+  const docs=await getCachedMasterCollection(OPERATIONAL_RESOURCE_COLLECTIONS[kind],{db:firestoreDb,forceRefresh:serverOnly})
+  return docs.map(item=>{
+    const row=item.data
     return{
       id:item.id,
       name:text(row.name||row.label||row.value||item.id),
@@ -105,16 +103,14 @@ export function unitNumbersForUnit(resources:OperationalResource[],unitName:stri
 
 export async function loadUnitNumbersForEquipment(equipmentName: string): Promise<string[]> {
   if (!firestoreDb) throw Error('Firestore belum tersedia.')
-  const offline = typeof navigator !== 'undefined' && !navigator.onLine
-  const reader = offline ? getDocsFromCache : getDocs
-  const [equipment, unitNumbers] = await Promise.all([
-    reader(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit)),
-    reader(collection(firestoreDb, OPERATIONAL_RESOURCE_COLLECTIONS.unit_number)),
+  const [equipmentDocs, unitNumberDocs] = await Promise.all([
+    getCachedMasterCollection(OPERATIONAL_RESOURCE_COLLECTIONS.unit, { db: firestoreDb }),
+    getCachedMasterCollection(OPERATIONAL_RESOURCE_COLLECTIONS.unit_number, { db: firestoreDb }),
   ])
-  const equipmentById = new Map(equipment.docs.map(item => [item.id, text(item.data().name)]))
+  const equipmentById = new Map(equipmentDocs.map(item => [item.id, text(item.data.name)]))
   const wanted = key(equipmentName)
-  const matching = unitNumbers.docs.flatMap(item => {
-    const raw = item.data()
+  const matching = unitNumberDocs.flatMap(item => {
+    const raw = item.data
     const unit = normalizeUnitNumber(item.id, raw)
     const kind = equipmentById.get(unit.parentUnitId) || unit.kind || text(raw.equipmentType)
     const matchesImplement = Boolean(unit.implement && key(unit.implement) === wanted)

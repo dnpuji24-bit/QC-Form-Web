@@ -1,11 +1,13 @@
 import {mergeQcAuditLogs,projectEmployeeOrgAuditRecords,sanitizeAuditLogsForOfflineCache} from './qcAuditMerge.mjs'
 import {readApprovedFirebaseSession} from './qcFirebaseSession'
 import {loadQcMasterDataFirestore} from './qcMasterDataFirestore'
-import {collection, getDocs, getDocsFromCache, getDocsFromServer, query, where, orderBy, limit} from 'firebase/firestore'
+import {collection, getDocs, getDocsFromCache, getDocsFromServer, query, where, orderBy, limit, type QueryConstraint} from 'firebase/firestore'
 import type {ApiResponse, MasterData, QcRecord} from './types'
 import {firebaseAuth, firestoreDb} from './firebase'
 import {getUserProfileDoc, listAllUsersFromServer} from './userRepository'
 import {formatWitTimestamp} from './witTime'
+import {witToday} from './witTime.mjs'
+import {resolveQcDateRange, type QcRecordsScope} from './qcWindowCore.mjs'
 import {isOfflineError} from './firestoreOfflineRead'
 import {
   clearActivityLogsOfflineCopies,
@@ -44,7 +46,7 @@ function buildOfflineLogsResponse(uid:string):ActivityLogsResponse{
   }
 }
 
-async function records():Promise<ApiResponse<QcRecord[]>>{
+async function records(options?:{scope?:QcRecordsScope;todayWit?:string}):Promise<ApiResponse<QcRecord[]>>{
   if(!firestoreDb||!firebaseAuth)throw Error('Firebase belum tersedia.')
   await firebaseAuth.authStateReady()
   const current=firebaseAuth.currentUser
@@ -54,8 +56,13 @@ async function records():Promise<ApiResponse<QcRecord[]>>{
   const profile=await getUserProfileDoc(current.uid,{db:firestoreDb,source:offline?'cache':'default'})
   const role=String(profile.data()?.role||'')
   const owner=String(profile.data()?.username||'')
+  const range=resolveQcDateRange(options?.scope??{mode:'30d'},options?.todayWit||witToday())
   const source=collection(firestoreDb,'qc_records')
-  const snapshot=await readDocs(role.startsWith('mandor_')?query(source,where('inputtedBy','==',owner)):source)
+  const constraints:QueryConstraint[]=[]
+  if(role.startsWith('mandor_'))constraints.push(where('inputtedBy','==',owner))
+  if(range.fromDate)constraints.push(where('date','>=',range.fromDate))
+  if(range.toDate)constraints.push(where('date','<=',range.toDate))
+  const snapshot=await readDocs(constraints.length?query(source,...constraints):source)
   if(firebaseAuth.currentUser?.uid!==current.uid)throw Error('Sesi berubah.')
   const records=snapshot.docs.map(item=>({id:item.id,...item.data()}) as QcRecord)
   records.sort((a,b)=>String(b.createdAt||b.date||'').localeCompare(String(a.createdAt||a.date||'')))

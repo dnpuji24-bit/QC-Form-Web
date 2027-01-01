@@ -30,6 +30,15 @@ import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
+import { witToday } from './witTime.mjs'
+import {
+  formatQcScopeLabel,
+  isDateOutsideQcRange,
+  qcScopeKey,
+  resolveQcDateRange,
+  type QcDateRange,
+  type QcRecordsScope,
+} from './qcWindowCore.mjs'
 
 const OperationalDashboard = lazy(() => import('./OperationalDashboard'))
 const QcRecordsTable = lazy(() => import('antd/es/table').then(({ default: Table }) => ({ default: Table<QcRecord> })))
@@ -75,10 +84,20 @@ export default function App({user,requestedView,onViewChange,externalRecordPrese
  const [editingFertilizerRecords,setEditingFertilizerRecords]=useState<QcRecord[]>([])
  const [finalEditReason,setFinalEditReason]=useState('')
  const [recordPreset,setRecordPreset]=useState<RecordPreset>(()=>(externalRecordPreset?{...externalRecordPreset}:{}))
+ const [recordsScope,setRecordsScope]=useState<QcRecordsScope>({mode:'30d'})
  const [busy,setBusy]=useState(false)
  const [message,setMessage]=useState('')
+ const todayWit=witToday()
+ const activeRange=useMemo(()=>resolveQcDateRange(recordsScope,todayWit),[recordsScope,todayWit])
+ const scopeKey=qcScopeKey(recordsScope)
  useEffect(()=>setView(requestedView),[requestedView])
- useEffect(()=>{if(externalRecordPreset)setRecordPreset({...externalRecordPreset})},[externalRecordPreset])
+ useEffect(()=>{
+  if(!externalRecordPreset)return
+  setRecordPreset({...externalRecordPreset})
+  if(externalRecordPreset.date&&isDateOutsideQcRange(externalRecordPreset.date,activeRange)){
+   setRecordsScope({mode:'month',monthKey:externalRecordPreset.date.slice(0,7)})
+  }
+ },[externalRecordPreset])
  useEffect(()=>onViewChange(view),[view])
  useEffect(()=>{
   if(navigator.onLine)void refreshMaster()
@@ -89,13 +108,18 @@ export default function App({user,requestedView,onViewChange,externalRecordPrese
  useEffect(()=>{
   if(!firebaseAuth)return
   let stopRecords:()=>void=()=>{}
+  setBusy(true)
   const stopAuth=onAuthStateChanged(firebaseAuth,fbUser=>{
    stopRecords();stopRecords=()=>{}
-   if(fbUser?.uid!==user.firebaseUid)return
-   stopRecords=subscribeQcRecords(next=>{setRecords(oldRecords=>mergeRealtimeRecords(oldRecords,next));setBusy(false)},state=>{if(!state.connected&&navigator.onLine)void refreshRecords()})
+   if(fbUser?.uid!==user.firebaseUid){setBusy(false);return}
+   stopRecords=subscribeQcRecords(
+    next=>{setRecords(oldRecords=>mergeRealtimeRecords(oldRecords,next));setBusy(false)},
+    state=>{if(!state.connected&&navigator.onLine)void refreshRecords()},
+    {scope:recordsScope,todayWit},
+   )
   })
   return()=>{stopRecords();stopAuth()}
- },[user.firebaseUid])
+ },[user.firebaseUid,scopeKey])
  useEffect(()=>{
   let mounted=true
   const hydrateQueue=async()=>{const pending=await queuedRecords();if(mounted&&pending.length)setRecords(old=>mergeRecordLists(old,pending))}
@@ -115,7 +139,7 @@ export default function App({user,requestedView,onViewChange,externalRecordPrese
  async function refreshRecords(){
   setBusy(true);setMessage('')
   try{
-   const result=await qcApi.records()
+   const result=await qcApi.records({scope:recordsScope,todayWit})
    setRecords(result.records||(Array.isArray(result.data)?result.data:[]))
   }catch(error){setMessage(errorText(error)||'Gagal memuat data')}
   finally{setBusy(false)}
@@ -239,6 +263,7 @@ export default function App({user,requestedView,onViewChange,externalRecordPrese
     {view==='dashboard'&&canViewAccess(user,'qc_dashboard')&&
       <Suspense fallback={<p role="status">Memuat Dashboard QC…</p>}>
         <OperationalDashboard records={records} master={master} loading={busy}
+          recordsScope={recordsScope} onChangeScope={setRecordsScope}
           onRefresh={()=>void Promise.all([refreshRecords(),refreshMaster()])} onOpenRecords={openRecords}/>
       </Suspense>}
     {view==='spray'&&canSpray(user)&&(canEditAccess(user,'qc_spraying')?
@@ -253,7 +278,8 @@ export default function App({user,requestedView,onViewChange,externalRecordPrese
       :<ReadOnlyNotice title="Input Fertilizer"/>)}
     {view==='records'&&user.role==='owner'&&<NativeQcArchive/>}
     {view==='records'&&canViewAccess(user,'qc_records')&&<Records records={records} user={user} loading={busy}
-      preset={recordPreset} onRefresh={()=>{if(firebaseAuth?.currentUser)setMessage('Data QC realtime aktif; data diperbarui otomatis dari Firestore.');else void refreshRecords()}}
+      preset={recordPreset} recordsScope={recordsScope} activeRange={activeRange} todayWit={todayWit} onChangeScope={setRecordsScope}
+      onRefresh={()=>{if(firebaseAuth?.currentUser)setMessage('Data QC realtime aktif ('+formatQcScopeLabel(recordsScope,activeRange)+'); data diperbarui otomatis dari Firestore.');else void refreshRecords()}}
       onEdit={startEdit} onDelete={r=>void remove(r)} onFinalize={r=>void finalize(r)} onUnfinalize={r=>void unfinalizeRecord(r)}
       onRetry={r=>void retryUpload(r)} onRetrySave={r=>void retryFirestoreSave(r)}/>}
     {view==='logs'&&canLogs(user)&&<ActivityLogs user={user}/>}
@@ -313,7 +339,7 @@ function buildMultiPaddockExportRows(records:QcRecord[]):ExportCell[][]{
 
 function recordSearchText(record:QcRecord){const direct=Object.entries(record).filter(([key,value])=>!/photo|base64/i.test(key)&&(typeof value==='string'||typeof value==='number'||typeof value==='boolean')).map(([,value])=>String(value));const nested=[...(Array.isArray(record.pengisianList)?record.pengisianList:[]),...(Array.isArray(record.holdIntervals)?record.holdIntervals:[]),...(Array.isArray(record.paddockWorks)?record.paddockWorks:[]),...(Array.isArray(record.multiMaterialSources)?record.multiMaterialSources:[])].flatMap(item=>Object.entries(item as Record<string,unknown>).filter(([key,value])=>!/photo|base64/i.test(key)&&(typeof value==='string'||typeof value==='number'||typeof value==='boolean')).map(([,value])=>String(value)));return[...direct,...nested].join(' ').toLowerCase()}
 
-function Records({records,user,loading,preset,onRefresh,onFinalize,onUnfinalize,onRetry,onRetrySave,onEdit,onDelete}:{records:QcRecord[];user:User;loading:boolean;preset:RecordPreset;onRefresh:()=>void;onFinalize:(record:QcRecord)=>void;onUnfinalize:(record:QcRecord)=>void;onRetry:(record:QcRecord)=>void;onRetrySave:(record:QcRecord)=>void;onEdit:(record:QcRecord)=>void;onDelete:(record:QcRecord)=>void}){const[query,setQuery]=useState(''),debouncedQuery=useDebouncedValue(query),[type,setType]=useState<'all'|'spray'|'fertilizer'>('all'),[date,setDate]=useState(''),[mandor,setMandor]=useState(''),[saveType,setSaveType]=useState('all'),[reportRecord,setReportRecord]=useState<QcRecord|null>(null),[historicalRecord,setHistoricalRecord]=useState<QcRecord|null>(null),[exporting,setExporting]=useState(false);useEffect(()=>{setQuery(preset.query||'');setType(preset.type||'all');setDate(preset.date||'');setMandor(preset.mandor||'');setSaveType(preset.saveType||'all')},[preset]);const mandors=useMemo(()=>[...new Set(records.map(r=>String(r.name||'')).filter(Boolean))].sort(),[records]),searchable=useMemo(()=>records.map(record=>({record,text:recordSearchText(record)})),[records]),filtered=useMemo(()=>{const needle=debouncedQuery.trim().toLowerCase();return searchable.filter(({record,text})=>{if(type!=='all'&&record.formType!==type)return false;if(date&&record.date!==date)return false;if(mandor&&String(record.name||'')!==mandor)return false;if(saveType==='uploaded'&&record.saveType!=='uploaded')return false;if(saveType==='pending'&&record.saveType==='uploaded')return false;return!needle||text.includes(needle)}).map(({record})=>record)},[searchable,debouncedQuery,type,date,mandor,saveType]);const pager=useProgressiveRows(filtered,{sortComparator:(a,b)=>String(b.createdAt||b.date||'').localeCompare(String(a.createdAt||a.date||'')),sortDirection:'desc',getId:r=>r.id,resetKey:`${debouncedQuery}|${type}|${date}|${mandor}|${saveType}`});const visibleRecords=pager.visibleRows;async function exportExcel(){setExporting(true);try{const XLSX=await import('xlsx'),sprayRows=buildSprayExportRows(filtered),fertRows=buildFertilizerExportRows(filtered),spraySheet=XLSX.utils.aoa_to_sheet([Array.from(SPRAY_EXPORT_HEADERS),...sprayRows]),fertSheet=XLSX.utils.aoa_to_sheet([Array.from(FERTILIZER_EXPORT_HEADERS),...fertRows]),multiRows=buildMultiPaddockExportRows(filtered),workbook=XLSX.utils.book_new();const widths=(headers:readonly string[])=>headers.map(header=>({wch:/Catatan|Noted|Foto QC|Record ID/i.test(header)?34:/Name|Paddock|Activity|Deskripsi|Pesticide|Jenis Pupuk/i.test(header)?22:Math.min(18,Math.max(10,header.length+2))}));spraySheet['!cols']=widths(SPRAY_EXPORT_HEADERS);fertSheet['!cols']=widths(FERTILIZER_EXPORT_HEADERS);spraySheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(SPRAY_EXPORT_HEADERS.length-1)}${Math.max(1,sprayRows.length+1)}`};fertSheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(FERTILIZER_EXPORT_HEADERS.length-1)}${Math.max(1,fertRows.length+1)}`};XLSX.utils.book_append_sheet(workbook,spraySheet,'Form QC Spray');XLSX.utils.book_append_sheet(workbook,fertSheet,'Form QC Fertilizer');if(multiRows.length){const sheet=XLSX.utils.aoa_to_sheet([Array.from(MULTI_PADDOCK_EXPORT_HEADERS),...multiRows]);sheet['!cols']=widths(MULTI_PADDOCK_EXPORT_HEADERS);XLSX.utils.book_append_sheet(workbook,sheet,'QC Multi-Paddock')}const fileName=`Application_QC_Form_${new Date().toISOString().slice(0,10)}.xlsx`;XLSX.writeFile(workbook,fileName);const workbookBytes=XLSX.write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;const[{logExcelExchangeAudit},{archiveExcelToPrivateStorage}]=await Promise.all([import('./excelExchange'),import('./qcExcelStorageClient')]);const archived=await archiveExcelToPrivateStorage({direction:'export',pageKey:'data_qc',formatVersion:'v1',fileName,bytes:workbookBytes});await logExcelExchangeAudit({user,modul:'data_qc',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:sprayRows.length+fertRows.length,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})}finally{setExporting(false)}}function sessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))).length}function pendingSessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))&&canFinalize(user,item)).length}
+function Records({records,user,loading,preset,recordsScope,activeRange,todayWit,onChangeScope,onRefresh,onFinalize,onUnfinalize,onRetry,onRetrySave,onEdit,onDelete}:{records:QcRecord[];user:User;loading:boolean;preset:RecordPreset;recordsScope:QcRecordsScope;activeRange:QcDateRange;todayWit:string;onChangeScope:(next:QcRecordsScope)=>void;onRefresh:()=>void;onFinalize:(record:QcRecord)=>void;onUnfinalize:(record:QcRecord)=>void;onRetry:(record:QcRecord)=>void;onRetrySave:(record:QcRecord)=>void;onEdit:(record:QcRecord)=>void;onDelete:(record:QcRecord)=>void}){const[query,setQuery]=useState(''),debouncedQuery=useDebouncedValue(query),[type,setType]=useState<'all'|'spray'|'fertilizer'>('all'),[date,setDate]=useState(''),[mandor,setMandor]=useState(''),[saveType,setSaveType]=useState('all'),[reportRecord,setReportRecord]=useState<QcRecord|null>(null),[historicalRecord,setHistoricalRecord]=useState<QcRecord|null>(null),[exporting,setExporting]=useState(false);useEffect(()=>{setQuery(preset.query||'');setType(preset.type||'all');setDate(preset.date||'');setMandor(preset.mandor||'');setSaveType(preset.saveType||'all')},[preset]);const mandors=useMemo(()=>[...new Set(records.map(r=>String(r.name||'')).filter(Boolean))].sort(),[records]),searchable=useMemo(()=>records.map(record=>({record,text:recordSearchText(record)})),[records]),filtered=useMemo(()=>{const needle=debouncedQuery.trim().toLowerCase();return searchable.filter(({record,text})=>{if(type!=='all'&&record.formType!==type)return false;if(date&&record.date!==date)return false;if(mandor&&String(record.name||'')!==mandor)return false;if(saveType==='uploaded'&&record.saveType!=='uploaded')return false;if(saveType==='pending'&&record.saveType==='uploaded')return false;return!needle||text.includes(needle)}).map(({record})=>record)},[searchable,debouncedQuery,type,date,mandor,saveType]);const pager=useProgressiveRows(filtered,{sortComparator:(a,b)=>String(b.createdAt||b.date||'').localeCompare(String(a.createdAt||a.date||'')),sortDirection:'desc',getId:r=>r.id,resetKey:`${debouncedQuery}|${type}|${date}|${mandor}|${saveType}`});const visibleRecords=pager.visibleRows;async function exportExcel(){setExporting(true);try{const XLSX=await import('xlsx'),sprayRows=buildSprayExportRows(filtered),fertRows=buildFertilizerExportRows(filtered),spraySheet=XLSX.utils.aoa_to_sheet([Array.from(SPRAY_EXPORT_HEADERS),...sprayRows]),fertSheet=XLSX.utils.aoa_to_sheet([Array.from(FERTILIZER_EXPORT_HEADERS),...fertRows]),multiRows=buildMultiPaddockExportRows(filtered),workbook=XLSX.utils.book_new();const widths=(headers:readonly string[])=>headers.map(header=>({wch:/Catatan|Noted|Foto QC|Record ID/i.test(header)?34:/Name|Paddock|Activity|Deskripsi|Pesticide|Jenis Pupuk/i.test(header)?22:Math.min(18,Math.max(10,header.length+2))}));spraySheet['!cols']=widths(SPRAY_EXPORT_HEADERS);fertSheet['!cols']=widths(FERTILIZER_EXPORT_HEADERS);spraySheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(SPRAY_EXPORT_HEADERS.length-1)}${Math.max(1,sprayRows.length+1)}`};fertSheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(FERTILIZER_EXPORT_HEADERS.length-1)}${Math.max(1,fertRows.length+1)}`};XLSX.utils.book_append_sheet(workbook,spraySheet,'Form QC Spray');XLSX.utils.book_append_sheet(workbook,fertSheet,'Form QC Fertilizer');if(multiRows.length){const sheet=XLSX.utils.aoa_to_sheet([Array.from(MULTI_PADDOCK_EXPORT_HEADERS),...multiRows]);sheet['!cols']=widths(MULTI_PADDOCK_EXPORT_HEADERS);XLSX.utils.book_append_sheet(workbook,sheet,'QC Multi-Paddock')}const fileName=`Application_QC_Form_${new Date().toISOString().slice(0,10)}.xlsx`;XLSX.writeFile(workbook,fileName);const workbookBytes=XLSX.write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;const[{logExcelExchangeAudit},{archiveExcelToPrivateStorage}]=await Promise.all([import('./excelExchange'),import('./qcExcelStorageClient')]);const archived=await archiveExcelToPrivateStorage({direction:'export',pageKey:'data_qc',formatVersion:'v1',fileName,bytes:workbookBytes});await logExcelExchangeAudit({user,modul:'data_qc',jenis:'ekspor',berkas:fileName,versiFormat:'v1',jumlahBaris:sprayRows.length+fertRows.length,jumlahGagal:0,status:'BERHASIL',berkasStoragePath:archived?.objectPath,storageBucket:archived?.bucket})}finally{setExporting(false)}}function sessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))).length}function pendingSessionSize(record:QcRecord){return records.filter(item=>(record.formType==='fertilizer'?sameFertilizerSession(record,item):sameSpraySession(record,item))&&canFinalize(user,item)).length}
 
   const columns: TableColumnsType<QcRecord> = [
     { key: 'date', title: 'Tanggal', dataIndex: 'date', width: 108 },
@@ -415,6 +441,51 @@ function Records({records,user,loading,preset,onRefresh,onFinalize,onUnfinalize,
     {historicalRecord&&(canCorrectHistoricalQc(user,historicalRecord)||canCorrectOperationalQc(user,historicalRecord))&&<NativeHistoricalQcCorrection
       key={user.firebaseUid+'|'+historicalRecord.id} record={historicalRecord} user={user}
       operational={canCorrectOperationalQc(user,historicalRecord)} onClose={()=>setHistoricalRecord(null)} onSaved={onRefresh}/>}
+    <div className="qc-records-scope-bar" role="region" aria-label="Rentang waktu data Form QC">
+      <div className="qc-scope-info">
+        <span className="qc-scope-badge">Rentang data</span>
+        <strong>{formatQcScopeLabel(recordsScope, activeRange)}</strong>
+        {recordsScope.mode !== 'all' && <small>· hemat kuota baca Firestore</small>}
+      </div>
+      <div className="qc-scope-controls">
+        <button
+          type="button"
+          className={`qc-scope-pill-btn${recordsScope.mode === '30d' ? ' is-active' : ''}`}
+          aria-pressed={recordsScope.mode === '30d'}
+          onClick={() => onChangeScope({ mode: '30d' })}
+        >
+          30 Hari
+        </button>
+        <input
+          type="month"
+          aria-label="Pilih bulan data QC"
+          className={`qc-scope-month-input${recordsScope.mode === 'month' ? ' is-active' : ''}`}
+          value={recordsScope.mode === 'month' ? recordsScope.monthKey : todayWit.slice(0, 7)}
+          onChange={e => {
+            const val = e.target.value
+            if (/^\d{4}-\d{2}$/.test(val)) onChangeScope({ mode: 'month', monthKey: val })
+          }}
+        />
+        <button
+          type="button"
+          className={`qc-scope-pill-btn${recordsScope.mode === 'all' ? ' is-active' : ''}`}
+          aria-pressed={recordsScope.mode === 'all'}
+          title="Memuat seluruh riwayat QC dari Firestore (menggunakan lebih banyak kuota baca)"
+          onClick={() => onChangeScope({ mode: 'all' })}
+        >
+          Semua Riwayat
+        </button>
+      </div>
+      {date && isDateOutsideQcRange(date, activeRange) && (
+        <button
+          type="button"
+          className="qc-scope-jump-btn"
+          onClick={() => onChangeScope({ mode: 'month', monthKey: date.slice(0, 7) })}
+        >
+          Tanggal {date} di luar rentang aktif · Muat bulan {date.slice(0, 7)}
+        </button>
+      )}
+    </div>
     <div role="group" aria-label="Filter Data QC" className="record-filters qc-record-filters">
       <Input aria-label="Cari Data QC" placeholder="Cari seluruh data: paddock, unit, activity, bahan, catatan…" value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label="Jenis form" value={type} onChange={e=>setType(e.target.value as typeof type)}>

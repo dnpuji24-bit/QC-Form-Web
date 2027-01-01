@@ -7,6 +7,7 @@ import { exportAllPlanSummary } from './planSummaryExcelExport'
 import { aggregateActivityShares, calculateMonthlyActivityAchievement, type MonthlyAchievementActualRow, type MonthlyActivityAchievement } from './activityAchievement'
 import { mergeWeekCodesForMonth, monthDays, weekFromDate } from './planWeek'
 import { useMonthWeekConfig } from './planWeekStore'
+import { getCachedMasterCollection } from './masterDataCache'
 import { witNowParts } from './witTime'
 import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
@@ -466,27 +467,27 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange,
   },[externalMonthKey])
   useEffect(()=>{onMonthKeyChange?.(monthKey)},[monthKey])
 
-  async function load(){
+  async function load(forceRefreshMaster=false){
     const db=firestoreDb
     if(!db){setMessage('Firestore belum tersedia.');return}
     const version=++loadVersionRef.current
     setMonthlyLinked({monthKey,rows:[],ready:false,error:''})
     setBusy(true);setMessage('Memuat Summary '+monthKey+'…')
     try{
-      const[m,d,a,p,activities]=await Promise.all([
+      const[m,d,a,pDocs,activityDocs]=await Promise.all([
         getDocs(fsQuery(collection(db,'monthly_plans'),where('monthKey','==',monthKey))),
         getDocs(fsQuery(collection(db,'daily_plans'),where('monthKey','==',monthKey))),
         getDocs(fsQuery(collection(db,'daily_reports'),where('monthKey','==',monthKey))),
-        getDocs(collection(db,'master_paddocks')),
-        getDocs(collection(db,'master_activities')),
+        getCachedMasterCollection('master_paddocks',{db,forceRefresh:forceRefreshMaster}),
+        getCachedMasterCollection('master_activities',{db,forceRefresh:forceRefreshMaster}),
       ])
       if(version!==loadVersionRef.current)return
       const monthlyRows=m.docs.map(x=>monthlyFromData(x.data() as Record<string,unknown>))
       setMonthly(monthlyRows)
       setDaily(d.docs.map(x=>dailyFromData(x.data() as Record<string,unknown>,x.id)))
       setActual(a.docs.map(x=>actualFromData(x.data() as Record<string,unknown>,x.id)))
-      setMasterPaddocks(p.docs.map(x=>masterPaddockFromData(x.id,x.data() as Record<string,unknown>)).filter(x=>x.pid))
-      setMasterActivities(activities.docs.map(x=>masterActivityFromData(x.data() as Record<string,unknown>)))
+      setMasterPaddocks(pDocs.map(x=>masterPaddockFromData(x.id,x.data)).filter(x=>x.pid))
+      setMasterActivities(activityDocs.map(x=>masterActivityFromData(x.data)))
       setMessage('Summary '+monthKey+' siap. Pencapaian per activity memakai target Monthly dan Actual yang ditautkan ke Monthly.')
       // Monthly achievement needs ALL Actual rows linked to this month's plan
       // lines, even when the work was completed in a later month.
@@ -680,7 +681,7 @@ export default function PlanSummaryDashboard({externalMonthKey,onMonthKeyChange,
   function resetFilters(){setSelectedWeek('ALL');setCompany('ALL');setFarm('ALL');setShift('ALL');setForeman('ALL');setJobType('ALL')}
 
   return <section className="plan-summary-dashboard">
-    <div className="section-head summary-compact-head"><div><div className="eyebrow">SUMMARY PLAN</div><h2>Dashboard Daily Plan & Aktual</h2><p className="muted">Produktivitas harian, pencapaian Monthly Plan, dan Summary Activity per tanggal dalam satu filter.</p></div><div className="row-actions summary-export-head-actions"><button type="button" className="summary-excel-button" onClick={()=>document.getElementById("monthly-plan-pdf-report")?.scrollIntoView({behavior:"smooth",block:"start"})}>Export Monthly PDF ↓</button><button type="button" className="summary-excel-button" disabled={excelBusy||busy||!masterPaddocks.length} onClick={()=>void downloadAllSummary()}>{excelBusy?'Menyiapkan Excel…':'Export Excel Semua Data'}</button><YinYangRefreshButton busy={busy||paddockHistoryBusy} label="Refresh Summary" onClick={()=>{void load();setPaddockHistoryRefreshKey(key=>key+1)}}/></div></div>
+    <div className="section-head summary-compact-head"><div><div className="eyebrow">SUMMARY PLAN</div><h2>Dashboard Daily Plan & Aktual</h2><p className="muted">Produktivitas harian, pencapaian Monthly Plan, dan Summary Activity per tanggal dalam satu filter.</p></div><div className="row-actions summary-export-head-actions"><button type="button" className="summary-excel-button" onClick={()=>document.getElementById("monthly-plan-pdf-report")?.scrollIntoView({behavior:"smooth",block:"start"})}>Export Monthly PDF ↓</button><button type="button" className="summary-excel-button" disabled={excelBusy||busy||!masterPaddocks.length} onClick={()=>void downloadAllSummary()}>{excelBusy?'Menyiapkan Excel…':'Export Excel Semua Data'}</button><YinYangRefreshButton busy={busy||paddockHistoryBusy} label="Refresh Summary" onClick={()=>{void load(true);setPaddockHistoryRefreshKey(key=>key+1)}}/></div></div>
     {message&&<div className="alert summary-compact-alert">{message}</div>}
     {excelProgress&&<div className="alert summary-excel-progress" role="status">{excelProgress}</div>}
     {excelMessage&&<div className="alert summary-excel-progress" role="status">{excelMessage}</div>}

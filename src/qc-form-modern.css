@@ -665,6 +665,137 @@
   margin-bottom: 10px;
 }
 
+.qc-records-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid #d5e4dc;
+  background: #f4faf7;
+  color: #1f4032;
+  font-size: 12.5px;
+}
+
+.qc-scope-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.qc-scope-info small {
+  color: #4b695c;
+  font-size: 11.5px;
+}
+
+.qc-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dff3e8;
+  color: #0d4a36;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.qc-scope-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.qc-scope-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 1px solid #b9cfc4;
+  background: #ffffff;
+  color: #1e4234;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.qc-scope-pill-btn:hover:not(.is-active) {
+  background: #eaf6f0;
+  border-color: #0b6e4f;
+}
+
+.qc-scope-pill-btn.is-active {
+  background: #0b6e4f;
+  border-color: #0b6e4f;
+  color: #ffffff;
+}
+
+.qc-scope-month-input {
+  min-height: 30px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid #b9cfc4;
+  background: #ffffff;
+  color: #1f2d2a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.qc-scope-month-input.is-active {
+  border-color: #0b6e4f;
+  box-shadow: 0 0 0 2px rgba(11, 110, 79, 0.18);
+}
+
+.qc-scope-jump-btn {
+  flex: 1 1 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px dashed #b45309;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.qc-scope-jump-btn:hover {
+  background: #fef3c7;
+}
+
+html[data-contrast="high"] .qc-records-scope-bar,
+html[data-contrast="high"] .qc-scope-pill-btn,
+html[data-contrast="high"] .qc-scope-month-input,
+html[data-contrast="high"] .qc-scope-jump-btn {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-contrast="high"] .qc-scope-pill-btn.is-active {
+  background: #000000 !important;
+  color: #ffffff !important;
+}
+
+html[data-contrast="high"] .qc-scope-badge,
+html[data-contrast="high"] .qc-scope-info small {
+  color: #000000 !important;
+}
+
 /* --- Dashboard QC: Modern KPI Cards & Interactive Dark Neon 7-Day Trend Chart --- */
 .qc-antd-dashboard .prd-today-strip {
   display: grid;

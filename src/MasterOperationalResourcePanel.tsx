@@ -4,6 +4,7 @@ import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc, writeBatc
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 import { canEditAccess } from './accessControl'
+import { bumpMasterCollectionVersion, getCachedMasterCollection } from './masterDataCache'
 import { OPERATIONAL_RESOURCE_COLLECTIONS, type OperationalResourceKind } from './masterOperationalResources'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import ExcelExportMenu from './components/ExcelExportMenu'
@@ -77,19 +78,19 @@ export default function MasterOperationalResourcePanel({user}:Props){
   const collectionName=OPERATIONAL_RESOURCE_COLLECTIONS[kind]
   const isClassification=kind==='activity_type'||kind==='activity_category'
 
-  async function load(nextMessage=''){
+  async function load(nextMessage='',forceRefresh=false){
     if(!firestoreDb)return
     setBusy(true)
     try{
-      const [snap,unitsSnap,specSnap]=await Promise.all([
-        getDocs(collection(firestoreDb,collectionName)),
-        getDocs(collection(firestoreDb,OPERATIONAL_RESOURCE_COLLECTIONS.unit)),
-        kind==='nozzle'?getDocs(collection(firestoreDb,NOZZLE_SPEC_COLLECTION)):Promise.resolve(null),
+      const [docs,unitDocs,specDocs]=await Promise.all([
+        getCachedMasterCollection(collectionName,{db:firestoreDb,forceRefresh}),
+        getCachedMasterCollection(OPERATIONAL_RESOURCE_COLLECTIONS.unit,{db:firestoreDb,forceRefresh}),
+        kind==='nozzle'?getCachedMasterCollection(NOZZLE_SPEC_COLLECTION,{db:firestoreDb,forceRefresh}):Promise.resolve(null),
       ])
-      const next=snap.docs.map(item=>{const row=item.data() as Record<string,unknown>;return{id:item.id,name:text(row.name||row.label||row.value||item.id),active:row.active!==false,parentUnitId:text(row.parentUnitId)||undefined,parentUnitName:text(row.parentUnitName)||undefined}}).filter(row=>row.name).sort((a,b)=>(a.parentUnitName||'').localeCompare(b.parentUnitName||'',undefined,{numeric:true})||a.name.localeCompare(b.name,undefined,{numeric:true}))
-      const units=unitsSnap.docs.map(item=>{const row=item.data() as Record<string,unknown>;return{id:item.id,name:text(row.name||row.label||row.value||item.id),active:row.active!==false}}).filter(row=>row.name&&row.active).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
-      setRows(kind==='activity_type'||kind==='activity_category'?classificationRows(kind,snap.docs.map(item=>({id:item.id,data:item.data() as Record<string,unknown>}))):next);setUnitRows(units)
-      setNozzleSpecs(specSnap?specSnap.docs.flatMap(item=>{const spec=nozzleSpecFromData(item.data() as Record<string,unknown>);return spec?[spec]:[]}):[])
+      const next=docs.map(item=>{const row=item.data;return{id:item.id,name:text(row.name||row.label||row.value||item.id),active:row.active!==false,parentUnitId:text(row.parentUnitId)||undefined,parentUnitName:text(row.parentUnitName)||undefined}}).filter(row=>row.name).sort((a,b)=>(a.parentUnitName||'').localeCompare(b.parentUnitName||'',undefined,{numeric:true})||a.name.localeCompare(b.name,undefined,{numeric:true}))
+      const units=unitDocs.map(item=>{const row=item.data;return{id:item.id,name:text(row.name||row.label||row.value||item.id),active:row.active!==false}}).filter(row=>row.name&&row.active).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+      setRows(kind==='activity_type'||kind==='activity_category'?classificationRows(kind,docs.map(item=>({id:item.id,data:item.data}))):next);setUnitRows(units)
+      setNozzleSpecs(specDocs?specDocs.flatMap(item=>{const spec=nozzleSpecFromData(item.data);return spec?[spec]:[]}):[])
       if(nextMessage)setMessage(nextMessage)
     }catch(error){setMessage(error instanceof Error?error.message:'Master Resource gagal dimuat.')}
     finally{setBusy(false)}
@@ -128,13 +129,16 @@ export default function MasterOperationalResourcePanel({user}:Props){
       const payload:Record<string,unknown>={name,active:true,updatedAt:serverTimestamp(),updatedBy:context.username,source:'WEB_MANUAL'}
       if(kind==='unit_number'){payload.parentUnitId=selectedParent?.id||'';payload.parentUnitName=selectedParent?.name||''}
       await setDoc(doc(context.db,collectionName,targetId),payload,{merge:true})
+      const touched=[collectionName]
       if(kind==='unit'&&editingId){
         const numberSnap=await getDocs(collection(context.db,OPERATIONAL_RESOURCE_COLLECTIONS.unit_number))
         await Promise.all(numberSnap.docs.filter(item=>text((item.data() as Record<string,unknown>).parentUnitId)===editingId).map(item=>setDoc(doc(context.db,OPERATIONAL_RESOURCE_COLLECTIONS.unit_number,item.id),{parentUnitId:targetId,parentUnitName:name,updatedAt:serverTimestamp(),updatedBy:context.username},{merge:true})))
+        touched.push(OPERATIONAL_RESOURCE_COLLECTIONS.unit_number)
       }
       if(editingId&&editingId!==targetId)await deleteDoc(doc(context.db,collectionName,editingId))
+      await bumpMasterCollectionVersion(touched,context.db)
       setValue('');setParentUnitId('');setEditingId('')
-      await load(meta.singular+' berhasil disimpan.')
+      await load(meta.singular+' berhasil disimpan.',true)
     }catch(error){setMessage(error instanceof Error?error.message:'Master Resource gagal disimpan.')}
     finally{setBusy(false)}
   }
@@ -151,7 +155,8 @@ export default function MasterOperationalResourcePanel({user}:Props){
         batch.set(doc(context.db,collectionName,row.id),{active:true,updatedAt:serverTimestamp(),updatedBy:context.username},{merge:true})
       }
       await batch.commit()
-      await load(inactiveWithSpecs.length+' nozzle dengan data Excel berhasil diaktifkan. Data nama dan spesifikasi tidak diubah.')
+      await bumpMasterCollectionVersion(collectionName,context.db)
+      await load(inactiveWithSpecs.length+' nozzle dengan data Excel berhasil diaktifkan. Data nama dan spesifikasi tidak diubah.',true)
     }catch(error){setMessage(error instanceof Error?error.message:'Aktivasi nozzle gagal.')}
     finally{setBusy(false)}
   }
@@ -161,7 +166,8 @@ export default function MasterOperationalResourcePanel({user}:Props){
     try{
       const context=await writerContext(user)
       await setDoc(doc(context.db,collectionName,row.id),{active:!row.active,updatedAt:serverTimestamp(),updatedBy:context.username},{merge:true})
-      await load(row.name+' '+(!row.active?'diaktifkan.':'dinonaktifkan.'))
+      await bumpMasterCollectionVersion(collectionName,context.db)
+      await load(row.name+' '+(!row.active?'diaktifkan.':'dinonaktifkan.'),true)
     }catch(error){setMessage(error instanceof Error?error.message:'Status gagal diubah.')}
     finally{setBusy(false)}
   }

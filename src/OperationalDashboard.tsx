@@ -9,9 +9,18 @@ import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
 import type { MasterData, QcRecord } from './types'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { witToday } from './witTime.mjs'
+import { qcScopeKey, type QcRecordsScope } from './qcWindowCore.mjs'
 
 type RecordPreset = { type?: 'all'|'spray'|'fertilizer'; query?: string; saveType?: string }
-type Props = { records: QcRecord[]; master: MasterData; loading: boolean; onRefresh: () => void; onOpenRecords?: (preset: RecordPreset) => void }
+type Props = {
+  records: QcRecord[]
+  master: MasterData
+  loading: boolean
+  onRefresh: () => void
+  onOpenRecords?: (preset: RecordPreset) => void
+  recordsScope?: QcRecordsScope
+  onChangeScope?: (next: QcRecordsScope) => void
+}
 type ActivityRow = { name: string; records: number; area: number; uploaded: number }
 type BlockRow = { block: string; records: number; spray: number; fertilizer: number; cultivator: number; area: number }
 type PeriodPreset = 'all' | 'today' | '7d' | '30d'
@@ -57,8 +66,10 @@ function shiftWitDate(baseDate: string, deltaDays: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
 }
 
-export default function OperationalDashboard({ records, loading, onRefresh, onOpenRecords }: Props) {
+export default function OperationalDashboard({ records, loading, onRefresh, onOpenRecords, recordsScope }: Props) {
   const todayWit = witToday()
+  const scope: QcRecordsScope = recordsScope ?? { mode: '30d' }
+  const scopeKey = qcScopeKey(scope)
   const [type, setType] = useState<'all' | 'spray' | 'fertilizer' | 'cultivator'>('all')
   const [period, setPeriod] = useState<PeriodPreset>('all')
   const [blockFilter, setBlockFilter] = useState('ALL')
@@ -70,7 +81,7 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
 
   useEffect(() => {
     let active = true
-    void loadCultivatorRecordsWithMeta().then(res => {
+    void loadCultivatorRecordsWithMeta('', { scope, todayWit }).then(res => {
       if (!active) return
       setCultivators(res.items)
       setCultFreshness(res.freshness)
@@ -79,7 +90,7 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
     if (!firebaseAuth || !firestoreDb) { setRealtimeActive(false); return () => { active = false } }
     const stop = onAuthStateChanged(firebaseAuth, current => setRealtimeActive(Boolean(current)))
     return () => { active = false; stop() }
-  }, [])
+  }, [scopeKey, todayWit])
 
   const allRecords = useMemo<UnifiedDashboardRecord[]>(() => {
     const qcRows: UnifiedDashboardRecord[] = records.map(r => {
@@ -246,8 +257,8 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
         <Typography.Title level={2}>Dashboard QC</Typography.Title>
       </div>
       {realtimeActive
-        ? <Tag color="success">Pembaruan otomatis · WIT ({todayWit})</Tag>
-        : <YinYangRefreshButton busy={loading} label="Refresh data" onClick={() => { onRefresh(); void loadCultivatorRecordsWithMeta().then(res => { setCultivators(res.items); setCultFreshness(res.freshness); setCultPendingCount(res.pendingCount) }) }} />}
+        ? <Tag color="success">Pembaruan otomatis · {scope.mode === '30d' ? '30 hari' : scope.mode === 'month' ? scope.monthKey : 'Semua'} · WIT ({todayWit})</Tag>
+        : <YinYangRefreshButton busy={loading} label="Refresh data" onClick={() => { onRefresh(); void loadCultivatorRecordsWithMeta('', { scope, todayWit }).then(res => { setCultivators(res.items); setCultFreshness(res.freshness); setCultPendingCount(res.pendingCount) }) }} />}
     </div>
 
     <OfflineFreshnessNotice info={cultFreshness} pendingCount={cultPendingCount} />
@@ -265,7 +276,7 @@ export default function OperationalDashboard({ records, loading, onRefresh, onOp
       <Form component="div" layout="vertical" className="qc-dashboard-filters">
         <Form.Item label="Periode (WIT)" htmlFor="qc-dashboard-period">
           <Select id="qc-dashboard-period" value={period} onChange={setPeriod} virtual={false} options={[
-            { value: 'all', label: 'Semua periode' },
+            { value: 'all', label: scope.mode === '30d' ? 'Rentang aktif (30 hari)' : scope.mode === 'month' ? `Bulan ${scope.monthKey}` : 'Semua periode' },
             { value: 'today', label: 'Hari ini (WIT)' },
             { value: '7d', label: '7 hari terakhir' },
             { value: '30d', label: '30 hari terakhir' },

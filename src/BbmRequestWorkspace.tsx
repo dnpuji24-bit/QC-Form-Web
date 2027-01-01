@@ -10,6 +10,7 @@ import { collection, query } from 'firebase/firestore'
 import { canEditAccess } from './accessControl'
 import { firestoreDb } from './firebase'
 import { loadCollectionOfflineAware } from './firestoreOfflineRead'
+import { getCachedMasterCollection } from './masterDataCache'
 import { canModifyFinalRecord } from './finalRecordGovernance'
 import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
 import PageTabs from './components/PageTabs'
@@ -154,34 +155,26 @@ export default function BbmRequestWorkspace({ user }: { user: User }) {
       setFreshness(combinedFreshness)
 
       if (firestoreDb) {
-        const [padRes, unitRes] = await Promise.all([
-          loadCollectionOfflineAware<string>(
-            query(collection(firestoreDb, 'master_paddocks')),
-            'bbm_master_paddocks',
-            (id, raw) => String(raw.pid || id).trim().toUpperCase() || null,
-          ).catch(() => null),
-          loadCollectionOfflineAware<{ code: string; implement: string; kind: string }>(
-            query(collection(firestoreDb, 'master_unit_numbers')),
-            'bbm_master_units_v2',
-            (id, raw) => {
-              if (raw.active === false) return null
-              const code = String(raw.name || raw.code || id).trim()
-              if (!code) return null
-              return {
-                code,
-                implement: String(raw.implement || '').trim(),
-                kind: String(raw.parentUnitName || raw.equipmentType || '').trim(),
-              }
-            },
-          ).catch(() => null),
+        const [padDocs, unitDocs] = await Promise.all([
+          getCachedMasterCollection('master_paddocks', { db: firestoreDb }).catch(() => null),
+          getCachedMasterCollection('master_unit_numbers', { db: firestoreDb }).catch(() => null),
         ])
-        if (padRes) {
-          setPaddockOptions([...new Set(padRes.items)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
+        if (padDocs) {
+          const ids = padDocs.map(item => String(item.data.pid || item.id).trim().toUpperCase()).filter(Boolean)
+          setPaddockOptions([...new Set(ids)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
         }
-        if (unitRes) {
+        if (unitDocs) {
           const byCode = new Map<string, { code: string; implement: string; kind: string }>()
-          unitRes.items.forEach(item => {
-            if (!byCode.has(item.code)) byCode.set(item.code, item)
+          unitDocs.forEach(item => {
+            const raw = item.data
+            if (raw.active === false) return
+            const code = String(raw.name || raw.code || item.id).trim()
+            if (!code || byCode.has(code)) return
+            byCode.set(code, {
+              code,
+              implement: String(raw.implement || '').trim(),
+              kind: String(raw.parentUnitName || raw.equipmentType || '').trim(),
+            })
           })
           setUnitMeta([...byCode.values()].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })))
         }

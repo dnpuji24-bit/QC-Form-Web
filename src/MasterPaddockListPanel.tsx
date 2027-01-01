@@ -10,6 +10,7 @@ import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_PADDOCK } from './excelExchange'
 import { canEditAccess } from './accessControl'
+import { bumpMasterCollectionVersion, getCachedMasterCollection } from './masterDataCache'
 import type { User } from './types'
 
 type ProgressEntry={date:string;areaHa:number;stage?:string}
@@ -98,13 +99,17 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
   const debouncedQuery=useDebouncedValue(query)
   const[dateFrom,setDateFrom]=useState(''),[dateTo,setDateTo]=useState('')
 
-  async function load(){
+  async function load(forceRefresh=false){
     if(!firestoreDb){setMessage('Firestore belum tersedia.');return}
     setBusy(true);setMessage('Memuat Master Paddock Firestore…')
     try{
-      const[paddockSnap,companySnap,logSnap]=await Promise.all([getDocs(collection(firestoreDb,'master_paddocks')),getDocs(collection(firestoreDb,'master_companies')),getDocs(collection(firestoreDb,'master_import_logs'))])
-      const nextRows=paddockSnap.docs.map(item=>paddockFromData(item.id,item.data() as Record<string,unknown>)).sort((a,b)=>a.pid.localeCompare(b.pid,undefined,{numeric:true}))
-      const nextCompanies=companySnap.docs.map(item=>companyFromData(item.id,item.data() as Record<string,unknown>)).filter(item=>item.active).sort((a,b)=>a.code.localeCompare(b.code))
+      const[paddockDocs,companyDocs,logSnap]=await Promise.all([
+        getCachedMasterCollection('master_paddocks',{db:firestoreDb,forceRefresh}),
+        getCachedMasterCollection('master_companies',{db:firestoreDb,forceRefresh}),
+        getDocs(collection(firestoreDb,'master_import_logs')),
+      ])
+      const nextRows=paddockDocs.map(item=>paddockFromData(item.id,item.data)).sort((a,b)=>a.pid.localeCompare(b.pid,undefined,{numeric:true}))
+      const nextCompanies=companyDocs.map(item=>companyFromData(item.id,item.data)).filter(item=>item.active).sort((a,b)=>a.code.localeCompare(b.code))
       const nextLogs=logSnap.docs.map(item=>logFromData(item.id,item.data() as Record<string,unknown>)).sort((a,b)=>b.importedAt.localeCompare(a.importedAt)).slice(0,20)
       setRows(nextRows);if(nextCompanies.length)setCompanies(nextCompanies);setLogs(nextLogs);setMessage(`Rekapan Firestore siap: ${nextRows.length} Master Paddock.`)
     }catch(error){setMessage(error instanceof Error?error.message:'Master Paddock Firestore gagal dimuat.')}finally{setBusy(false)}
@@ -179,12 +184,13 @@ export default function MasterPaddockListPanel({user}:{user?:User}={}){
       }
       if(ops)await batch.commit()
     }
-    await load()
+    if(applied>0)await bumpMasterCollectionVersion('master_paddocks',firestoreDb)
+    await load(true)
     return {applied,skipped,message:`Impor Master Paddock selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
   }
 
   return <section>
-    <div className="section-head"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Paddock</h2><p className="muted">Rekapan Master Paddock yang sudah benar-benar tersimpan di Firestore. Area Plan mengambil <strong>jumlah Progres (Ha) by PID</strong> pada crop cycle aktif. Area Paddock (Ha) hanya disimpan sebagai referensi sumber.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_PADDOCK} allRows={rows as unknown as Array<Record<string,unknown>>} filteredRows={filtered as unknown as Array<Record<string,unknown>>} user={user} onStatus={setMessage} onImportRows={canImportPaddock?importPaddocksFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
+    <div className="section-head"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Paddock</h2><p className="muted">Rekapan Master Paddock yang sudah benar-benar tersimpan di Firestore. Area Plan mengambil <strong>jumlah Progres (Ha) by PID</strong> pada crop cycle aktif. Area Paddock (Ha) hanya disimpan sebagai referensi sumber.</p></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_PADDOCK} allRows={rows as unknown as Array<Record<string,unknown>>} filteredRows={filtered as unknown as Array<Record<string,unknown>>} user={user} onStatus={setMessage} onImportRows={canImportPaddock?importPaddocksFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load(true)}/></div></div>
     {message&&<div className="alert">{message}</div>}
     <div className="panel premium-filter-panel master-filter-panel">
       <div className="record-filters premium-record-filters">

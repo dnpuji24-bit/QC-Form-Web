@@ -3,7 +3,7 @@
  * Supports saving draft, finalizing (locks for creator, works offline via idempotent outbox),
  * unfinalizing (requires Owner / ubah_rekaman_final), and soft-deleting via REKAMAN_HAPUS.
  */
-import { collection, doc, orderBy, query, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
+import { collection, doc, orderBy, query, serverTimestamp, setDoc, updateDoc, where, type QueryConstraint } from 'firebase/firestore'
 import { firebaseAuth, firestoreDb } from './firebase'
 import { isOfflineError, loadCollectionOfflineAware } from './firestoreOfflineRead'
 import { canModifyFinalRecord, logFinalRecordChanges, recordSoftDelete } from './finalRecordGovernance'
@@ -19,6 +19,7 @@ import {
 import { reportRows, type CultivatorDraft } from './qcCultivator'
 import type { User } from './types'
 import { witToday } from './witTime.mjs'
+import { qcScopeKey, resolveQcDateRange, type QcRecordsScope } from './qcWindowCore.mjs'
 
 export type CultivatorRecordDoc = {
   id: string
@@ -256,16 +257,22 @@ function mergeQueuedCultivator(serverItems: CultivatorRecordDoc[], ownerUid: str
   return [...byId.values()].sort((a, b) => b.date.localeCompare(a.date))
 }
 
-export async function loadCultivatorRecordsWithMeta(ownerUid = ''): Promise<{
+export async function loadCultivatorRecordsWithMeta(
+  ownerUid = '',
+  options?: { scope?: QcRecordsScope; todayWit?: string },
+): Promise<{
   items: CultivatorRecordDoc[]
   freshness: OfflineFreshnessInfo
   pendingCount: number
 }> {
   const uid = ownerUid || firebaseAuth?.currentUser?.uid || ''
   const pendingCount = uid ? listOfflineMutations(uid, { kind: 'cultivator_record' }).length : 0
+  const scope: QcRecordsScope = options?.scope ?? { mode: '30d' }
+  const range = resolveQcDateRange(scope, options?.todayWit || witToday())
+  const cacheKey = scope.mode === '30d' ? CULTIVATOR_CACHE_KEY : `${CULTIVATOR_CACHE_KEY}:${qcScopeKey(scope)}`
   const db = firestoreDb
   if (!db) {
-    const cached = readOfflineCache<CultivatorRecordDoc[]>(CULTIVATOR_CACHE_KEY)
+    const cached = readOfflineCache<CultivatorRecordDoc[]>(cacheKey)
     const items = mergeQueuedCultivator(Array.isArray(cached?.data) ? cached.data : [], uid)
     return {
       items,
@@ -273,9 +280,13 @@ export async function loadCultivatorRecordsWithMeta(ownerUid = ''): Promise<{
       pendingCount,
     }
   }
+  const constraints: QueryConstraint[] = []
+  if (range.fromDate) constraints.push(where('date', '>=', range.fromDate))
+  if (range.toDate) constraints.push(where('date', '<=', range.toDate))
+  constraints.push(orderBy('date', 'desc'))
   const res = await loadCollectionOfflineAware<CultivatorRecordDoc>(
-    query(collection(db, CULTIVATOR_COLLECTION), orderBy('date', 'desc')),
-    CULTIVATOR_CACHE_KEY,
+    query(collection(db, CULTIVATOR_COLLECTION), ...constraints),
+    cacheKey,
     (id, raw) => {
       if (raw.deleted === true) return null
       return {
@@ -291,7 +302,10 @@ export async function loadCultivatorRecordsWithMeta(ownerUid = ''): Promise<{
   }
 }
 
-export async function loadCultivatorRecords(ownerUid = ''): Promise<CultivatorRecordDoc[]> {
-  const { items } = await loadCultivatorRecordsWithMeta(ownerUid)
+export async function loadCultivatorRecords(
+  ownerUid = '',
+  options?: { scope?: QcRecordsScope; todayWit?: string },
+): Promise<CultivatorRecordDoc[]> {
+  const { items } = await loadCultivatorRecordsWithMeta(ownerUid, options)
   return items
 }

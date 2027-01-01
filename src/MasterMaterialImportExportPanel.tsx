@@ -4,6 +4,7 @@ import { collection, doc, getDocs, serverTimestamp, writeBatch } from 'firebase/
 import { firebaseAuth, firestoreDb } from './firebase'
 import type { User } from './types'
 import { canEditAccess } from './accessControl'
+import { bumpMasterCollectionVersion } from './masterDataCache'
 
 type Props={user:User;onImported?:()=>void|Promise<void>}
 type MaterialRow={id:string;materialName:string;activeIngredient:string;unit:string;category:string;active:boolean}
@@ -100,6 +101,7 @@ export default function MasterMaterialImportExportPanel({user,onImported}:Props)
       for(let start=0;start<changed.length;start+=400){const batch=writeBatch(context.db),chunk=changed.slice(start,start+400);chunk.forEach(row=>batch.set(doc(context.db,'master_materials',row.id),{materialName:row.materialName,activeIngredient:row.activeIngredient,unit:row.unit,category:row.category,active:row.active,source:'MATERIAL_IMPORT',sourceFileName:fileName,updatedAt:serverTimestamp(),updatedBy:context.username},{merge:true}));await batch.commit();written+=chunk.length;setMessage('Import Master Bahan '+written+'/'+changed.length+' record…')}
       const batchId='MATERIAL-'+new Date().toISOString().replace(/[-:TZ.]/g,'').slice(0,14),log=writeBatch(context.db)
       log.set(doc(context.db,'master_material_import_logs',batchId),{batchId,sourceFileName:fileName,created:counts.create,updated:counts.update,unchanged:counts.same,total:preview.length,importedBy:context.username,importedAt:serverTimestamp()});await log.commit()
+      await bumpMasterCollectionVersion('master_materials',context.db)
       setMessage('Update / Import Master Bahan selesai: '+counts.create+' CREATE · '+counts.update+' UPDATE · '+counts.same+' NO CHANGE.')
       setPreview([]);setErrors([]);setFileName('');await onImported?.()
     }catch(error){setMessage(error instanceof Error?error.message:'Import Master Bahan gagal.')}finally{setBusy(false)}

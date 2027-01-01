@@ -204,7 +204,7 @@ export default function MonthlyPlanWorkspace({ user, onOpenDailyPlan, onOpenActu
                   Monthly {monthKey}: <b>{planMeta.monthTotal} Plan Line</b> ({planMeta.filteredCount} tampil pada filter aktif).
                 </div>
                 <div style={{ marginTop: 6 }}>Actual sistem = Actual Plan terhubung + progress manual/historis.</div>
-                <div style={{ marginTop: 6 }}>Pencarian cepat mengabaikan tanda &lsquo;-&rsquo; &amp; spasi dan mencari lintas bulan &amp; week di seluruh Firestore.</div>
+                <div style={{ marginTop: 6 }}>Pencarian cepat mencari langsung di bulan aktif (hemat kuota); klik &lsquo;Cari lintas bulan&rsquo; (min. 3 karakter) untuk mencari lintas bulan.</div>
               </div>
             </div>
             <YinYangRefreshButton busy={planMeta.busy} label="Refresh" compact onClick={() => setRefreshKey((x) => x + 1)} />

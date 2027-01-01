@@ -14,6 +14,7 @@ import { collection, query, where } from 'firebase/firestore'
 import { canEditAccess } from './accessControl'
 import { firestoreDb } from './firebase'
 import { loadCollectionOfflineAware } from './firestoreOfflineRead'
+import { getCachedMasterCollection } from './masterDataCache'
 import OfflineFreshnessNotice from './components/OfflineFreshnessNotice'
 import PageTabs from './components/PageTabs'
 import ExcelExportMenu from './components/ExcelExportMenu'
@@ -191,27 +192,27 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
             )
           : Promise.resolve({ items: [] as Array<Record<string, unknown>> }),
         db
-          ? loadCollectionOfflineAware<MasterMaterialOption>(
-              query(collection(db, 'master_materials')),
-              'mw_master_materials_v1',
-              (id, raw) => ({
-                id,
-                materialName: cleanText(raw.materialName || raw.material || raw.name),
-                unit: cleanText(raw.unit || raw.uom),
-                category: cleanText(raw.category),
-                active: raw.active !== false,
+          ? getCachedMasterCollection('master_materials', { db }).then(docs => ({
+              items: docs.map(d => {
+                const raw = d.data
+                return {
+                  id: d.id,
+                  materialName: cleanText(raw.materialName || raw.material || raw.name),
+                  unit: cleanText(raw.unit || raw.uom),
+                  category: cleanText(raw.category),
+                  active: raw.active !== false,
+                }
               }),
-            )
+            }))
           : Promise.resolve({ items: [] as MasterMaterialOption[] }),
         db
-          ? loadCollectionOfflineAware<MasterActivityOption>(
-              query(collection(db, 'master_activities')),
-              'mw_master_activities_v1',
-              (id, raw) => {
+          ? getCachedMasterCollection('master_activities', { db }).then(docs => ({
+              items: docs.map(d => {
+                const raw = d.data
                 const activity = cleanText(raw.activity)
                 const description = cleanText(raw.description)
                 return {
-                  id,
+                  id: d.id,
                   activity,
                   description,
                   label: description && description.toLowerCase() !== activity.toLowerCase()
@@ -219,15 +220,13 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                     : activity || description,
                   active: raw.active !== false,
                 }
-              },
-            )
+              }),
+            }))
           : Promise.resolve({ items: [] as MasterActivityOption[] }),
         db
-          ? loadCollectionOfflineAware<string>(
-              query(collection(db, 'master_paddocks')),
-              'mw_master_paddocks_v1',
-              (id, raw) => cleanText(raw.pid || raw.paddock || id),
-            )
+          ? getCachedMasterCollection('master_paddocks', { db }).then(docs => ({
+              items: docs.map(d => cleanText(d.data.pid || d.data.paddock || d.id)).filter(Boolean),
+            }))
           : Promise.resolve({ items: [] as string[] }),
         db
           ? loadCollectionOfflineAware<MonthlyPlanWoOption>(

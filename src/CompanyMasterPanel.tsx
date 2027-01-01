@@ -11,6 +11,7 @@ import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_COMPANY_PREFIX } from './excelExchange'
+import { bumpMasterCollectionVersion, getCachedMasterCollection } from './masterDataCache'
 
 type Props={user:User}
 type FormState={code:string;name:string;prefixes:string;active:boolean}
@@ -35,12 +36,12 @@ export default function CompanyMasterPanel({user}:Props){
   const[usingFallback,setUsingFallback]=useState(false)
   const canEdit=canEditAccess(user,'data_company')
 
-  async function load(){
+  async function load(forceRefresh=false){
     if(!firestoreDb){setCompanies(FALLBACK_COMPANIES);setUsingFallback(true);setMessage('Firestore belum tersedia. Menampilkan mapping default sementara.');return}
     setBusy(true)
     try{
-      const snap=await getDocs(collection(firestoreDb,'master_companies'))
-      const rows=snap.docs.map(item=>dataFromDoc(item.id,item.data() as Record<string,unknown>)).sort((a,b)=>a.code.localeCompare(b.code))
+      const docs=await getCachedMasterCollection('master_companies',{db:firestoreDb,forceRefresh})
+      const rows=docs.map(item=>dataFromDoc(item.id,item.data)).sort((a,b)=>a.code.localeCompare(b.code))
       if(rows.length){setCompanies(rows);setUsingFallback(false);setMessage('')}
       else{setCompanies(FALLBACK_COMPANIES);setUsingFallback(true);setMessage('Master Company belum berisi data. Mapping GPA / JAGF ditampilkan sebagai default sementara; simpan melalui form agar menjadi data Firestore.')}
     }catch(error){
@@ -85,7 +86,8 @@ export default function CompanyMasterPanel({user}:Props){
         updatedAt:serverTimestamp(),updatedBy:user.username,
         ...(editingId?{}:{createdAt:serverTimestamp(),createdBy:user.username}),
       },{merge:true})
-      setMessage(`${code} berhasil disimpan.`);reset();await load()
+      await bumpMasterCollectionVersion('master_companies',firestoreDb)
+      setMessage(`${code} berhasil disimpan.`);reset();await load(true)
     }catch(error){setMessage(error instanceof Error?error.message:'Gagal menyimpan Master Company.')}
     finally{setBusy(false)}
   }
@@ -105,7 +107,8 @@ export default function CompanyMasterPanel({user}:Props){
       },{merge:true})
       applied++
     }
-    await load()
+    if(applied>0)await bumpMasterCollectionVersion('master_companies',firestoreDb)
+    await load(true)
     return {applied,skipped,message:`Impor Company & Prefix selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
   }
 

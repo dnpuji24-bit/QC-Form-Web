@@ -14,6 +14,7 @@ import { canEditAccess, canViewAccess } from './accessControl'
 import { loadOperationalResources, type OperationalResource } from './masterOperationalResources'
 import YinYangRefreshButton from './YinYangRefreshButton'
 import { getPlanDocsWithCache } from './planOfflineReads'
+import { getCachedMasterCollection } from './masterDataCache'
 import DailyWoSmartSearch from './DailyWoSmartSearch'
 import './daily-wo-layout.css'
 import {dailyWoSnapshot,shiftIsCrossOver,normalizeWo,type DailyWoChoice} from './dailyWoPlanning'
@@ -152,7 +153,7 @@ export default function DailyPlanWebEntryPanel({user,selectedDate,initialShift,o
   const selectableMonthly=useMemo(()=>availableMonthly.filter(row=>!monthlyStatusClosed(row)&&(actualForMonthly(row)+row.manualActualAreaHa)<row.targetAreaHa-0.0001),[availableMonthly,effectiveActuals,availableDaily])
   const woChoices=useMemo(()=>selectableMonthly.filter(row=>row.woNumber),[selectableMonthly])
 
-  async function loadMasters(){if(!firestoreDb)return;try{const[p,a]=await Promise.all([getPlanDocsWithCache(collection(firestoreDb,'master_paddocks')),getPlanDocsWithCache(collection(firestoreDb,'master_activities'))]);setPaddocks(p.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{pid:planText(r.pid||x.id).toUpperCase(),companyCode:planText(r.companyCode).toUpperCase(),farm:planText(r.farm),stage:planText(r.currentStage||r.stage),variety:planText(r.variety)}}));setActivities(a.docs.map(x=>{const r=x.data() as Record<string,unknown>;return{id:x.id,description:planText(r.description),activity:planText(r.activity),type:planText(r.type),activityCategory:planText(r.activityCategory||r.category),active:r.active!==false,componentsSnapshot:Array.isArray(r.components)?r.components:Array.isArray(r.componentsSnapshot)?r.componentsSnapshot:[]}}).filter(x=>x.activity||x.description))}catch(e){setMessage(e instanceof Error?e.message:'Master data gagal dimuat.')}}
+  async function loadMasters(forceRefresh=false){if(!firestoreDb)return;try{const[pDocs,aDocs]=await Promise.all([getCachedMasterCollection('master_paddocks',{db:firestoreDb,forceRefresh}),getCachedMasterCollection('master_activities',{db:firestoreDb,forceRefresh})]);setPaddocks(pDocs.map(x=>{const r=x.data;return{pid:planText(r.pid||x.id).toUpperCase(),companyCode:planText(r.companyCode).toUpperCase(),farm:planText(r.farm),stage:planText(r.currentStage||r.stage),variety:planText(r.variety)}}));setActivities(aDocs.map(x=>{const r=x.data;return{id:x.id,description:planText(r.description),activity:planText(r.activity),type:planText(r.type),activityCategory:planText(r.activityCategory||r.category),active:r.active!==false,componentsSnapshot:Array.isArray(r.components)?r.components:Array.isArray(r.componentsSnapshot)?r.componentsSnapshot:[]}}).filter(x=>x.activity||x.description))}catch(e){setMessage(e instanceof Error?e.message:'Master data gagal dimuat.')}}
   async function loadPeriod(date=state.date){
     if(!firestoreDb||!date)return
     setBusy(true)

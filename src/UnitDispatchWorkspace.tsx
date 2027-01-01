@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { getUserProfileDoc } from './userRepository'
 import { collection, doc, getDoc, getDocs, getDocsFromServer, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
+import { getCachedMasterCollection } from './masterDataCache'
 import { canEditAccess } from './accessControl'
 import type { User } from './types'
 import MasterResourceImportPanel from './MasterResourceImportPanel'
@@ -84,14 +85,15 @@ export default function UnitDispatchWorkspace({user,initialDate}:Props){
   useEffect(()=>{let alive=true;setLoading(true);setMessage('')
     async function load(){
       if(!firestoreDb)throw Error('Firestore belum tersedia.')
-      const[cat,nums,ev,as,dp]=await Promise.all([
-        getDocs(collection(firestoreDb,'master_units')),getDocs(collection(firestoreDb,'master_unit_numbers')),
+      const[catDocs,numDocs,ev,as,dp]=await Promise.all([
+        getCachedMasterCollection('master_units',{db:firestoreDb}),
+        getCachedMasterCollection('master_unit_numbers',{db:firestoreDb}),
         getDocs(collection(firestoreDb,'unit_events')),getDocs(collection(firestoreDb,'unit_assignments')),
         getDocs(query(collection(firestoreDb,'daily_plans'),where('date','==',date)))
       ])
       if(!alive)return
-      setKinds(cat.docs.map(d=>({id:d.id,name:clean(d.data().name)})).filter(k=>k.name).sort((a,b)=>a.name.localeCompare(b.name)))
-      setUnits(nums.docs.map(d=>normalizeUnitNumber(d.id,d.data() as Raw)).filter(u=>u.active).sort((a,b)=>a.code.localeCompare(b.code,undefined,{numeric:true})))
+      setKinds(catDocs.map(d=>({id:d.id,name:clean(d.data.name)})).filter(k=>k.name).sort((a,b)=>a.name.localeCompare(b.name)))
+      setUnits(numDocs.map(d=>normalizeUnitNumber(d.id,d.data as Raw)).filter(u=>u.active).sort((a,b)=>a.code.localeCompare(b.code,undefined,{numeric:true})))
       setEvents(ev.docs.map(d=>normalizeEvent(d.id,d.data() as Raw)).sort((a,b)=>a.effectiveMinute-b.effectiveMinute))
       setAssignments(as.docs.map(d=>normalizeAssignment(d.id,d.data() as Raw)))
       setRequirements(buildRequirements(dp.docs.map(d=>d.data() as Raw),date))

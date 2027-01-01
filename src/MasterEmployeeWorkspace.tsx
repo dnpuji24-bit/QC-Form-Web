@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react'
 import {collection,doc,getDocFromServer,getDocs,getDocsFromServer,serverTimestamp,writeBatch} from 'firebase/firestore'
 import {firebaseAuth,firestoreDb} from './firebase'
 import {canEditEmployeesAccess,canViewAccess} from './accessControl'
+import {bumpMasterCollectionVersion,getCachedMasterCollection} from './masterDataCache'
 import {getUserProfileDoc} from './userRepository'
 import type {User} from './types'
 import MasterResourceImportPanel from './MasterResourceImportPanel'
@@ -154,12 +155,12 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
 
   const canEdit=canEditEmployeesAccess(user)
 
-  async function load(){
+  async function load(forceRefresh=false){
     if(!firestoreDb)return
     setBusy(true);setMessage('')
     try{
-      const snap=await getDocs(collection(firestoreDb,'master_employees'))
-      setRows(snap.docs.map(x=>{const d=x.data();return{id:x.id,employeeId:txt(d.employeeId),
+      const docs=await getCachedMasterCollection('master_employees',{db:firestoreDb,forceRefresh})
+      setRows(docs.map(x=>{const d=x.data;return{id:x.id,employeeId:txt(d.employeeId),
         fullName:txt(d.fullName),jobTitle:txt(d.jobTitle),joinDate:txt(d.joinDate),
         unitCode:txt(d.unitCode),reserveStatus:txt(d.sourceReserveStatus),
         implement:txt(d.implement),front:txt(d.front),frontRaw:txt(d.frontRaw),
@@ -339,9 +340,10 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
         createdAt:serverTimestamp(),
       })
       await batch.commit()
+      await bumpMasterCollectionVersion('master_employees',firestoreDb)
       setEditing(null)
       setMessage(`Struktur pelaporan ${editing.fullName} berhasil diperbarui dan tercatat di Riwayat.`)
-      await load()
+      await load(true)
     }catch(e){
       setEditError(e instanceof Error?e.message:'Gagal menyimpan jabatan/atasan langsung.')
     }finally{setSavingOrg(false)}
@@ -416,7 +418,8 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
       await batch.commit()
       applied+=chunk.length
     }
-    await load()
+    if(applied>0)await bumpMasterCollectionVersion('master_employees',firestoreDb)
+    await load(true)
     const rejectedItems=plan.rejected.map(r=>({
       rowNumber:r.rowNumber,
       identifier:[r.nik,r.fullName].filter(Boolean).join(' · ')||'—',

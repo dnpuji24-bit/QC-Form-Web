@@ -10,6 +10,7 @@ import {buildBkmActualPlan,ensureBkmRowKeys,extractBkmDateScope,mergeScopedBkmSo
 import {normalizeBkmPdfLayout,type BkmPdfLayoutConfig} from './bkmPdfLayout.mjs'
 import {hasMaterial} from './bkmMaterial'
 import {getUserProfileDoc,type FirestoreUserProfile} from './userRepository'
+import {clearMasterDataCache,getCachedMasterCollection} from './masterDataCache'
 export type BkmInputRow={rowKey?:string;filterWo:string;candidate:BkmCandidate|null;bkm:string;shift?:string;note:string;extra?:string[];activityFilter?:string;hiOverride?:number|null;hiManual?:boolean;hkOverride?:number|null;operationFields?:Partial<BkmOperationFields>}
 export type BkmMaterialEntry={pid:string;code:string;name:string;unit:string;hi:number|null;shi:number|null;wo:string;bkm:string;note:string;extra:string[]}
 export type BkmTotalInput={uom:string;hiOverride:number|null}
@@ -19,7 +20,7 @@ export type BkmFormatConfig={schemaVersion:1;sheetTitle:string;operationColumns:
 const COLLECTION='foreman_work_recaps'
 const FORMAT_COLLECTION='foreman_work_recap_formats'
 const FORMAT_DOC_ID='default'
-const MASTER_CACHE_TTL_MS=10*60*1000
+const MASTER_CACHE_TTL_MS=30*60*1000
 type BkmMasterCacheEntry={
  loadedAtMs:number
  paddocks:BkmSource[]
@@ -33,6 +34,7 @@ const bkmMasterInFlight=new Map<string,Promise<BkmMasterCacheEntry>>()
 export function clearBkmMasterCache(){
  bkmMasterCache.clear()
  bkmMasterInFlight.clear()
+ clearMasterDataCache(['master_paddocks','master_materials','master_activity_catalog'])
 }
 async function loadBkmMasterData(
  db:NonNullable<typeof firestoreDb>,
@@ -45,16 +47,16 @@ async function loadBkmMasterData(
  const existing=bkmMasterInFlight.get(key)
  if(!forceRefresh&&existing)return existing
  const promise=(async():Promise<BkmMasterCacheEntry>=>{
-  const [paddockSnap,materialSnap,activitySnap]=await Promise.all([
-   getDocsFromServer(collection(db,'master_paddocks')),
-   getDocsFromServer(collection(db,'master_materials')),
-   getDocsFromServer(collection(db,'master_activity_catalog')),
+  const [paddockDocs,materialDocs,activityDocs]=await Promise.all([
+   getCachedMasterCollection('master_paddocks',{db,forceRefresh}),
+   getCachedMasterCollection('master_materials',{db,forceRefresh}),
+   getCachedMasterCollection('master_activity_catalog',{db,forceRefresh}),
   ])
   assertUid()
-  const materials=materialSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
-  const paddocks=paddockSnap.docs.map(d=>({...d.data(),id:d.id}) as BkmSource)
-  const masterActivities:BkmActivity[]=activitySnap.docs
-   .map(d=>({...d.data(),id:d.id}) as BkmSource)
+  const materials=materialDocs.map(d=>({...d.data,id:d.id}) as BkmSource)
+  const paddocks=paddockDocs.map(d=>({...d.data,id:d.id}) as BkmSource)
+  const masterActivities:BkmActivity[]=activityDocs
+   .map(d=>({...d.data,id:d.id}) as BkmSource)
    .filter(d=>d.active!==false&&text(d.operationCode)&&text(d.name||d.description))
    .map(d=>({id:d.id,operationCode:text(d.operationCode),description:text(d.name||d.description),uom:'Ha'}))
   const masterPaddocks:BkmPaddock[]=paddocks

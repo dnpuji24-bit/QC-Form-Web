@@ -11,6 +11,7 @@ import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_ACTIVITY } from './excelExchange'
+import { bumpMasterCollectionVersion, getCachedMasterCollection } from './masterDataCache'
 
 type ActivityComponent={sequence:number;label:string;activeIngredient:string;dosePerHa:number;unit:string}
 type ActivityRow={
@@ -56,13 +57,17 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
   const debouncedQuery=useDebouncedValue(query)
   const[selectedId,setSelectedId]=useState(''),[editMode,setEditMode]=useState(false),[editComponents,setEditComponents]=useState<ActivityComponent[]>([])
 
-  async function load(nextMessage=''){
+  async function load(nextMessage='',forceRefresh=false){
     if(!firestoreDb){setMessage('Firestore belum tersedia.');return}
     setBusy(true);setMessage('Memuat Master Activity…')
     try{
-      const[activitySnap,materialSnap,logSnap]=await Promise.all([getDocs(collection(firestoreDb,'master_activities')),getDocs(collection(firestoreDb,'master_materials')),getDocs(collection(firestoreDb,'master_activity_import_logs'))])
-      const nextActivities=activitySnap.docs.map(item=>activityFromData(item.id,item.data() as Record<string,unknown>)).sort((a,b)=>a.activity.localeCompare(b.activity)||a.description.localeCompare(b.description,undefined,{numeric:true}))
-      const nextMaterials=materialSnap.docs.map(item=>materialFromData(item.id,item.data() as Record<string,unknown>)).sort((a,b)=>a.materialName.localeCompare(b.materialName))
+      const[activityDocs,materialDocs,logSnap]=await Promise.all([
+        getCachedMasterCollection('master_activities',{db:firestoreDb,forceRefresh}),
+        getCachedMasterCollection('master_materials',{db:firestoreDb,forceRefresh}),
+        getDocs(collection(firestoreDb,'master_activity_import_logs')),
+      ])
+      const nextActivities=activityDocs.map(item=>activityFromData(item.id,item.data)).sort((a,b)=>a.activity.localeCompare(b.activity)||a.description.localeCompare(b.description,undefined,{numeric:true}))
+      const nextMaterials=materialDocs.map(item=>materialFromData(item.id,item.data)).sort((a,b)=>a.materialName.localeCompare(b.materialName))
       const nextLogs=logSnap.docs.map(item=>logFromData(item.id,item.data() as Record<string,unknown>)).sort((a,b)=>b.importedAt.localeCompare(a.importedAt)).slice(0,10)
       setActivities(nextActivities);setMaterials(nextMaterials);setLogs(nextLogs)
       setSelectedId(current=>current&&nextActivities.some(row=>row.id===current)?current:'')
@@ -127,7 +132,8 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
     try{
       const context=await writerContext(user)
       await setDoc(doc(context.db,'master_activities',selected.id),{components:cleaned,componentCount:cleaned.length,active:cleaned.length>0,updatedAt:serverTimestamp(),updatedBy:context.username,source:'WEB_MANUAL_EDIT_DETAIL'},{merge:true})
-      await load('Komposisi '+selected.description+' berhasil diperbarui.')
+      await bumpMasterCollectionVersion('master_activities',context.db)
+      await load('Komposisi '+selected.description+' berhasil diperbarui.',true)
       setSelectedId(selected.id)
     }catch(error){setMessage(error instanceof Error?error.message:'Komposisi gagal diperbarui.')}finally{setBusy(false)}
   }
@@ -162,12 +168,13 @@ export default function MasterActivityListPanel({user,readOnly=false}:{user:User
       },{merge:true})
       applied++
     }
-    await load(`Impor Master Activity selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`)
+    if(applied>0)await bumpMasterCollectionVersion('master_activities',context.db)
+    await load(`Impor Master Activity selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`,true)
     return {applied,skipped}
   }
 
   return <section className="master-activity-list">
-    <div className="section-head master-activity-titlebar"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Master Activity</h2></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_ACTIVITY} allRows={activities.map(mapActivityExport)} filteredRows={filtered.map(mapActivityExport)} user={user} onStatus={setMessage} onImportRows={canImportActivity?importActivitiesFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load()}/></div></div>
+    <div className="section-head master-activity-titlebar"><div><div className="eyebrow">FIRESTORE MASTER</div><h2>Daftar Master Activity</h2></div><div className="row-actions"><ExcelExportMenu schema={SCHEMA_MASTER_ACTIVITY} allRows={activities.map(mapActivityExport)} filteredRows={filtered.map(mapActivityExport)} user={user} onStatus={setMessage} onImportRows={canImportActivity?importActivitiesFromExcel:undefined}/><YinYangRefreshButton busy={busy} label="Refresh" onClick={()=>void load('',true)}/></div></div>
     {message&&<div className="alert">{message}</div>}
 
     <div className="panel premium-filter-panel master-filter-panel">

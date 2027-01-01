@@ -1,6 +1,6 @@
 import { Button, Input } from 'antd'
 import { getUserProfileDoc } from './userRepository'
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { collection, doc, getDocs, query as fsQuery, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore'
 import { firebaseAuth, firebaseAuthPersistenceReady, firestoreDb } from './firebase'
@@ -35,6 +35,13 @@ import MonthlyActivitySmartSearch from './MonthlyActivitySmartSearch'
 import type { MonthlyActivityChoice } from './monthlyActivitySearch'
 import { compareWeekCodes, getWeekRange, isValidWeekCode, mergeWeekCodesForMonth } from './planWeekCore.mjs'
 import { loadMonthWeekConfig, useMonthWeekConfig } from './planWeekStore'
+import { getCachedMasterCollection } from './masterDataCache'
+import {
+  MIN_CROSS_MONTH_SEARCH_CHARS,
+  canRunCrossMonthSearch,
+  isCatalogFresh,
+  selectHydrationPlanIds,
+} from './monthlySearchCore.mjs'
 
 type Props={user:User;selectedMonth?:string;selectedWeek?:string;compact?:boolean;refreshKey?:number;onSummaryChange?:(summary:{monthTotal:number;filteredCount:number;busy:boolean})=>void;onOpenDailyPlan?:(request:{date:string;monthlyPlanLineId:string;pid:string})=>void;onOpenActualSource?:(request:{monthlyPlanLineId:string;actualReportIds:string[];label:string})=>void}
 type PlanMaterialItem={material:string;dosePerHa:number;unit:string;totalMaterial:number}
@@ -102,6 +109,11 @@ function statusTone(value:string,cancelled=false){if(cancelled)return'cancelled'
 function ExcelIcon(){return <svg className="monthly-excel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="3" width="14.5" height="18" rx="2.2" fill="currentColor" opacity=".18"/><path d="M11 6h7v2h-7zm0 4h7v2h-7zm0 4h7v2h-7z" fill="currentColor"/><rect x="2" y="5.5" width="10" height="13" rx="1.8" fill="currentColor"/><path d="m4.6 9 1.45 2.35L7.55 9h1.7l-2.3 3.48L9.4 16H7.62l-1.6-2.46L4.43 16H2.7l2.4-3.52L2.88 9z" fill="#fff"/></svg>}
 async function writerContext(appUser:User){const db=firestoreDb,auth=firebaseAuth;if(!db||!auth)throw new Error('Firebase belum tersedia.');await firebaseAuthPersistenceReady;if(typeof auth.authStateReady==='function')await auth.authStateReady();const current=auth.currentUser;if(!current)throw new Error('Sesi Firebase belum aktif. Login ulang lalu coba lagi.');const snap=await getUserProfileDoc(current.uid,{db:db});if(!snap.exists())throw new Error('Profil user tidak ditemukan.');const p=snap.data() as Record<string,unknown>;if(p.active!==true||!canEditAccess(appUser,'data_plan_monthly'))throw new Error('Hak akses Edit Monthly Plan belum diberikan.');return{db,username:text(p.username)||appUser.username}}
 
+const crossMonthCatalogCacheRef: { entry: { loadedAtMs: number; rows: PlanRow[] } | null } = { entry: null }
+function invalidateCrossMonthCatalogCache() {
+  crossMonthCatalogCacheRef.entry = null
+}
+
 export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,compact=false,refreshKey=0,onSummaryChange,onOpenDailyPlan,onOpenActualSource}:Props){
   const defaultExportMonth=selectedMonth||new Date().toISOString().slice(0,7)
   const[rows,setRows]=useState<PlanRow[]>([]),[daily,setDaily]=useState<DailyRef[]>([]),[actuals,setActuals]=useState<ActualRef[]>([]),[logs,setLogs]=useState<ImportLog[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
@@ -119,7 +131,9 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const[progressManual,setProgressManual]=useState(''),[progressNote,setProgressNote]=useState(''),[expandedDailyPlanId,setExpandedDailyPlanId]=useState('')
   const[exportOpen,setExportOpen]=useState(false),[exporting,setExporting]=useState(false),[exportFrom,setExportFrom]=useState(defaultExportMonth),[exportTo,setExportTo]=useState(defaultExportMonth),[exportWeeks,setExportWeeks]=useState<string[]>([])
   const[sourceCatalog,setSourceCatalog]=useState<PlanRow[]>([]),[sourceSearchLoaded,setSourceSearchLoaded]=useState(false),[sourceSearchBusy,setSourceSearchBusy]=useState(false)
+  const[crossMonthMode,setCrossMonthMode]=useState(false)
   const[searchDaily,setSearchDaily]=useState<DailyRef[]>([]),[searchActuals,setSearchActuals]=useState<ActualRef[]>([])
+  const hydratedCrossIdsRef=useRef<Set<string>>(new Set())
   const isOwner=user.role==='owner',canWrite=canEditAccess(user,'data_plan_monthly')
   const activeWeekMonth=selectedMonth||(month!=='ALL'?month:defaultExportMonth)
   const { weeks: activeMonthWeeks } = useMonthWeekConfig(activeWeekMonth)
@@ -128,7 +142,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const availableEditWeeks=useMemo(()=>mergeWeekCodesForMonth(editMonthWeeks,editWeek?[editWeek]:[]),[editMonthWeeks,editWeek])
   const availableExportWeeks=useMemo(()=>mergeWeekCodesForMonth(activeMonthWeeks,[...rows.map(r=>r.week).filter(isValidWeekCode),...exportWeeks]),[activeMonthWeeks,rows,exportWeeks])
 
-  async function load(){if(!firestoreDb){setMessage('Firestore belum tersedia.');return}const db=firestoreDb;setSourceSearchLoaded(false);setSourceCatalog([]);setSearchDaily([]);setSearchActuals([]);setBusy(true);const monthFilter=selectedMonth||new Date().toISOString().slice(0,7);setMessage('Memuat Monthly '+monthFilter+'…');try{
+  async function load(){if(!firestoreDb){setMessage('Firestore belum tersedia.');return}const db=firestoreDb;invalidateCrossMonthCatalogCache();hydratedCrossIdsRef.current=new Set();setCrossMonthMode(false);setSourceSearchLoaded(false);setSourceCatalog([]);setSearchDaily([]);setSearchActuals([]);setBusy(true);const monthFilter=selectedMonth||new Date().toISOString().slice(0,7);setMessage('Memuat Monthly '+monthFilter+'…');try{
     const planSnap=await getDocs(fsQuery(collection(db,'monthly_plans'),where('monthKey','==',monthFilter)))
     const next=planSnap.docs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).map(x=>rowFromData(x.id,x.data() as Record<string,unknown>)).sort((a,b)=>{const aTime=a.createdAt||a.updatedAt||a.inputDate,bTime=b.createdAt||b.updatedAt||b.inputDate;return bTime.localeCompare(aTime)||b.planLineId.localeCompare(a.planLineId,undefined,{numeric:true})||b.pid.localeCompare(a.pid,undefined,{numeric:true})})
     const ids=next.map(x=>x.planLineId).filter(Boolean),dailyDocs:any[]=[],actualDocs:any[]=[]
@@ -148,50 +162,47 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   },[exportOpen,exporting])
 
   const debouncedQuery=useDebouncedValue(query)
-  const searchNeedle=searchKey(debouncedQuery),searchingSource=Boolean(searchNeedle)
+  const searchNeedle=searchKey(debouncedQuery)
+  const hasSearchText=Boolean(searchNeedle)
+  const canCrossMonth=canRunCrossMonthSearch(searchNeedle)
+  const searchingSource=crossMonthMode&&canCrossMonth
+  useEffect(()=>{if(!hasSearchText&&crossMonthMode)setCrossMonthMode(false)},[hasSearchText,crossMonthMode])
   useEffect(()=>{if(searchingSource&&activityFilter!=='ALL')setActivityFilter('ALL')},[searchingSource])
-  useEffect(()=>{
-    if(!searchingSource||sourceSearchLoaded||!firestoreDb)return
-    const db=firestoreDb
-    let cancelled=false
-    const timer=window.setTimeout(()=>{
-      setSourceSearchBusy(true)
-      void getDocs(collection(db,'monthly_plans')).then(snap=>{
-        if(cancelled)return
-        const all=snap.docs.filter(x=>(x.data() as Record<string,unknown>).deleted!==true).map(x=>rowFromData(x.id,x.data() as Record<string,unknown>)).sort((a,b)=>b.monthKey.localeCompare(a.monthKey)||b.week.localeCompare(a.week,undefined,{numeric:true})||b.planLineId.localeCompare(a.planLineId,undefined,{numeric:true})||b.pid.localeCompare(a.pid,undefined,{numeric:true}))
-        setSourceCatalog(all);setSourceSearchLoaded(true)
-      }).catch(error=>{if(!cancelled)setMessage(error instanceof Error?error.message:'Pencarian seluruh sumber Monthly Plan gagal.')}).finally(()=>{if(!cancelled)setSourceSearchBusy(false)})
-    },220)
-    return()=>{cancelled=true;window.clearTimeout(timer)}
-  },[searchingSource,sourceSearchLoaded])
 
-  const sourceMatches=useMemo(()=>searchingSource?sourceCatalog.filter(row=>searchKey([row.planLineId,row.woNumber,row.coaCode,row.operationCode,row.department,row.activityCode,row.plannedShift,row.pid,row.description,row.activity,row.variety,row.masterVariety,row.notes,row.cancelReason,row.monthKey,row.week,row.companyCode,row.farm,row.stage,row.type,row.activityCategory].join(' ')).includes(searchNeedle)):[],[sourceCatalog,searchNeedle,searchingSource])
+  async function triggerCrossMonthSearch(){
+    if(!canRunCrossMonthSearch(searchKey(query))){
+      setMessage(`Ketik minimal ${MIN_CROSS_MONTH_SEARCH_CHARS} karakter sebelum mencari lintas bulan.`)
+      return
+    }
+    if(!firestoreDb){setMessage('Firestore belum tersedia.');return}
+    setCrossMonthMode(true)
+    const cached=crossMonthCatalogCacheRef.entry
+    if(cached&&isCatalogFresh(cached.loadedAtMs)){
+      setSourceCatalog(cached.rows)
+      setSourceSearchLoaded(true)
+      return
+    }
+    if(sourceSearchLoaded&&sourceCatalog.length)return
+    setSourceSearchBusy(true)
+    try{
+      const snap=await getDocs(collection(firestoreDb,'monthly_plans'))
+      const all=snap.docs
+        .filter(x=>(x.data() as Record<string,unknown>).deleted!==true)
+        .map(x=>rowFromData(x.id,x.data() as Record<string,unknown>))
+        .sort((a,b)=>b.monthKey.localeCompare(a.monthKey)||compareWeekCodes(b.week,a.week)||b.planLineId.localeCompare(a.planLineId,undefined,{numeric:true})||b.pid.localeCompare(a.pid,undefined,{numeric:true}))
+      crossMonthCatalogCacheRef.entry={loadedAtMs:Date.now(),rows:all}
+      setSourceCatalog(all)
+      setSourceSearchLoaded(true)
+    }catch(error){
+      setMessage(error instanceof Error?error.message:'Pencarian lintas bulan Monthly Plan gagal.')
+      setCrossMonthMode(false)
+    }finally{
+      setSourceSearchBusy(false)
+    }
+  }
 
-  useEffect(()=>{
-    if(!searchingSource||!sourceSearchLoaded||!firestoreDb){setSearchDaily([]);setSearchActuals([]);return}
-    const db=firestoreDb
-    let cancelled=false
-    const timer=window.setTimeout(()=>{
-      const ids=[...new Set(sourceMatches.map(row=>row.planLineId).filter(Boolean))]
-      if(!ids.length){setSearchDaily([]);setSearchActuals([]);return}
-      setSourceSearchBusy(true)
-      void (async()=>{
-        const dailyDocs:any[]=[],actualDocs:any[]=[]
-        for(let i=0;i<ids.length;i+=30){
-          const part=ids.slice(i,i+30)
-          const[d,a]=await Promise.all([
-            getDocs(fsQuery(collection(db,'daily_plans'),where('monthlyPlanLineId','in',part))),
-            getDocs(fsQuery(collection(db,'daily_reports'),where('monthlyPlanLineId','in',part))),
-          ])
-          dailyDocs.push(...d.docs);actualDocs.push(...a.docs)
-        }
-        if(cancelled)return
-        setSearchDaily(dailyDocs.map(x=>{const d=x.data() as Record<string,unknown>;return{id:x.id,dailyPlanId:text(d.dailyPlanId||x.id),monthlyPlanLineId:text(d.monthlyPlanLineId),date:text(d.date),shift:text(d.shift),foreman:text(d.foreman),pid:text(d.pid||d.paddockRaw).toUpperCase(),activity:text(d.activity),description:text(d.description||d.activity),areaHa:num(d.areaHa)}}).sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.dailyPlanId.localeCompare(b.dailyPlanId,undefined,{numeric:true})))
-        setSearchActuals(actualDocs.map(x=>actualRefFromData(x.id,x.data() as Record<string,unknown>)))
-      })().catch(error=>{if(!cancelled)setMessage(error instanceof Error?error.message:'Data Daily/Actual untuk hasil pencarian gagal dimuat.')}).finally(()=>{if(!cancelled)setSourceSearchBusy(false)})
-    },180)
-    return()=>{cancelled=true;window.clearTimeout(timer)}
-  },[searchingSource,sourceSearchLoaded,sourceMatches])
+  const rowSearchBlob=(row:PlanRow)=>searchKey([row.planLineId,row.woNumber,row.coaCode,row.operationCode,row.department,row.activityCode,row.plannedShift,row.pid,row.description,row.activity,row.variety,row.masterVariety,row.notes,row.cancelReason,row.monthKey,row.week,row.companyCode,row.farm,row.stage,row.type,row.activityCategory].join(' '))
+  const sourceMatches=useMemo(()=>searchingSource?sourceCatalog.filter(row=>rowSearchBlob(row).includes(searchNeedle)):[],[sourceCatalog,searchNeedle,searchingSource])
 
   const effectiveRows=searchingSource?sourceMatches:rows,effectiveDaily=searchingSource?searchDaily:daily,effectiveActuals=searchingSource?searchActuals:actuals
   const viewRows=useMemo<ViewRow[]>(()=>effectiveRows.map(row=>{const scheduledAreaHa=effectiveDaily.filter(item=>samePlanIdentity(row,item,effectiveRows)).reduce((sum,item)=>sum+item.areaHa,0),linkedActualAreaHa=effectiveActuals.filter(item=>samePlanIdentity(row,item,effectiveRows)).reduce((sum,item)=>sum+item.actualAreaHa,0),systemActualAreaHa=linkedActualAreaHa+row.manualActualAreaHa,cancelled=isCancelled(row),finished=isFinished(row),closed=cancelled||finished,unallocatedAreaHa=closed?0:row.targetAreaHa-scheduledAreaHa,systemBalanceHa=closed?0:row.targetAreaHa-systemActualAreaHa,progressPct=cancelled?100:row.targetAreaHa>0?systemActualAreaHa/row.targetAreaHa*100:0;return{...row,scheduledAreaHa,unallocatedAreaHa,linkedActualAreaHa,systemActualAreaHa,systemBalanceHa,progressPct,systemStatus:autoStatus(row,systemActualAreaHa),isCancelled:cancelled,isFinished:finished}}),[effectiveRows,effectiveDaily,effectiveActuals])
@@ -203,7 +214,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   const statusCounts=useMemo(()=>{const scope=viewRows.filter(row=>(selectedMonth?row.monthKey===selectedMonth:(month==='ALL'||row.monthKey===month))&&(activeWeek==='ALL'||row.week===activeWeek)&&(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm));return Object.fromEntries(statuses.map(item=>[item,scope.filter(row=>row.systemStatus===item).length])) as Record<string,number>},[viewRows,selectedMonth,month,activeWeek,company,farm])
   function linkedDailyForRow(row:ViewRow){return effectiveDaily.filter(item=>samePlanIdentity(row,item,effectiveRows))}
   function actualSourceSummary(row:ViewRow){const linked=effectiveActuals.filter(item=>samePlanIdentity(row,item,effectiveRows)),groups=new Map<string,{label:string;area:number;count:number;dates:Set<string>;ids:string[]}>();for(const item of linked){const label=actualSourceLabel(item),current=groups.get(label)||{label,area:0,count:0,dates:new Set<string>(),ids:[]};current.area+=item.actualAreaHa;current.count++;current.ids.push(item.id);if(item.date)current.dates.add(item.date);groups.set(label,current)}const items=[...groups.values()].sort((a,b)=>b.area-a.area);if(row.manualActualAreaHa>0)items.push({label:'Progress Manual',area:row.manualActualAreaHa,count:1,dates:new Set<string>(),ids:[]});return items}
-  const scopeRows=useMemo(()=>searchingSource?viewRows:viewRows.filter(row=>(selectedMonth?row.monthKey===selectedMonth:(month==='ALL'||row.monthKey===month))&&(activeWeek==='ALL'||row.week===activeWeek)&&(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(status==='ALL'||row.systemStatus===status)),[viewRows,searchingSource,selectedMonth,month,activeWeek,company,farm,status])
+  const scopeRows=useMemo(()=>searchingSource?viewRows:viewRows.filter(row=>(selectedMonth?row.monthKey===selectedMonth:(month==='ALL'||row.monthKey===month))&&(activeWeek==='ALL'||row.week===activeWeek)&&(company==='ALL'||row.companyCode===company)&&(farm==='ALL'||row.farm===farm)&&(status==='ALL'||row.systemStatus===status)&&(!hasSearchText||rowSearchBlob(row).includes(searchNeedle))),[viewRows,searchingSource,selectedMonth,month,activeWeek,company,farm,status,hasSearchText,searchNeedle])
   const activitySummary=useMemo(()=>{const map=new Map<string,{activity:string;count:number;target:number;scheduled:number;actual:number;balance:number}>();for(const row of scopeRows){const activity=text(row.activity||row.description)||'Tanpa Activity',current=map.get(activity)||{activity,count:0,target:0,scheduled:0,actual:0,balance:0};current.count++;current.target+=row.targetAreaHa;current.scheduled+=row.scheduledAreaHa;current.actual+=row.systemActualAreaHa;current.balance+=row.systemBalanceHa;map.set(activity,current)}return[...map.values()].sort((a,b)=>b.target-a.target||a.activity.localeCompare(b.activity,undefined,{numeric:true}))},[scopeRows])
   const filtered=useMemo(()=>searchingSource?scopeRows:scopeRows.filter(row=>activityFilter==='ALL'||text(row.activity||row.description)===activityFilter),[scopeRows,searchingSource,activityFilter])
   const sortedFiltered=useMemo(()=>{
@@ -213,7 +224,48 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     if(periodSort==='activity')return list.sort((a,b)=>(a.description||a.activity).localeCompare(b.description||b.activity,'id')||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
     return list.sort((a,b)=>(a.woNumber||'ZZZ').localeCompare(b.woNumber||'ZZZ',undefined,{numeric:true})||a.pid.localeCompare(b.pid,undefined,{numeric:true}))
   },[filtered,compact,periodSort])
-  const rowPager=useProgressiveRows(sortedFiltered,{getId:r=>r.id,resetKey:`${selectedMonth||month}|${activeWeek}|${company}|${farm}|${status}|${activityFilter}|${debouncedQuery}|${periodSort}`})
+  const rowPager=useProgressiveRows(sortedFiltered,{getId:r=>r.id,resetKey:`${selectedMonth||month}|${activeWeek}|${company}|${farm}|${status}|${activityFilter}|${debouncedQuery}|${periodSort}|${crossMonthMode?'X':'L'}`})
+
+  useEffect(()=>{
+    if(!searchingSource||!sourceSearchLoaded||!firestoreDb)return
+    const missingIds=selectHydrationPlanIds(rowPager.visibleRows,hydratedCrossIdsRef.current)
+    if(!missingIds.length)return
+    const db=firestoreDb
+    let cancelled=false
+    const timer=window.setTimeout(()=>{
+      setSourceSearchBusy(true)
+      void (async()=>{
+        const dailyDocs:any[]=[],actualDocs:any[]=[]
+        for(let i=0;i<missingIds.length;i+=30){
+          const part=missingIds.slice(i,i+30)
+          const[d,a]=await Promise.all([
+            getDocs(fsQuery(collection(db,'daily_plans'),where('monthlyPlanLineId','in',part))),
+            getDocs(fsQuery(collection(db,'daily_reports'),where('monthlyPlanLineId','in',part))),
+          ])
+          dailyDocs.push(...d.docs);actualDocs.push(...a.docs)
+        }
+        if(cancelled)return
+        missingIds.forEach(id=>hydratedCrossIdsRef.current.add(id))
+        const nextDaily=dailyDocs
+          .filter(x=>(x.data() as Record<string,unknown>).deleted!==true)
+          .map(x=>{const d=x.data() as Record<string,unknown>;return{id:x.id,dailyPlanId:text(d.dailyPlanId||x.id),monthlyPlanLineId:text(d.monthlyPlanLineId),date:text(d.date),shift:text(d.shift),foreman:text(d.foreman),pid:text(d.pid||d.paddockRaw).toUpperCase(),activity:text(d.activity),description:text(d.description||d.activity),areaHa:num(d.areaHa)}})
+        const nextActual=actualDocs
+          .filter(x=>(x.data() as Record<string,unknown>).deleted!==true)
+          .map(x=>actualRefFromData(x.id,x.data() as Record<string,unknown>))
+        setSearchDaily(prev=>{
+          const merged=new Map(prev.map(item=>[item.id,item]))
+          nextDaily.forEach(item=>merged.set(item.id,item))
+          return[...merged.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift,undefined,{numeric:true})||a.dailyPlanId.localeCompare(b.dailyPlanId,undefined,{numeric:true}))
+        })
+        setSearchActuals(prev=>{
+          const merged=new Map(prev.map(item=>[item.id,item]))
+          nextActual.forEach(item=>merged.set(item.id,item))
+          return[...merged.values()]
+        })
+      })().catch(error=>{if(!cancelled)setMessage(error instanceof Error?error.message:'Data Daily/Actual untuk hasil pencarian gagal dimuat.')}).finally(()=>{if(!cancelled)setSourceSearchBusy(false)})
+    },120)
+    return()=>{cancelled=true;window.clearTimeout(timer)}
+  },[searchingSource,sourceSearchLoaded,rowPager.visibleRows])
   function toggleGlobalDetails(next:boolean){
     setShowAllDetails(next)
     setExpandedDetailIds([])
@@ -286,13 +338,13 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
     let cancelled=false
     setEditMastersBusy(true)
     void Promise.all([
-      getDocs(collection(db,'master_activities')),
-      getDocs(collection(db,ACTIVITY_COA_COLLECTION)),
-      getDocs(collection(db,'master_materials')),
-    ]).then(([actSnap,coaSnap,matSnap])=>{
+      getCachedMasterCollection('master_activities',{db}),
+      getCachedMasterCollection(ACTIVITY_COA_COLLECTION,{db}),
+      getCachedMasterCollection('master_materials',{db}),
+    ]).then(([actDocs,coaDocs,matDocs])=>{
       if(cancelled)return
-      setEditMasterActivities(actSnap.docs.map(x=>{
-        const d=x.data() as Record<string,unknown>
+      setEditMasterActivities(actDocs.map(x=>{
+        const d=x.data
         return{
           id:x.id,
           activityCode:text(d.activityCode),
@@ -307,9 +359,9 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
           components:normalizePlanComponents(Array.isArray(d.components)?d.components:[]),
         }
       }))
-      setEditCoaCatalog(coaSnap.docs.map(x=>parseCoaActivity(x.id,x.data() as Record<string,unknown>)))
-      setEditMasterMaterials(matSnap.docs.map(x=>{
-        const d=x.data() as Record<string,unknown>
+      setEditCoaCatalog(coaDocs.map(x=>parseCoaActivity(x.id,x.data)))
+      setEditMasterMaterials(matDocs.map(x=>{
+        const d=x.data
         return{
           materialName:text(d.materialName),
           activeIngredient:text(d.activeIngredient),
@@ -637,6 +689,8 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
         await recordSoftDelete(user,{tabel:'monthly_plans',idRekaman:row.id,alasan:reason.trim(),snapshot:{planLineId:row.planLineId,monthKey:row.monthKey,week:row.week,pid:row.pid,activity:row.activity,targetAreaHa:row.targetAreaHa}}).catch(()=>{})
       }
       const deletedIds=new Set(targets.map(row=>row.id))
+      invalidateCrossMonthCatalogCache()
+      setSourceCatalog(current=>current.filter(row=>!deletedIds.has(row.id)))
       setRows(current=>current.filter(row=>!deletedIds.has(row.id)))
       setMessage('Soft-delete selesai: '+targets.length+' Monthly Plan ditandai terhapus dan tercatat di Activity Logs (dapat dipulihkan). Daily/Actual downstream tidak terhapus.')
     }catch(error){setMessage(error instanceof Error?error.message:'Monthly Plan gagal dihapus.')}finally{setBusy(false)}
@@ -802,6 +856,24 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
   </form>:null
 
   const showActionBanner=Boolean(message&&!message.startsWith('Monthly ')&&!message.startsWith('Memuat Monthly '))
+  const searchScopeBar=hasSearchText?(searchingSource?<div className="monthly-source-search-bar">
+      <span><b>Cari lintas bulan aktif</b> · filter periode/week/company/farm/status diabaikan · {sourceSearchBusy?'sedang membaca data…':sourceSearchLoaded?sourceCatalog.length+' plan line diperiksa · '+filtered.length+' hasil ditemukan':'menyiapkan pencarian…'}</span>
+      <div className="monthly-source-search-actions">
+        <button type="button" className="monthly-cross-month-btn" onClick={()=>setCrossMonthMode(false)}>Kembali ke bulan ini</button>
+        <button type="button" className="monthly-source-reset-btn" onClick={()=>{setQuery('');setCrossMonthMode(false)}}>Reset</button>
+      </div>
+    </div>:<div className="monthly-search-scope-bar">
+      <span><span className="monthly-cross-month-badge">Bulan aktif</span> {filtered.length} hasil cocok · 0 bacaan Firestore tambahan</span>
+      <button
+        type="button"
+        className="monthly-cross-month-btn"
+        disabled={!canCrossMonth||sourceSearchBusy}
+        title={!canCrossMonth?`Ketik minimal ${MIN_CROSS_MONTH_SEARCH_CHARS} karakter untuk cari lintas bulan`:'Cari ke seluruh bulan di Firestore (cache sesi 10 menit)'}
+        onClick={()=>void triggerCrossMonthSearch()}
+      >
+        {canCrossMonth?'Cari lintas bulan':`Cari lintas bulan (min. ${MIN_CROSS_MONTH_SEARCH_CHARS} karakter)`}
+      </button>
+    </div>):null
 
   if(compact)return <section className="monthly-period-list">
     <h2 className="prd-sr-only">MONTHLY PLAN · PLAN PER PERIODE — {selectedMonth||'-'} · {selectedWeek==='ALL'?'Semua Week':selectedWeek||'Semua Week'}</h2>
@@ -931,10 +1003,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
         </button>
       </div>
     </div>
-    {searchingSource&&<div className="monthly-source-search-bar">
-      <span><b>Search seluruh sumber Firestore</b> · filter periode/week/company/farm/status diabaikan · {sourceSearchBusy?'sedang membaca data…':sourceSearchLoaded?sourceCatalog.length+' plan line diperiksa · '+filtered.length+' hasil ditemukan':'menyiapkan pencarian…'}</span>
-      <button type="button" className="monthly-source-reset-btn" onClick={()=>setQuery('')}>Reset</button>
-    </div>}
+    {searchScopeBar}
     <div id="monthly-period-results" className="monthly-period-card-list">{rowPager.visibleRows.map(row=>{
       const linkedDaily=linkedDailyForRow(row)
       const dailyDates=[...new Set(linkedDaily.map(item=>item.date).filter(Boolean))].sort()
@@ -1025,6 +1094,7 @@ export default function MonthlyPlanListPanel({user,selectedMonth,selectedWeek,co
       <label className="premium-filter-field"><span>Status Sistem</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="ALL">Semua Status</option>{statuses.map(x=><option key={x}>{x}</option>)}</select></label>
       <label className="premium-filter-field"><span>Cari</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="WO / Operation / CoA / PID / Activity"/></label>
     </div></div>
+    {searchScopeBar}
     <div className="cards" style={{marginTop:18}}><div className="card"><span>PLAN LINE</span><strong>{filtered.length}</strong></div><div className="card"><span>TARGET MONTHLY</span><strong>{formatHa(totals.target)}</strong></div><div className="card"><span>DAILY PLAN</span><strong>{formatHa(totals.scheduled)}</strong></div><div className="card"><span>BELUM DIJADWALKAN</span><strong style={{color:totals.unallocated<0?'#b91c1c':undefined}}>{formatHa(totals.unallocated)}</strong></div><div className="card"><span>ACTUAL</span><strong>{formatHa(totals.actual)}</strong></div><div className="card"><span>BALANCE ACTUAL</span><strong style={{color:totals.balance<0?'#b91c1c':undefined}}>{formatHa(totals.balance)}</strong></div></div>
     <div className="panel" style={{marginTop:18}}><div className="table-wrap"><table><thead><tr><th>Plan ID</th><th>WO / CoA / Shift</th><th>Bulan / Week</th><th>Company / Farm</th><th>PID</th><th>Activity</th><th>Variety</th><th>Target</th><th>Daily Plan</th><th>Actual Linked</th><th>Manual</th><th>Balance</th><th>Progress</th><th>Status</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>{busy&&!rows.length?<TableSkeletonRows columns={16} label="Memuat Monthly Plan…"/>:rowPager.visibleRows.map(row=>{const actualSources=actualSourceSummary(row);return <tr key={row.id}><td><strong>{row.planLineId}</strong></td><td><strong>{row.woNumber||'-'}</strong><br/><small>Operation {row.operationCode||'-'} · CoA {row.coaCode||'-'} · Shift {row.plannedShift==='ALL'?'Semua Shift':row.plannedShift||'-'}{row.plannedDate?' · '+row.plannedDate:''}</small></td><td>{row.monthKey}<br/><span className="muted">{row.week}</span></td><td>{row.companyCode||'-'}<br/><span className="muted">{row.farm||'-'}</span></td><td>{row.pid}<br/><span className="muted">{row.stage||'-'}</span>{row.outsidePaddock&&<><br/><span className="monthly-card-outside-pill">Luar Paddock</span></>}</td><td>{row.description}<br/><span className="muted">{row.activity||'-'}</span></td><td>{row.variety||row.masterVariety||'-'}</td><td>{formatHa(row.targetAreaHa)}</td><td>{formatHa(row.scheduledAreaHa)}</td><td>{formatHa(row.linkedActualAreaHa)}{actualSources.filter(source=>source.label!=='Progress Manual').length>0&&<div className="monthly-table-actual-source">{actualSources.filter(source=>source.label!=='Progress Manual').map(source=><span key={source.label}>{source.label}: {formatHa(source.area)}</span>)}</div>}</td><td>{formatHa(row.manualActualAreaHa)}{row.manualActualAreaHa>0&&<div className="monthly-table-actual-source"><span>Progress Manual</span></div>}</td><td>{formatHa(row.systemBalanceHa)}</td><td>{formatPct(row.progressPct)}</td><td><span className={'monthly-status-badge monthly-status-'+statusTone(row.systemStatus,row.isCancelled)}>{row.systemStatus}{row.isCancelled?' · CANCELLED':''}</span></td><td>{row.notes||'-'}{row.cancelReason&&<><br/><span className="muted">Cancel: {row.cancelReason}</span></>}{row.finishReason&&<><br/><span className="monthly-finished-note">Finish: {row.finishReason}</span></>}</td><td><div className="row-actions monthly-table-actions">{canWrite&&<><button type="button" className="monthly-icon-action" title="Edit" aria-label="Edit" disabled={busy} onClick={()=>startDetails(row)}><MonthlyActionIcon name="edit"/></button><button type="button" className="monthly-icon-action" title="Update progress" aria-label="Update progress" disabled={busy||row.isCancelled||row.isFinished} onClick={()=>startProgress(row)}><MonthlyActionIcon name="update"/></button>{row.isCancelled||row.isFinished?<button type="button" className="monthly-icon-action reopen" title="Buka kembali" aria-label="Buka kembali" disabled={busy} onClick={()=>void reopenPlan(row)}><MonthlyActionIcon name="reopen"/></button>:<><button type="button" className="monthly-icon-action finish" title="Finish" aria-label="Finish" disabled={busy||row.systemActualAreaHa<=0||row.systemActualAreaHa>=row.targetAreaHa-0.0001} onClick={()=>void finishPlan(row)}><MonthlyActionIcon name="finish"/></button><button type="button" className="monthly-icon-action cancel" title="Cancel" aria-label="Cancel" disabled={busy} onClick={()=>void cancelPlan(row)}><MonthlyActionIcon name="cancel"/></button></>}</>}{isOwner&&<button type="button" className="monthly-icon-action trash" title="Hapus" aria-label="Hapus" disabled={busy} onClick={()=>void deleteRows([row],'Plan ID '+row.planLineId)}><MonthlyActionIcon name="trash"/></button>}</div></td></tr>})}</tbody></table></div>{!busy&&!filtered.length&&<p className="muted">Tidak ada record sesuai filter.</p>}<TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="plan line" onLoadMore={rowPager.loadMore}/></div>
     {editPanel}

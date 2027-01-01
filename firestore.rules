@@ -727,6 +727,22 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /master_meta/{docId} {
+      allow read: if activeUser();
+      allow create, update: if activeUser() && (
+        role() == 'owner'
+        || canEditKey('data_master_paddock_import', ['owner','asisten'])
+        || canEditKey('data_master_activity_list', ['owner','asisten'])
+        || canEditKey('data_master_activity_manage', ['owner','asisten'])
+        || canEditKey('data_master_activity_import', ['owner','asisten'])
+        || canEditKey('data_master_activity_resources', ['owner','asisten'])
+        || canEditKey('data_master_employees', ['owner','admin'])
+        || canEditKey('data_company', ['owner'])
+        || canEditKey('data_unit_dispatch', ['owner','asisten'])
+      );
+      allow delete: if false;
+    }
+
     match /master_companies/{companyId} {
       allow read: if activeUser();
       allow create, update: if activeUser() && canEditKey('data_company',['owner']);

@@ -11,6 +11,7 @@ import { TableSkeletonRows } from './components/TableSkeletonRows'
 import { TablePaginationFooter } from './components/TablePaginationFooter'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
+import { bumpMasterCollectionVersion, getCachedMasterCollection } from './masterDataCache'
 
 export { ACTIVITY_COA_COLLECTION, parseCoaActivity, type CoaActivity } from './activityCatalogModel'
 
@@ -37,12 +38,12 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
    [r.department,r.operationCode,r.coaCode,r.activityCategory,r.name].join(' ').toLowerCase().includes(debouncedSearch.trim().toLowerCase())),[rows,status,debouncedSearch])
  const catalogPager=useProgressiveRows(shown,{getId:r=>r.id,resetKey:`${debouncedSearch}|${status}`})
 
- async function load(note=''){
+ async function load(note='',forceRefresh=false){
    if(!firestoreDb)return
    setBusy(true)
    try{
-     const snap=await getDocs(collection(firestoreDb,ACTIVITY_COA_COLLECTION))
-     setRows(snap.docs.map(d=>parseCoaActivity(d.id,d.data() as Record<string,unknown>))
+     const docs=await getCachedMasterCollection(ACTIVITY_COA_COLLECTION,{db:firestoreDb,forceRefresh})
+     setRows(docs.map(d=>parseCoaActivity(d.id,d.data))
        .filter(r=>r.name).sort((a,b)=>a.department.localeCompare(b.department)||a.activityCategory.localeCompare(b.activityCategory)||a.name.localeCompare(b.name)))
      if(note)setMessage(note)
    }catch(e){setMessage(e instanceof Error?e.message:'Master Activity gagal dimuat.')}
@@ -86,7 +87,7 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
      batch.set(doc(db,ACTIVITY_COA_COLLECTION,id),{...next,active,source:'WEB_MANUAL',
        updatedAt:serverTimestamp(),updatedBy:username,...(!old?{createdAt:serverTimestamp(),createdBy:username}:{})},{merge:true})
      audit(batch,db,old,next,active,username,old?'EDIT':'CREATE',id)
-     await batch.commit();reset();await load('Activity berhasil disimpan. Riwayat dan referensi lama tetap ada.')
+     await batch.commit();await bumpMasterCollectionVersion(ACTIVITY_COA_COLLECTION,db);reset();await load('Activity berhasil disimpan. Riwayat dan referensi lama tetap ada.',true)
    }catch(e){setMessage(e instanceof Error?e.message:'Gagal menyimpan Activity.')}
    finally{setBusy(false)}
  }
@@ -100,7 +101,7 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
      audit(batch,db,row,{department:row.department,operationCode:row.operationCode,
        coaCode:row.coaCode,activityCategory:row.activityCategory,name:row.name},
        nextActive,username,nextActive?'RESTORE':'ARCHIVE',row.id)
-     await batch.commit();await load(nextActive?'Activity aktif kembali.':'Activity diarsipkan tanpa menghapus record.')
+     await batch.commit();await bumpMasterCollectionVersion(ACTIVITY_COA_COLLECTION,db);await load(nextActive?'Activity aktif kembali.':'Activity diarsipkan tanpa menghapus record.',true)
    }catch(e){setMessage(e instanceof Error?e.message:'Gagal mengubah status.')}
    finally{setBusy(false)}
  }
@@ -183,8 +184,9 @@ export default function MasterActivityCatalogPanel({user}:{user:User}){
        audit(batch,db,r.prior,r.value,active,username,r.prior?'IMPORT_UPDATE':'IMPORT_CREATE',id)
      }
      await batch.commit()
+     await bumpMasterCollectionVersion(ACTIVITY_COA_COLLECTION,db)
      setPreview([]);setErrors([]);setFileName('')
-     await load('Import berhasil: '+changes.length+' perubahan. Master historis dan arsip tidak dihapus.')
+     await load('Import berhasil: '+changes.length+' perubahan. Master historis dan arsip tidak dihapus.',true)
    }catch(e){setMessage(e instanceof Error?e.message:'Import gagal.')}
    finally{setBusy(false)}
  }

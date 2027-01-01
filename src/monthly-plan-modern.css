@@ -2069,6 +2069,72 @@ html[data-contrast="high"] .monthly-outside-paddock-note {
   padding: 0 4px;
 }
 
+.monthly-search-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid #d5e4dc;
+  background: #f4faf7;
+  color: #244638;
+  font-size: 12px;
+}
+
+.monthly-source-search-bar {
+  margin-top: 8px;
+}
+
+.monthly-source-search-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.monthly-cross-month-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e1f2ea;
+  color: #0f4d38;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.monthly-cross-month-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 1px solid #0b6e4f;
+  background: #ffffff;
+  color: #0b6e4f;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.monthly-cross-month-btn:hover:not(:disabled) {
+  background: #0b6e4f;
+  color: #ffffff;
+}
+
+.monthly-cross-month-btn:disabled {
+  border-color: #c5d4cb;
+  background: #f2f5f3;
+  color: #6b7d74;
+  cursor: not-allowed;
+}
+
 .monthly-period-card-list {
   gap: 6px;
   margin-top: 0;
@@ -2085,7 +2151,9 @@ html[data-contrast="high"] .monthly-kpi-panel,
 html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card,
 html[data-contrast="high"] .monthly-activity-toggle-btn,
 html[data-contrast="high"] .monthly-period-viewbar.monthly-unified-toolbar,
-html[data-contrast="high"] .monthly-source-search-bar {
+html[data-contrast="high"] .monthly-source-search-bar,
+html[data-contrast="high"] .monthly-search-scope-bar,
+html[data-contrast="high"] .monthly-cross-month-btn {
   background: #ffffff !important;
   color: #000000 !important;
   border: 2px solid #000000 !important;
@@ -2095,7 +2163,8 @@ html[data-contrast="high"] .monthly-source-search-bar {
 html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card > span,
 html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card > strong,
 html[data-contrast="high"] .monthly-kpi-panel .monthly-kpi-card > small,
-html[data-contrast="high"] .monthly-source-reset-btn {
+html[data-contrast="high"] .monthly-source-reset-btn,
+html[data-contrast="high"] .monthly-cross-month-badge {
   color: #000000 !important;
 }
 

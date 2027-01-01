@@ -1,8 +1,9 @@
 export const LOCAL_DB_NAME = 'qc_react_local_v2'
-export const LOCAL_DB_VERSION = 4
+export const LOCAL_DB_VERSION = 5
 export const DRAFT_STORE = 'drafts'
 export const QUEUE_STORE = 'queue'
 export const IMAGE_STORE = 'draft_images'
+export const MASTER_CACHE_STORE = 'master_cache'
 
 export function openLocalDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -25,6 +26,7 @@ export function openLocalDb(): Promise<IDBDatabase> {
         const images = tx?.objectStore(IMAGE_STORE)
         if (images && !images.indexNames.contains('draftKey')) images.createIndex('draftKey', 'draftKey', { unique: false })
       }
+      if (!db.objectStoreNames.contains(MASTER_CACHE_STORE)) db.createObjectStore(MASTER_CACHE_STORE, { keyPath: 'key' })
     }
 
     request.onsuccess = () => {

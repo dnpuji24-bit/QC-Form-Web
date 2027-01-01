@@ -3,6 +3,7 @@ import { getUserProfileDoc } from './userRepository'
 import {collection,doc,getDoc,getDocsFromServer,serverTimestamp,setDoc,writeBatch} from 'firebase/firestore'
 import {firebaseAuth,firebaseAuthPersistenceReady,firestoreDb} from './firebase'
 import {canEditAccess} from './accessControl'
+import {bumpMasterCollectionVersion} from './masterDataCache'
 import type {User} from './types'
 import {conditionAt,dateMinute,key,normalizeEvent,type UnitCondition,type UnitEvent,type UnitNumber} from './unitDispatchModel'
 import ExcelExportMenu from './components/ExcelExportMenu'
@@ -97,6 +98,7 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
       }
       if(ops>450)throw Error('Terlalu banyak baris untuk disimpan sekaligus; simpan sebagian dahulu.')
       await batch.commit()
+      await bumpMasterCollectionVersion('master_unit_numbers',db)
       setMessage(rows.length+' baris unit tersimpan. Perubahan kondisi langsung berlaku untuk Shift 1 dan Shift 2.')
       setDrafts({});onSaved()
     }catch(e){setMessage(e instanceof Error?e.message:'Penyimpanan gagal.')}finally{setBusy(false)}
@@ -129,6 +131,7 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
         })
       }
       await batch.commit()
+      await bumpMasterCollectionVersion('master_unit_numbers',db)
       setNewOpen(false);setNewCode('')
       setNewRow({kindId:'',implement:'',brand:'',model:'',notes:'',year:'',serialNo:'',status:'READY'})
       setMessage('Unit '+code+' ditambahkan dan tersedia untuk kedua shift selama kondisinya Ready.')
@@ -166,6 +169,7 @@ export default function UnitMasterGrid({user,units,kinds,events,onSaved}:Props){
       }
       if(ops)await batch.commit()
     }
+    if(applied>0)await bumpMasterCollectionVersion('master_unit_numbers',db)
     onSaved()
     return {applied,skipped,message:`Impor Master Unit selesai: ${applied} diterapkan${skipped?`, ${skipped} dilewati`:''}.`}
   }
