@@ -1145,17 +1145,35 @@ html[data-contrast="high"] .plan-status.plan-status--bkm {
 
 /* --- Daily Plan: Monthly Plan Date Range Guard Indicators --- */
 .daily-range-scope-badge {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  width: auto !important;
+  height: auto !important;
+  max-width: 100%;
+  margin: 0 0 8px;
+  padding: 5px 10px;
+  border-radius: 9px;
   font-size: 11px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
   background: #eefaf3;
   color: #065f46;
   border: 1px solid rgba(4, 102, 69, 0.24);
+}
+
+.daily-mobile-workspace .daily-form-group .daily-activity-combobox > input {
+  padding-right: 40px !important;
+  text-overflow: ellipsis;
+}
+
+.daily-mobile-workspace .daily-form-group .plan-wo-search .activity-smartsearch-control > input {
+  padding-right: 64px !important;
+  text-overflow: ellipsis;
 }
 
 .daily-range-error-chip {

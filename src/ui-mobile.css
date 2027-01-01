@@ -714,6 +714,73 @@
     font-size: 13.5px !important;
   }
 
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-form-group .daily-activity-combobox > input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-form-group .daily-activity-combobox > input[readonly] {
+    padding-right: 40px !important;
+    text-overflow: ellipsis;
+  }
+
+  :is(.daily-plan-workspace, .actual-plan-workspace) .daily-form-group .plan-wo-search .activity-smartsearch-control > input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    padding-right: 62px !important;
+    text-overflow: ellipsis;
+  }
+
+  .daily-plan-workspace .daily-schedule-grid.no-inline-date {
+    grid-template-columns: minmax(88px, 0.34fr) minmax(0, 1fr) !important;
+  }
+
+  .daily-plan-workspace .daily-schedule-grid.no-inline-date > .plan-schedule-wide {
+    grid-column: auto !important;
+  }
+
+  .daily-plan-workspace .daily-entry-head {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    margin: 2px 0 6px !important;
+  }
+
+  .daily-plan-workspace .daily-entry-head .plan-modern-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 3px;
+  }
+
+  .daily-plan-workspace .daily-entry-head .plan-eyebrow-row {
+    gap: 5px;
+  }
+
+  .daily-plan-workspace .daily-entry-head .plan-eyebrow-pill,
+  .daily-plan-workspace .daily-entry-head .plan-count-badge {
+    font-size: 9.5px;
+    padding: 2px 7px;
+  }
+
+  .daily-plan-workspace .daily-entry-head h2 {
+    font-size: 1.02rem !important;
+    margin: 0 !important;
+    line-height: 1.2;
+  }
+
+  .daily-plan-workspace .daily-entry-head .row-actions {
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    gap: 5px !important;
+  }
+
+  .daily-plan-workspace .daily-entry-head .yin-refresh-button,
+  .daily-plan-workspace .daily-entry-head .plan-glyph.danger {
+    min-height: 34px !important;
+    height: 34px !important;
+  }
+
+  .daily-plan-workspace .daily-range-scope-badge {
+    font-size: 10.5px;
+    padding: 5px 8px;
+    margin-bottom: 7px;
+  }
+
   :is(.daily-plan-workspace, .actual-plan-workspace) input[type="checkbox"] {
     flex: 0 0 16px !important;
     width: 16px !important;

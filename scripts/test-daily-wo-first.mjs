@@ -153,5 +153,24 @@ test('DailyPlanWebEntryPanel and DailyWoSmartSearch enforce Monthly Plan Week da
   assert.doesNotMatch(css,/@media\s*\(\s*max-width:/)
   assert.match(css,/\.daily-range-scope-badge/)
   assert.match(css,/\.daily-range-error-chip/)
+  assert.match(css,/\.daily-range-scope-badge\s*\{[\s\S]*width:\s*auto\s*!important;[\s\S]*height:\s*auto\s*!important;/)
+  assert.match(entry,/<div className="daily-range-scope-badge"/)
+  assert.doesNotMatch(entry,/<span className="daily-range-scope-badge"/)
+  assert.match(entry,/no-inline-date/)
+
+  const mobileCss=read('src/ui-mobile.css')
+  assert.doesNotMatch(mobileCss,/@media[^{]*min-width:/)
+  assert.match(mobileCss,/\.daily-schedule-grid\.no-inline-date/)
+  assert.match(mobileCss,/\.daily-activity-combobox\s*>\s*input/)
+
+  const labelMatch=entry.match(/function monthlyOptionLabel\(row:Monthly\)\{[\s\S]*?\n\}/)
+  assert.ok(labelMatch,'monthlyOptionLabel must exist')
+  assert.doesNotMatch(labelMatch[0],/planLineId|monthKey|week/)
+  assert.match(labelMatch[0],/row\.woNumber/)
+  assert.match(labelMatch[0],/row\.pid/)
+
+  const prdCss=read('src/prd-tokens.css')
+  assert.doesNotMatch(prdCss,/@media\s*\(\s*max-width:/)
+  assert.match(prdCss,/\.ux-glass-option\s*\{[\s\S]*flex:\s*0\s+0\s+auto;/)
 })
 
