@@ -69,3 +69,11 @@ test('Versioned service worker caches emitted static assets only, preserves QC I
  assert.match(sw,/shellPaths\.has\(url\.pathname\)/)
  assert.doesNotMatch(sw,/indexedDB|deleteDatabase|firestore\.googleapis\.com|identitytoolkit/)
 })
+test('Offline lease preserves dotted permission keys and OfflinePortal checks access via canViewAccess',()=>{
+ const lease=createOfflineLease({...user,permissions:{...user.permissions,'tindak_lanjut.batalkan':'none',data_material_withdrawal:'edit'}},identity,project,now)
+ assert.equal(lease.user.permissions['tindak_lanjut.batalkan'],'none')
+ assert.equal(lease.user.permissions.data_material_withdrawal,'edit')
+ const offline=read('src/OfflinePortal.tsx')
+ assert.match(offline,/const permits=\(keys:PermissionKey\[\]\)=>keys\.some\(key=>canViewAccess\(user,key\)\)/)
+ assert.doesNotMatch(offline,/user\.permissions\?\.\[/)
+})

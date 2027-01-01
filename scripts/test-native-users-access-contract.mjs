@@ -275,6 +275,12 @@ test('Gelombang 5: 11 out-of-scope collections are excluded, no rules relaxation
  assert.ok(empAuditBlock,'missing employee_org_audit rules block')
  assert.match(empAuditBlock[0],/allow update, delete: if false;/)
 })
+test('Users & Access detects and allows syncing unpersisted catalog permission keys',()=>{
+ const ui=read('src/NativeUsersAccess.tsx')
+ assert.match(ui,/unsyncedRoleKeys/)
+ assert.match(ui,/const canSaveTemplate=dirtyPermissions>0\|\|unsyncedCount>0/)
+ assert.match(ui,/disabled=\{busy\|\|!canSaveTemplate\} onClick=\{\(\)=>void saveTemplate\(\)\}>Simpan Permission Role</)
+})
 
 
 

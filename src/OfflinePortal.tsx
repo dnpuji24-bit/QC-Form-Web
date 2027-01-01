@@ -6,7 +6,7 @@ import {operationalQueuedRecords} from './qcOperationalAdapters'
 import type {OfflineLease} from './qcOfflineLease.mjs'
 import {listOfflineMutations,type OfflineMutationEntry} from './offlineCacheAndQueue.mjs'
 import BkmWorkspace from './BkmWorkspace'
-import {canViewAccess} from './accessControl'
+import {canViewAccess,type PermissionKey} from './accessControl'
 import {applyUserPreferences,loadUserPreferences} from './userPreferences'
 import {formatOfflineVerifiedAge,formatWitTimestamp} from './witTime'
 
@@ -26,7 +26,7 @@ const MasterEmployeeWorkspace=lazy(()=>import('./MasterEmployeeWorkspace'))
 const CompanyMasterPanel=lazy(()=>import('./CompanyMasterPanel'))
 
 type QueueRow={id:string;date:string;paddock:string;unit:string;form:string}
-const entries=[
+const entries:Array<{key:string;title:string;permissions:PermissionKey[]}>=[
  {key:'qc',title:'Form QC (Spraying, Fertilizer & Data QC)',permissions:['qc_spraying','qc_fertilizer','qc_records','qc_dashboard']},
  {key:'cultivator',title:'QC Cultivator',permissions:['qc_cultivator']},
  {key:'monthly',title:'Monthly Plan',permissions:['data_plan_monthly','data_plan_monthly_import']},
@@ -54,8 +54,8 @@ export default function OfflinePortal({lease,onRetry,onLogout}:{lease:OfflineLea
  const [checking,setChecking]=useState(false)
  const [verifiedAge,setVerifiedAge]=useState(()=>formatOfflineVerifiedAge(lease.verifiedAt))
  const user=lease.user
- const permits=(keys:string[])=>keys.some(key=>['view','edit'].includes(user.permissions?.[key]||'none'))
- const menus=entries.filter(item=>item.key==='cultivator'?canViewAccess(user,'qc_cultivator'):permits(item.permissions))
+ const permits=(keys:PermissionKey[])=>keys.some(key=>canViewAccess(user,key))
+ const menus=entries.filter(item=>permits(item.permissions))
  const canSeeQueue=permits(['qc_records','qc_spraying','qc_fertilizer'])
 
  useEffect(()=>{

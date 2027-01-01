@@ -123,6 +123,7 @@ export default function NativeUsersAccess(){
  const [employees,setEmployees]=useState<EmployeeOption[]>([])
  const [serverTemplates,setServerTemplates]=useState<Record<string,NativeRolePermissions>>({})
  const [draftTemplates,setDraftTemplates]=useState<Record<string,NativeRolePermissions>>({})
+ const [unsyncedRoleKeys,setUnsyncedRoleKeys]=useState<Record<string,string[]>>({})
  const [draftRoles,setDraftRoles]=useState<Record<string,NativeRegistrationRole>>({})
  const [draftKaryawan,setDraftKaryawan]=useState<Record<string,string>>({})
  const [requestRoles,setRequestRoles]=useState<Record<string,NativeRegistrationRole>>({})
@@ -157,11 +158,13 @@ export default function NativeUsersAccess(){
      return {id:d.id,employeeId:String(raw?.employeeId||d.id).trim(),fullName:String(raw?.fullName||raw?.employeeId||d.id).trim(),jobTitle:String(raw?.jobTitle||'').trim()}
    }).sort((a,b)=>a.fullName.localeCompare(b.fullName,'id',{numeric:true})):[]
    const mapped:Record<string,NativeRolePermissions>={}
+   const unsynced:Record<string,string[]>={}
    for(const role of nativeRegistrationRoles){
      const raw=templates.docs.find(d=>d.id===role)?.data()?.permissions as Record<string,unknown>|undefined
      mapped[role]=permissionsFor(role,raw)
+     unsynced[role]=PERMISSION_CATALOG.filter(p=>!validMode(raw?.[p.key])).map(p=>p.key)
    }
-   setUsers(values);setRequests(registrations);setEmployees(empList);setServerTemplates(mapped);setDraftTemplates(mapped)
+   setUsers(values);setRequests(registrations);setEmployees(empList);setServerTemplates(mapped);setDraftTemplates(mapped);setUnsyncedRoleKeys(unsynced)
    setDraftRoles({});setDraftKaryawan({});setRequestRoles({})
  }
  async function run(action:()=>Promise<void>,success='Perubahan berhasil disimpan dan diverifikasi dari server.'){
@@ -201,6 +204,10 @@ export default function NativeUsersAccess(){
  const currentDraft=draftTemplates[selectedRole]||permissionsFor(selectedRole)
  const currentServer=serverTemplates[selectedRole]||permissionsFor(selectedRole)
  const dirtyPermissions=PERMISSION_CATALOG.filter(item=>currentDraft[item.key]!==currentServer[item.key]).length
+ const unsyncedKeys=unsyncedRoleKeys[selectedRole]||[]
+ const unsyncedKeySet=new Set(unsyncedKeys)
+ const unsyncedCount=unsyncedKeys.length
+ const canSaveTemplate=dirtyPermissions>0||unsyncedCount>0
  const permissionRows=PERMISSION_CATALOG.filter(item=>(permissionGroup==='all'||item.group===permissionGroup)
    &&(!debouncedPermissionSearch.trim()||[item.group,item.menu,item.subMenu,item.key].some(x=>x.toLowerCase().includes(debouncedPermissionSearch.trim().toLowerCase()))))
  const editPermissionRows=onlyDirtyPermissions?permissionRows.filter(item=>currentDraft[item.key]!==currentServer[item.key]):permissionRows
@@ -231,8 +238,13 @@ export default function NativeUsersAccess(){
      'Akses aplikasi @'+row.username+' '+(target?'diaktifkan':'dinonaktifkan')+'.')
  }
  async function saveTemplate(){
-   if(!dirtyPermissions)return
-   if(!window.confirm('Simpan '+dirtyPermissions+' perubahan permission untuk seluruh pengguna dengan role '+selectedRole+'?'))return
+   if(!canSaveTemplate)return
+   const confirmMsg=dirtyPermissions>0&&unsyncedCount>0
+     ?'Simpan '+dirtyPermissions+' perubahan permission (dan sinkronkan '+unsyncedCount+' izin baru) untuk seluruh pengguna dengan role '+selectedRole+'?'
+     :dirtyPermissions>0
+       ?'Simpan '+dirtyPermissions+' perubahan permission untuk seluruh pengguna dengan role '+selectedRole+'?'
+       :'Sinkronkan '+unsyncedCount+' izin baru ke dokumen server untuk seluruh pengguna dengan role '+selectedRole+'?'
+   if(!window.confirm(confirmMsg))return
    await run(()=>saveNativeRolePermissions(selectedRole,currentDraft),
      'Hak akses role '+selectedRole+' sudah disimpan di Firestore. Akun terkait akan menerima izin baru setelah sesi diperbarui.')
  }
@@ -453,7 +465,7 @@ export default function NativeUsersAccess(){
        </table></div>
      </>}
      {permView==='edit'&&<>
-       <div className="ua-section-bar"><div><h4>Ubah Permission: <span className="ua-role-label">{selectedRole}</span></h4><p>Perubahan berlaku untuk seluruh akun dengan role yang dipilih.</p></div><button className="ua-primary" type="button" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan {dirtyPermissions?dirtyPermissions+' Perubahan':'Permission'}</button></div>
+       <div className="ua-section-bar"><div><h4>Ubah Permission: <span className="ua-role-label">{selectedRole}</span></h4><p>Perubahan berlaku untuk seluruh akun dengan role yang dipilih.</p></div><button className="ua-primary" type="button" disabled={busy||!canSaveTemplate} onClick={()=>void saveTemplate()}>{dirtyPermissions?'Simpan '+dirtyPermissions+' Perubahan':unsyncedCount?'Sinkronkan '+unsyncedCount+' Izin Baru':'Simpan Permission'}</button></div>
        <div className="ua-filters">
          <label>Pilih Role<select value={selectedRole} disabled={busy} onChange={e=>{if(dirtyPermissions&&!window.confirm('Buang perubahan permission role ini yang belum disimpan?'))return;setSelectedRole(e.target.value as NativeRegistrationRole)}}>{nativeRegistrationRoles.map(r=><option key={r} value={r}>{r}</option>)}</select></label>
          <label>Cari menu<input type="search" value={permissionSearch} onChange={e=>setPermissionSearch(e.target.value)} placeholder="Cari menu / sub-menu…"/></label>
@@ -465,13 +477,13 @@ export default function NativeUsersAccess(){
          const ownLabel=item.reportAction?'Laporan sendiri':'Lihat'
          const allLabel=item.reportAction?'Semua laporan':'Edit'
          return <tr key={item.key} className={draft!==previous?'ua-modified':''}>
-           <td>{item.group}</td><td>{item.menu}</td><td>{item.subMenu}</td><td>{previous==='edit'?allLabel:previous==='view'?ownLabel:'Tidak Akses'}</td>
+           <td>{item.group}</td><td>{item.menu}</td><td>{item.subMenu}</td><td>{previous==='edit'?allLabel:previous==='view'?ownLabel:'Tidak Akses'}{unsyncedKeySet.has(item.key)&&<small className="ua-muted"> (default)</small>}</td>
            <td><select aria-label={'Permission '+item.key} value={draft} disabled={busy} onChange={e=>setDraftTemplates(current=>({...current,[selectedRole]:{...currentDraft,[item.key]:e.target.value as AccessMode}}))}>
              <option value="none">Tidak Akses</option><option value="view">{ownLabel}</option>{(!item.reportAction||!isQcMandor(selectedRole))&&<option value="edit">{allLabel}</option>}
            </select></td>
          </tr>})}</tbody></table></div>
        {!editPermissionRows.length&&<p className="ua-muted">{onlyDirtyPermissions?'Belum ada izin yang diubah untuk role ini.':'Tidak ada izin yang cocok dengan filter.'}</p>}
-       <div className="ua-footer"><span>{dirtyPermissions} perubahan belum disimpan</span><button type="button" disabled={busy||!dirtyPermissions} onClick={()=>setDraftTemplates(old=>({...old,[selectedRole]:{...currentServer}}))}>Batalkan Perubahan</button><button className="ua-primary" disabled={busy||!dirtyPermissions} onClick={()=>void saveTemplate()}>Simpan Permission Role</button></div>
+       <div className="ua-footer"><span>{dirtyPermissions?dirtyPermissions+' perubahan belum disimpan':unsyncedCount?unsyncedCount+' izin baru memakai default role (belum tersimpan eksplisit ke server)':'0 perubahan belum disimpan'}</span><button type="button" disabled={busy||!dirtyPermissions} onClick={()=>setDraftTemplates(old=>({...old,[selectedRole]:{...currentServer}}))}>Batalkan Perubahan</button><button className="ua-primary" disabled={busy||!canSaveTemplate} onClick={()=>void saveTemplate()}>Simpan Permission Role</button></div>
      </>}
    </section>}
    {view==='registrations'&&<section className="ua-pane">

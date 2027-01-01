@@ -24,4 +24,31 @@ test('legacy uppercase pending rejected',()=>assert.throws(()=>resolve(identity,
 test('legacy uppercase inactive rejected',()=>assert.throws(()=>resolve(identity,{...profile,status:'APPROVED',active:false},template,keys)))
 test('unknown mixed-case approval rejected',()=>assert.throws(()=>resolve(identity,{...profile,status:'Approved'},template,keys)))
 test('active string is not active boolean',()=>assert.equal(isApprovedFirebaseProfile({...profile,active:'true'}),false))
+test('legacy role template omits missing extension keys while coercing missing core keys to none',()=>{
+ const extKeys=['qc_records','data_plan_daily','data_material_withdrawal','data_bbm_request','tindak_lanjut.batalkan','ubah_rekaman_final','qc_cultivator']
+ const adminProfile={...profile,role:'admin'}
+ const legacyTemplate={role:'admin',permissions:{qc_records:'edit'}}
+ const resolved=resolve(identity,adminProfile,legacyTemplate,extKeys)
+ assert.equal(resolved.permissions.qc_records,'edit')
+ assert.equal(resolved.permissions.data_plan_daily,'none')
+ assert.equal(Object.hasOwn(resolved.permissions,'data_material_withdrawal'),false)
+ assert.equal(Object.hasOwn(resolved.permissions,'data_bbm_request'),false)
+ assert.equal(Object.hasOwn(resolved.permissions,'tindak_lanjut.batalkan'),false)
+ assert.equal(Object.hasOwn(resolved.permissions,'ubah_rekaman_final'),false)
+ assert.equal(Object.hasOwn(resolved.permissions,'qc_cultivator'),false)
+})
+test('explicit none or view on extension keys is strictly preserved',()=>{
+ const extKeys=['data_material_withdrawal','data_bbm_request','tindak_lanjut.batalkan']
+ const adminProfile={...profile,role:'admin'}
+ const resolved=resolve(identity,adminProfile,{role:'admin',permissions:{data_material_withdrawal:'none',data_bbm_request:'view','tindak_lanjut.batalkan':'none'}},extKeys)
+ assert.deepEqual(resolved.permissions,{data_material_withdrawal:'none',data_bbm_request:'view','tindak_lanjut.batalkan':'none'})
+})
+test('missing or mismatched template fails closed for both core and extension keys',()=>{
+ const extKeys=['qc_records','data_material_withdrawal','data_bbm_request','qc_cultivator','tindak_lanjut.batalkan']
+ const adminProfile={...profile,role:'admin'}
+ for(const badTemplate of [undefined,{role:'manager',permissions:{data_material_withdrawal:'edit'}}]){
+   const resolved=resolve(identity,adminProfile,badTemplate,extKeys)
+   for(const key of extKeys)assert.equal(resolved.permissions[key],'none',key+' must fail closed')
+ }
+})
 console.log('SUCCESS: '+n+' Firebase identity checks passed (no network, no writes)')

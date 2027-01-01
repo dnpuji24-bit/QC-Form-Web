@@ -31,7 +31,7 @@ export function createOfflineLease(user, identity, projectId, now = Date.now()) 
   }
   const permissions = Object.fromEntries(
     Object.entries(user.permissions || {}).filter(
-      ([key, value]) => /^[a-z_]+$/.test(key) && ['none', 'view', 'edit'].includes(value),
+      ([key, value]) => /^[a-z_.]+$/.test(key) && ['none', 'view', 'edit'].includes(value),
     ),
   )
   return {
