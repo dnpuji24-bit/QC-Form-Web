@@ -2425,10 +2425,35 @@ html[data-contrast="high"] .monthly-cross-month-badge {
   margin-top: 4px;
 }
 
+.monthly-pdf-export-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.monthly-pdf-excel-btn {
+  background: #ffffff !important;
+  color: #0b6e4f !important;
+  border: 1.5px solid #0b6e4f !important;
+}
+
+.monthly-pdf-excel-btn:hover:not(:disabled) {
+  background: #0b6e4f !important;
+  color: #ffffff !important;
+}
+
+.monthly-pdf-excel-btn:disabled {
+  background: #eef2f0 !important;
+  color: #6b7d74 !important;
+  border-color: #c5d4cb !important;
+}
+
 html[data-contrast="high"] .monthly-pdf-panel,
 html[data-contrast="high"] .monthly-pdf-kpi-card,
 html[data-contrast="high"] .monthly-pdf-accordion,
 html[data-contrast="high"] .monthly-pdf-week-chip,
+html[data-contrast="high"] .monthly-pdf-excel-btn,
 html[data-contrast="high"] .monthly-sync-panel .monthly-kpi-card {
   background: #ffffff !important;
   color: #000000 !important;

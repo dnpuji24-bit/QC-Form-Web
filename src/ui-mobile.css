@@ -1711,6 +1711,13 @@
     margin: 1px 0 0 !important;
   }
 
+  .monthly-pdf-panel .monthly-pdf-export-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
   .monthly-pdf-panel .monthly-pdf-head .summary-excel-button {
     width: 100%;
     min-height: 31px !important;

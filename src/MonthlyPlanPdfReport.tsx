@@ -44,6 +44,7 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
   const [bkmError, setBkmError] = useState('')
   const [cutoff, setCutoff] = useState(() => new Date().toISOString().slice(0, 10))
   const [printing, setPrinting] = useState(false)
+  const [exportingExcel, setExportingExcel] = useState(false)
   const [showWorks, setShowWorks] = useState(false)
   const [searchWork, setSearchWork] = useState('')
   const [showMaterial, setShowMaterial] = useState(false)
@@ -195,17 +196,54 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
     }
   }
 
+  async function downloadExcel() {
+    if (!summary.rows.length || loading || error) return
+    setExportingExcel(true)
+    try {
+      const { buildMonthlyPlanSemiExcelWorkbook } = await import('./monthlyPlanExcelBuilder.mjs')
+      const wb = await buildMonthlyPlanSemiExcelWorkbook({
+        monthKey,
+        cutoff,
+        weeks,
+        summary,
+        bkmError,
+        weekConfigs: monthWeeks,
+      })
+      const buffer = await wb.xlsx.writeBuffer()
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `Monthly-Plan-Actual-${monthKey}-${weeks.join('-')}.xlsx`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Excel gagal dibuat.')
+    } finally {
+      setExportingExcel(false)
+    }
+  }
+
   return (
     <section id="monthly-plan-pdf-report" className="panel monthly-pdf-panel">
       <div className="section-head monthly-pdf-head">
         <div className="monthly-heading-main">
-          <div className="monthly-eyebrow-row"><span className="monthly-eyebrow-pill">MONTHLY REPORT · PDF</span></div>
-          <h3>Monthly Plan PDF</h3>
+          <div className="monthly-eyebrow-row"><span className="monthly-eyebrow-pill">MONTHLY REPORT · PDF &amp; EXCEL</span></div>
+          <h3>Monthly Plan PDF &amp; Excel</h3>
           <p className="muted">Laporan semi-Excel target, aktual, dosis &amp; pemakaian bahan BKM · {monthKey}</p>
         </div>
-        <button type="button" className="summary-excel-button" disabled={!chosen.length || !weeks.length || printing || loading || !!error} onClick={download}>
-          {printing ? 'Membuat PDF…' : '↓ Export PDF'}
-        </button>
+        <div className="monthly-pdf-export-actions">
+          <button type="button" className="summary-excel-button" disabled={!chosen.length || !weeks.length || printing || exportingExcel || loading || !!error} onClick={download}>
+            {printing ? 'Membuat PDF…' : '↓ Export PDF'}
+          </button>
+          <button type="button" className="summary-excel-button monthly-pdf-excel-btn" disabled={!chosen.length || !weeks.length || exportingExcel || printing || loading || !!error} onClick={() => void downloadExcel()}>
+            {exportingExcel ? 'Membuat Excel…' : '↓ Export Excel'}
+          </button>
+        </div>
       </div>
       <div className="monthly-pdf-controls">
         <label className="monthly-pdf-field">
@@ -364,15 +402,20 @@ export default function MonthlyPlanPdfReport({ monthKey }: { monthKey: string })
                     </tbody>
                   </table>
                 </div>
-                <small className="muted">Format PDF A4 landscape semi-Excel (grup per No. WO + subtotal + total pemakaian bahan BKM).</small>
+                <small className="muted">Format PDF &amp; Excel (.xlsx) semi-Excel identik (grup per No. WO + subtotal + total pemakaian bahan BKM).</small>
               </div>
             )}
           </div>
           <div className="monthly-pdf-footer">
-            <small className="muted">{weeks.length} Week · {chosen.length} pekerjaan · PDF A4 landscape semi-Excel</small>
-            <button type="button" className="summary-excel-button" disabled={!chosen.length || !weeks.length || printing || !!error} onClick={download}>
-              {printing ? 'Membuat PDF…' : '↓ Export PDF'}
-            </button>
+            <small className="muted">{weeks.length} Week · {chosen.length} pekerjaan · PDF A4 landscape &amp; Excel (.xlsx) semi-Excel</small>
+            <div className="monthly-pdf-export-actions">
+              <button type="button" className="summary-excel-button" disabled={!chosen.length || !weeks.length || printing || exportingExcel || !!error} onClick={download}>
+                {printing ? 'Membuat PDF…' : '↓ Export PDF'}
+              </button>
+              <button type="button" className="summary-excel-button monthly-pdf-excel-btn" disabled={!chosen.length || !weeks.length || exportingExcel || printing || !!error} onClick={() => void downloadExcel()}>
+                {exportingExcel ? 'Membuat Excel…' : '↓ Export Excel'}
+              </button>
+            </div>
           </div>
         </>
       )}
