@@ -65,8 +65,6 @@ import type { OfflineFreshnessInfo } from './offlineCacheAndQueue.mjs'
 import type { User } from './types'
 import { witToday } from './witTime.mjs'
 import {
-  MONTH_OPTIONS_ID,
-  buildWithdrawalYearOptions,
   getDefaultWithdrawalPeriod,
   resolveMonthlyPlanKeysForWithdrawal,
   resolveWithdrawalPeriodRange,
@@ -160,17 +158,18 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
     () => resolveWithdrawalPeriodRange({ year: periodYear, month: periodMonth }),
     [periodYear, periodMonth],
   )
-  const yearOptions = useMemo(
-    () => buildWithdrawalYearOptions(Number(defaultPeriod.year)),
-    [defaultPeriod.year],
-  )
   const isCurrentPeriod = periodYear === defaultPeriod.year && periodMonth === defaultPeriod.month
+  const isAllPeriod = periodYear === 'ALL' || periodMonth === 'ALL'
+  const activeMonthInputValue = !isAllPeriod
+    ? `${periodYear}-${periodMonth}`
+    : `${defaultPeriod.year}-${defaultPeriod.month}`
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 200)
   const [statusFilter, setStatusFilter] = useState<'ALL' | MaterialWithdrawalStatus>('ALL')
   const [materialFilter, setMaterialFilter] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const hasActiveFilter = Boolean(search.trim() || statusFilter !== 'ALL' || materialFilter || dateFrom || dateTo)
 
   // Excel-style multi-row form state
   const [editingRowId, setEditingRowId] = useState('')
@@ -1025,46 +1024,22 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
           <div className="panel mw-filter-card">
             <div className="mw-period-bar" role="region" aria-label="Filter Periode Bulan dan Tahun Pengambilan Material">
               <div className="mw-period-controls">
-                <label className="mw-period-field">
-                  <span>Bulan</span>
-                  <select
-                    aria-label="Filter Bulan"
-                    value={periodYear === 'ALL' ? 'ALL' : periodMonth}
-                    disabled={periodYear === 'ALL'}
+                <label className="mw-period-field mw-period-calendar-field">
+                  <span>Periode (Bulan &amp; Tahun)</span>
+                  <input
+                    type="month"
+                    className={'mw-period-month-input' + (!isAllPeriod ? ' is-active' : '')}
+                    aria-label="Filter Periode Bulan dan Tahun"
+                    value={activeMonthInputValue}
                     onChange={e => {
-                      setPeriodMonth(e.target.value)
+                      const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(e.target.value.trim())
+                      if (!match) return
+                      setPeriodYear(match[1])
+                      setPeriodMonth(match[2])
                       setDateFrom('')
                       setDateTo('')
                     }}
-                  >
-                    {MONTH_OPTIONS_ID.map(item => (
-                      <option key={item.value} value={item.value}>{item.label}</option>
-                    ))}
-                    <option value="ALL">Semua Bulan</option>
-                  </select>
-                </label>
-                <label className="mw-period-field">
-                  <span>Tahun</span>
-                  <select
-                    aria-label="Filter Tahun"
-                    value={periodYear}
-                    onChange={e => {
-                      const nextYear = e.target.value
-                      setPeriodYear(nextYear)
-                      if (nextYear === 'ALL') {
-                        setPeriodMonth('ALL')
-                      } else if (periodYear === 'ALL' || periodMonth === 'ALL') {
-                        setPeriodMonth(defaultPeriod.month)
-                      }
-                      setDateFrom('')
-                      setDateTo('')
-                    }}
-                  >
-                    {yearOptions.map(y => (
-                      <option key={y} value={y}>{y}</option>
-                    ))}
-                    <option value="ALL">Semua Tahun</option>
-                  </select>
+                  />
                 </label>
                 <button
                   type="button"
@@ -1079,102 +1054,130 @@ export default function MaterialWithdrawalWorkspace({ user }: { user: User }) {
                 >
                   Bulan Ini
                 </button>
+                <button
+                  type="button"
+                  className={'mw-period-all-btn' + (isAllPeriod ? ' is-active' : '')}
+                  aria-pressed={isAllPeriod}
+                  onClick={() => {
+                    if (isAllPeriod) {
+                      setPeriodYear(defaultPeriod.year)
+                      setPeriodMonth(defaultPeriod.month)
+                    } else {
+                      setPeriodYear('ALL')
+                      setPeriodMonth('ALL')
+                    }
+                    setDateFrom('')
+                    setDateTo('')
+                  }}
+                >
+                  Semua Periode
+                </button>
               </div>
               <div className="mw-period-meta">
                 <span className="mw-period-badge">Periode: {periodRange.label}</span>
-                <small>{periodYear !== 'ALL' ? 'hemat kuota baca' : 'seluruh riwayat'}</small>
+                <small>{!isAllPeriod ? 'hemat kuota baca' : 'seluruh riwayat'}</small>
               </div>
             </div>
 
             <div className="mw-filter-grid">
-              <label>
-                <span>Cari (WO / Yonyou F1 / Material / Lokasi / PIC)</span>
-                <input
-                  type="search"
-                  placeholder="Ketik kata kunci…"
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Dari Tanggal</span>
-                <input
-                  type="date"
-                  min={periodRange.fromDate || undefined}
-                  max={periodRange.toDate || undefined}
-                  value={dateFrom}
-                  onChange={e => setDateFrom(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Sampai Tanggal</span>
-                <input
-                  type="date"
-                  min={periodRange.fromDate || undefined}
-                  max={periodRange.toDate || undefined}
-                  value={dateTo}
-                  onChange={e => setDateTo(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Status</span>
-                <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as 'ALL' | MaterialWithdrawalStatus)}>
-                  <option value="ALL">Semua Status</option>
-                  {MATERIAL_WITHDRAWAL_STATUSES.map(st => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>Nama Material</span>
-                <select value={materialFilter} onChange={e => setMaterialFilter(e.target.value)}>
-                  <option value="">Semua Material</option>
-                  {distinctUsedMaterials.map(name => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
+              <div className="mw-filter-row-primary">
+                <label className="mw-filter-search-field">
+                  <span>Cari (WO / Yonyou F1 / Material / Lokasi / PIC)</span>
+                  <input
+                    type="search"
+                    placeholder="Ketik kata kunci…"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Dari Tanggal</span>
+                  <input
+                    type="date"
+                    min={periodRange.fromDate || undefined}
+                    max={periodRange.toDate || undefined}
+                    value={dateFrom}
+                    onChange={e => setDateFrom(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Sampai Tanggal</span>
+                  <input
+                    type="date"
+                    min={periodRange.fromDate || undefined}
+                    max={periodRange.toDate || undefined}
+                    value={dateTo}
+                    onChange={e => setDateTo(e.target.value)}
+                  />
+                </label>
+              </div>
 
-            <div className="mw-toolbar-actions">
-              <button
-                type="button"
-                className="secondary ux-bounce-glass"
-                onClick={() => {
-                  setSearch('')
-                  setStatusFilter('ALL')
-                  setMaterialFilter('')
-                  setDateFrom('')
-                  setDateTo('')
-                }}
-              >
-                Reset Filter
-              </button>
-              <div className="mw-toolbar-right">
-                <button
-                  type="button"
-                  className="mw-wa-btn ux-bounce-glass"
-                  disabled={busy || !filteredRows.length}
-                  onClick={handleShareWhatsapp}
-                >
-                  Share ke WA
-                </button>
-                <button
-                  type="button"
-                  className="secondary ux-bounce-glass"
-                  disabled={busy || !filteredRows.length}
-                  onClick={() => void handleExportTemplate('xlsx')}
-                >
-                  Export Excel (.xlsx)
-                </button>
-                <button
-                  type="button"
-                  className="secondary ux-bounce-glass"
-                  disabled={busy || !filteredRows.length}
-                  onClick={() => void handleExportTemplate('ods')}
-                >
-                  Export ODS (.ods)
-                </button>
+              <div className="mw-filter-row-secondary">
+                <div className="mw-filter-secondary-fields">
+                  <label>
+                    <span>Status</span>
+                    <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as 'ALL' | MaterialWithdrawalStatus)}>
+                      <option value="ALL">Semua Status</option>
+                      {MATERIAL_WITHDRAWAL_STATUSES.map(st => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Nama Material</span>
+                    <select value={materialFilter} onChange={e => setMaterialFilter(e.target.value)}>
+                      <option value="">Semua Material</option>
+                      {distinctUsedMaterials.map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className={'mw-reset-icon-btn ux-bounce-glass' + (hasActiveFilter ? ' is-active' : '')}
+                    aria-label="Reset Filter"
+                    title="Reset Filter"
+                    onClick={() => {
+                      setSearch('')
+                      setStatusFilter('ALL')
+                      setMaterialFilter('')
+                      setDateFrom('')
+                      setDateTo('')
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                      <path d="M3 3v5h5" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div className="mw-toolbar-right">
+                  <button
+                    type="button"
+                    className="mw-wa-btn ux-bounce-glass"
+                    disabled={busy || !filteredRows.length}
+                    onClick={handleShareWhatsapp}
+                  >
+                    Share ke WA
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary ux-bounce-glass"
+                    disabled={busy || !filteredRows.length}
+                    onClick={() => void handleExportTemplate('xlsx')}
+                  >
+                    Export Excel (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary ux-bounce-glass"
+                    disabled={busy || !filteredRows.length}
+                    onClick={() => void handleExportTemplate('ods')}
+                  >
+                    Export ODS (.ods)
+                  </button>
+                </div>
               </div>
             </div>
           </div>
