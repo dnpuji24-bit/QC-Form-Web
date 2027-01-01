@@ -49,3 +49,12 @@ export function validateSupervisorAssignment(
 ): { ok: true } | { ok: false; reason: string }
 
 export function buildOrgChartTree(employees: OrgEmployeeRecord[]): OrgTreeNode[]
+
+export const ORG_ZOOM_MIN: number
+export const ORG_ZOOM_MAX: number
+export const ORG_ZOOM_STEP: number
+
+export function clampOrgZoom(value: number): number
+export function stepOrgZoom(current: number, direction: number): number
+export function computeFitOrgZoom(viewportWidth: number, contentWidth: number, padding?: number): number
+

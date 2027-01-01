@@ -15,7 +15,16 @@ import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useProgressiveRows } from './hooks/useProgressiveRows'
 import { SCHEMA_MASTER_KARYAWAN } from './excelExchange'
 import { planEmployeeImport, type ExistingEmployeeRecord } from './resourceMasterImport'
-import {buildOrgChartTree,resolveManualSupervisorAssignment,type OrgTreeNode} from './orgChart'
+import {
+  ORG_ZOOM_MAX,
+  ORG_ZOOM_MIN,
+  buildOrgChartTree,
+  clampOrgZoom,
+  computeFitOrgZoom,
+  resolveManualSupervisorAssignment,
+  stepOrgZoom,
+  type OrgTreeNode,
+} from './orgChart'
 
 type Employee={
   id:string
@@ -42,8 +51,8 @@ const txt=(value:unknown)=>String(value??'').trim()
 
 function OrgIcon({group=false}:{group?:boolean}){
   return group
-    ?<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
-    :<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
+    ?<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+    :<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
 }
 
 function OrgBranch({
@@ -150,6 +159,19 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   const [coordNote,setCoordNote]=useState('')
   const orgInnerRef=useRef<HTMLDivElement>(null)
   const orgSvgRef=useRef<SVGSVGElement>(null)
+  const orgScrollRef=useRef<HTMLDivElement>(null)
+  const [orgZoom,setOrgZoom]=useState<number>(1)
+  const [orgStageSize,setOrgStageSize]=useState<{w:number;h:number}|null>(null)
+  const orgZoomRef=useRef<number>(1)
+  orgZoomRef.current=orgZoom
+
+  function fitOrgToViewport(){
+    const scroll=orgScrollRef.current,inner=orgInnerRef.current
+    if(!scroll||!inner)return
+    const fit=computeFitOrgZoom(scroll.clientWidth,inner.offsetWidth,16)
+    setOrgZoom(fit)
+    scroll.scrollTo({left:0,top:0})
+  }
 
   useEffect(()=>{try{localStorage.setItem(COORD_STORAGE_KEY,JSON.stringify(coordPairs))}catch{}},[coordPairs])
 
@@ -240,6 +262,12 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
     const draw=()=>{
       const inner=orgInnerRef.current,svg=orgSvgRef.current
       if(!inner||!svg)return
+      const naturalW=inner.offsetWidth
+      const naturalH=inner.offsetHeight
+      if(naturalW>0&&naturalH>0){
+        setOrgStageSize(prev=>prev&&prev.w===naturalW&&prev.h===naturalH?prev:{w:naturalW,h:naturalH})
+      }
+      const z=orgZoom>0?orgZoom:1
       const base=inner.getBoundingClientRect()
       const cards=Array.from(inner.querySelectorAll<HTMLElement>('.org-card[data-role]'))
       let markup=''
@@ -249,28 +277,73 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
         if(!a||!b||a===b)return
         const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect()
         const left=ra.left<=rb.left?ra:rb,right=ra.left<=rb.left?rb:ra
-        const sameRow=Math.abs(left.top-right.top)<48
-        const ax=left.right-base.left,ay=left.top+left.height/2-base.top
-        const bx=right.left-base.left,by=right.top+right.height/2-base.top
+        const sameRow=Math.abs(left.top-right.top)/z<44
+        const ax=(left.right-base.left)/z,ay=(left.top+left.height/2-base.top)/z
+        const bx=(right.left-base.left)/z,by=(right.top+right.height/2-base.top)/z
         let lx=0,ly=0
         if(sameRow&&bx>ax+8){
-          lx=(ax+bx)/2;ly=(ay+by)/2-12
-          markup+=`<path class="org-coord-path" d="M ${ax} ${ay} L ${bx} ${by}"/><circle class="org-coord-dot" cx="${ax}" cy="${ay}" r="4"/><circle class="org-coord-dot" cx="${bx}" cy="${by}" r="4"/>`
+          lx=(ax+bx)/2;ly=(ay+by)/2-10
+          markup+=`<path class="org-coord-path" d="M ${ax} ${ay} L ${bx} ${by}"/><circle class="org-coord-dot" cx="${ax}" cy="${ay}" r="3"/><circle class="org-coord-dot" cx="${bx}" cy="${by}" r="3"/>`
         }else{
-          const sx=left.left+left.width/2-base.left,sy=left.bottom-base.top
-          const ex=right.left+right.width/2-base.left,ey=right.top-base.top
+          const sx=(left.left+left.width/2-base.left)/z,sy=(left.bottom-base.top)/z
+          const ex=(right.left+right.width/2-base.left)/z,ey=(right.top-base.top)/z
           const midY=(sy+ey)/2+(idx%2===0?-8:8)
-          lx=(sx+ex)/2;ly=midY-10
-          markup+=`<path class="org-coord-path" d="M ${sx} ${sy} L ${sx} ${midY} L ${ex} ${midY} L ${ex} ${ey}"/><circle class="org-coord-dot" cx="${sx}" cy="${sy}" r="4"/><circle class="org-coord-dot" cx="${ex}" cy="${ey}" r="4"/>`
+          lx=(sx+ex)/2;ly=midY-8
+          markup+=`<path class="org-coord-path" d="M ${sx} ${sy} L ${sx} ${midY} L ${ex} ${midY} L ${ex} ${ey}"/><circle class="org-coord-dot" cx="${sx}" cy="${sy}" r="3"/><circle class="org-coord-dot" cx="${ex}" cy="${ey}" r="3"/>`
         }
-        markup+=`<rect class="org-coord-label-bg" x="${lx-34}" y="${ly-10}" width="68" height="18" rx="9"/><text class="org-coord-label-txt" x="${lx}" y="${ly+2}" text-anchor="middle">Koordinasi</text>`
+        markup+=`<rect class="org-coord-label-bg" x="${lx-28}" y="${ly-9}" width="56" height="15" rx="7.5"/><text class="org-coord-label-txt" x="${lx}" y="${ly+1.5}" text-anchor="middle">Koordinasi</text>`
       })
       svg.innerHTML=markup
     }
     const raf=requestAnimationFrame(draw)
     window.addEventListener('resize',draw)
     return()=>{cancelAnimationFrame(raf);window.removeEventListener('resize',draw)}
-  },[tab,orgRoots,coordPairs,orgGroupLeaves])
+  },[tab,orgRoots,coordPairs,orgGroupLeaves,orgZoom])
+
+  useEffect(()=>{
+    if(tab!=='orgchart')return
+    const el=orgScrollRef.current
+    if(!el)return
+    let startDist=0
+    let startZoom=1
+    const touchDist=(t:TouchList)=>{
+      const dx=t[0].clientX-t[1].clientX
+      const dy=t[0].clientY-t[1].clientY
+      return Math.hypot(dx,dy)
+    }
+    const onTouchStart=(e:TouchEvent)=>{
+      if(e.touches.length===2){
+        startDist=touchDist(e.touches)
+        startZoom=orgZoomRef.current
+      }
+    }
+    const onTouchMove=(e:TouchEvent)=>{
+      if(e.touches.length===2&&startDist>0){
+        e.preventDefault()
+        const next=clampOrgZoom(startZoom*(touchDist(e.touches)/startDist))
+        setOrgZoom(next)
+      }
+    }
+    const onTouchEnd=()=>{startDist=0}
+    const onWheel=(e:WheelEvent)=>{
+      if(!e.ctrlKey&&!e.metaKey)return
+      e.preventDefault()
+      const delta=e.deltaY<0?0.08:-0.08
+      setOrgZoom(clampOrgZoom(orgZoomRef.current+delta))
+    }
+    el.addEventListener('touchstart',onTouchStart,{passive:true})
+    el.addEventListener('touchmove',onTouchMove,{passive:false})
+    el.addEventListener('touchend',onTouchEnd,{passive:true})
+    el.addEventListener('touchcancel',onTouchEnd,{passive:true})
+    el.addEventListener('wheel',onWheel,{passive:false})
+    return()=>{
+      el.removeEventListener('touchstart',onTouchStart)
+      el.removeEventListener('touchmove',onTouchMove)
+      el.removeEventListener('touchend',onTouchEnd)
+      el.removeEventListener('touchcancel',onTouchEnd)
+      el.removeEventListener('wheel',onWheel)
+    }
+  },[tab,orgRoots.length])
 
   function startEditHierarchy(emp:Employee){
     setEditing(emp)
@@ -623,14 +696,60 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
         </div>
         {busy&&<p className="muted" style={{textAlign:'center'}}>Memuat bagan organisasi…</p>}
         {!busy&&!visibleRoots.length&&<p className="muted" style={{textAlign:'center'}}>Belum ada data karyawan untuk ditampilkan.</p>}
-        {visibleRoots.length>0&&<div className="org-canvas-scroll">
-          <div className="org-canvas-inner" ref={orgInnerRef}>
-            <svg className="org-coord-svg" ref={orgSvgRef}/>
-            <ul className="org-tree-ul">
-              {visibleRoots.map(root=><OrgBranch key={root.employee.id} node={root} coordPairs={coordPairs} groupLeaves={orgGroupLeaves} canEdit={canEdit} onSelectEmployee={startEditHierarchy} dockedPeers={dockedMap.get(root.employee.id)||[]} isRoot/>)}
-            </ul>
+        {visibleRoots.length>0&&<>
+          <div className="org-zoom-toolbar">
+            <div className="org-zoom-bar" role="group" aria-label="Kontrol zoom bagan organisasi">
+              <button
+                type="button"
+                className="org-zoom-btn"
+                aria-label="Zoom out bagan"
+                title="Perkecil bagan"
+                disabled={orgZoom<=ORG_ZOOM_MIN}
+                onClick={()=>setOrgZoom(v=>stepOrgZoom(v,-1))}
+              >−</button>
+              <button
+                type="button"
+                className="org-zoom-readout"
+                aria-label="Reset zoom ke 100%"
+                title="Klik untuk reset ke 100%"
+                onClick={()=>setOrgZoom(1)}
+              >{Math.round(orgZoom*100)}%</button>
+              <button
+                type="button"
+                className="org-zoom-btn"
+                aria-label="Zoom in bagan"
+                title="Perbesar bagan"
+                disabled={orgZoom>=ORG_ZOOM_MAX}
+                onClick={()=>setOrgZoom(v=>stepOrgZoom(v,1))}
+              >+</button>
+              <button
+                type="button"
+                className="org-zoom-fit-btn"
+                aria-label="Sesuaikan lebar layar"
+                title="Sesuaikan seluruh bagan dengan lebar layar"
+                onClick={fitOrgToViewport}
+              >Pas</button>
+            </div>
+            <span className="org-zoom-hint">Cubiti 2 jari di HP atau Ctrl + scroll di desktop untuk zoom</span>
           </div>
-        </div>}
+          <div className="org-canvas-scroll" ref={orgScrollRef}>
+            <div
+              className="org-zoom-stage"
+              style={orgStageSize?{width:Math.ceil(orgStageSize.w*orgZoom),height:Math.ceil(orgStageSize.h*orgZoom)}:undefined}
+            >
+              <div
+                className={'org-canvas-inner'+(orgStageSize?' is-scaled':'')}
+                ref={orgInnerRef}
+                style={{transform:`scale(${orgZoom})`,transformOrigin:'top left'}}
+              >
+                <svg className="org-coord-svg" ref={orgSvgRef}/>
+                <ul className="org-tree-ul">
+                  {visibleRoots.map(root=><OrgBranch key={root.employee.id} node={root} coordPairs={coordPairs} groupLeaves={orgGroupLeaves} canEdit={canEdit} onSelectEmployee={startEditHierarchy} dockedPeers={dockedMap.get(root.employee.id)||[]} isRoot/>)}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </>}
         <div className="org-legend">
           <div className="org-legend-items">
             <span><strong>KETERANGAN :</strong></span>

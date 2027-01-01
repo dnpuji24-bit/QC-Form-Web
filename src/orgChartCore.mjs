@@ -239,3 +239,35 @@ export function buildOrgChartTree(employees) {
 
   return roots.slice().sort(sortByName).map(toNode)
 }
+
+export const ORG_ZOOM_MIN = 0.25
+export const ORG_ZOOM_MAX = 2
+export const ORG_ZOOM_STEP = 0.1
+
+export function clampOrgZoom(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 1
+  const clamped = Math.min(ORG_ZOOM_MAX, Math.max(ORG_ZOOM_MIN, value))
+  return Math.round(clamped * 100) / 100
+}
+
+export function stepOrgZoom(current, direction) {
+  if (direction > 0) return clampOrgZoom(current + ORG_ZOOM_STEP)
+  if (direction < 0) return clampOrgZoom(current - ORG_ZOOM_STEP)
+  return clampOrgZoom(current)
+}
+
+export function computeFitOrgZoom(viewportWidth, contentWidth, padding = 16) {
+  if (
+    typeof viewportWidth !== 'number' ||
+    typeof contentWidth !== 'number' ||
+    !Number.isFinite(viewportWidth) ||
+    !Number.isFinite(contentWidth) ||
+    viewportWidth <= padding ||
+    contentWidth <= 0 ||
+    contentWidth <= viewportWidth - padding
+  ) {
+    return 1
+  }
+  return clampOrgZoom((viewportWidth - padding) / contentWidth)
+}
+

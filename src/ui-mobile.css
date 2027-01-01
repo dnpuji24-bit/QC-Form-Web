@@ -1208,6 +1208,49 @@
     padding-left: 8px;
   }
 
+  .org-board {
+    padding: 10px 8px 12px;
+    border-radius: 14px;
+  }
+
+  .org-board .section-head {
+    gap: 6px;
+    margin-bottom: 6px !important;
+  }
+
+  .org-board .section-head .badge {
+    font-size: 11px;
+    padding: 4px 9px;
+  }
+
+  .org-board .section-head .row-actions button {
+    min-height: 32px;
+    padding: 4px 9px;
+    font-size: 11px;
+  }
+
+  .org-board-title {
+    font-size: 13.5px;
+  }
+
+  .org-board-sub {
+    font-size: 10.5px;
+  }
+
+  .org-zoom-toolbar {
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .org-zoom-hint {
+    display: none;
+  }
+
+  .org-canvas-scroll {
+    max-height: 62dvh;
+    padding: 6px 6px 14px;
+  }
+
   .prd-table-footer {
     flex-direction: column;
     align-items: stretch;
