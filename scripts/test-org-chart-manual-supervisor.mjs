@@ -196,3 +196,26 @@ test('org chart UI and CSS render compact cards with zoom controls, pinch gestur
   assert.match(mobileCss, /\.org-canvas-scroll\s*\{/)
 })
 
+test('daftar karyawan renders compact UI with zoom controls, pinch gesture, and no-break NIK styling', () => {
+  const ws = readFileSync(new URL('../src/MasterEmployeeWorkspace.tsx', import.meta.url), 'utf8')
+  assert.match(ws, /aria-label="Zoom out daftar karyawan"/)
+  assert.match(ws, /aria-label="Zoom in daftar karyawan"/)
+  assert.match(ws, /aria-label="Reset zoom daftar karyawan ke 100%"/)
+  assert.match(ws, /aria-label="Sesuaikan lebar tabel karyawan"/)
+  assert.match(ws, /emp-table-zoom-stage/)
+  assert.match(ws, /emp-list-table/)
+  assert.match(ws, /emp-kpi-strip/)
+  assert.match(ws, /fitListToViewport/)
+
+  const prdCss = readFileSync(new URL('../src/prd-tokens.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(prdCss, /@media\s*\(\s*max-width:/)
+  assert.match(prdCss, /\.emp-kpi-strip\s*\{/)
+  assert.match(prdCss, /\.emp-list-table\s*\{/)
+  assert.match(prdCss, /\.emp-table-zoom-stage\s*\{/)
+  assert.match(prdCss, /overflow-wrap:\s*normal\s*!important/)
+
+  const mobileCss = readFileSync(new URL('../src/ui-mobile.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(mobileCss, /@media[^{]*min-width:/)
+  assert.match(mobileCss, /\.master-employee-workspace\s+\.emp-kpi-strip\s*\{/)
+  assert.match(mobileCss, /\.master-employee-workspace\s+\.emp-table-scroll\s*\{/)
+})

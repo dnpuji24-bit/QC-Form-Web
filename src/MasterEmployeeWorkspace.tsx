@@ -164,12 +164,33 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   const [orgStageSize,setOrgStageSize]=useState<{w:number;h:number}|null>(null)
   const orgZoomRef=useRef<number>(1)
   orgZoomRef.current=orgZoom
+  const listScrollRef=useRef<HTMLDivElement>(null)
+  const listInnerRef=useRef<HTMLDivElement>(null)
+  const [listZoom,setListZoom]=useState<number>(1)
+  const [listStageSize,setListStageSize]=useState<{w:number;h:number}|null>(null)
+  const [listViewportW,setListViewportW]=useState<number>(0)
+  const listZoomRef=useRef<number>(1)
+  listZoomRef.current=listZoom
+  const isListScaled=listZoom!==1
 
   function fitOrgToViewport(){
     const scroll=orgScrollRef.current,inner=orgInnerRef.current
     if(!scroll||!inner)return
     const fit=computeFitOrgZoom(scroll.clientWidth,inner.offsetWidth,16)
     setOrgZoom(fit)
+    scroll.scrollTo({left:0,top:0})
+  }
+
+  function fitListToViewport(){
+    const scroll=listScrollRef.current,inner=listInnerRef.current
+    if(!scroll||!inner)return
+    const table=inner.querySelector('table')
+    const naturalW=table?table.offsetWidth:inner.offsetWidth
+    if(naturalW<=scroll.clientWidth){
+      setListZoom(1)
+    }else{
+      setListZoom(computeFitOrgZoom(scroll.clientWidth,naturalW,4))
+    }
     scroll.scrollTo({left:0,top:0})
   }
 
@@ -345,6 +366,85 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
     }
   },[tab,orgRoots.length])
 
+  useEffect(()=>{
+    if(tab!=='list')return
+    const measureViewport=()=>{
+      const scroll=listScrollRef.current
+      if(!scroll)return
+      const w=scroll.clientWidth
+      if(w>0)setListViewportW(prev=>prev===w?prev:w)
+    }
+    const measureStage=()=>{
+      const inner=listInnerRef.current
+      if(!inner)return
+      const w=inner.offsetWidth
+      const h=inner.offsetHeight
+      if(w>0&&h>0){
+        setListStageSize(prev=>prev&&prev.w===w&&prev.h===h?prev:{w,h})
+      }
+    }
+    const onResize=()=>{
+      measureViewport()
+      measureStage()
+    }
+    const raf=requestAnimationFrame(onResize)
+    window.addEventListener('resize',onResize)
+    let ro:ResizeObserver|null=null
+    if(typeof ResizeObserver!=='undefined'&&listInnerRef.current){
+      ro=new ResizeObserver(()=>{measureStage()})
+      ro.observe(listInnerRef.current)
+    }
+    return()=>{
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize',onResize)
+      ro?.disconnect()
+    }
+  },[tab,rowPager.visibleRows.length,debouncedSearch,canEdit,busy,listZoom])
+
+  useEffect(()=>{
+    if(tab!=='list')return
+    const el=listScrollRef.current
+    if(!el)return
+    let startDist=0
+    let startZoom=1
+    const touchDist=(t:TouchList)=>{
+      const dx=t[0].clientX-t[1].clientX
+      const dy=t[0].clientY-t[1].clientY
+      return Math.hypot(dx,dy)
+    }
+    const onTouchStart=(e:TouchEvent)=>{
+      if(e.touches.length===2){
+        startDist=touchDist(e.touches)
+        startZoom=listZoomRef.current
+      }
+    }
+    const onTouchMove=(e:TouchEvent)=>{
+      if(e.touches.length===2&&startDist>0){
+        e.preventDefault()
+        setListZoom(clampOrgZoom(startZoom*(touchDist(e.touches)/startDist)))
+      }
+    }
+    const onTouchEnd=()=>{startDist=0}
+    const onWheel=(e:WheelEvent)=>{
+      if(!e.ctrlKey&&!e.metaKey)return
+      e.preventDefault()
+      const delta=e.deltaY<0?0.08:-0.08
+      setListZoom(clampOrgZoom(listZoomRef.current+delta))
+    }
+    el.addEventListener('touchstart',onTouchStart,{passive:true})
+    el.addEventListener('touchmove',onTouchMove,{passive:false})
+    el.addEventListener('touchend',onTouchEnd,{passive:true})
+    el.addEventListener('touchcancel',onTouchEnd,{passive:true})
+    el.addEventListener('wheel',onWheel,{passive:false})
+    return()=>{
+      el.removeEventListener('touchstart',onTouchStart)
+      el.removeEventListener('touchmove',onTouchMove)
+      el.removeEventListener('touchend',onTouchEnd)
+      el.removeEventListener('touchcancel',onTouchEnd)
+      el.removeEventListener('wheel',onWheel)
+    }
+  },[tab,rows.length])
+
   function startEditHierarchy(emp:Employee){
     setEditing(emp)
     setEditJobTitle(emp.jobTitle)
@@ -511,7 +611,7 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
   if(!canViewAccess(user,'data_master_employees'))return <p>Anda belum memiliki akses Master Karyawan.</p>
   return <section className="master-employee-workspace">
     <PlanOfflineBanner />
-    <div className="section-head">
+    <div className="section-head emp-workspace-head">
       <div><div className="eyebrow">DATA UnM / MASTER KARYAWAN</div><h2>Master Karyawan &amp; Struktur Organisasi</h2>
         <p className="muted">Identitas, jabatan, atasan langsung, Front, Shift, dan bagan organisasi pelaporan.</p></div>
       <div className="row-actions">
@@ -758,43 +858,117 @@ export default function MasterEmployeeWorkspace({user}:{user:User}){
           </div>
         </div>
       </div>
-    })():<div className="panel" style={{marginTop:12}}>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10}}>
-        {[
-          {label:'Total Karyawan',value:rows.length},
-          {label:'Employee ID Kosong',value:rows.filter(x=>!x.employeeId).length},
-          {label:'Status Cadangan',value:rows.filter(x=>x.reserveStatus.toUpperCase()==='CADANGAN').length},
-          {label:'Perlu Review',value:rows.filter(x=>x.needsReview).length}
-        ].map(x=><div key={x.label} style={{borderRadius:12,background:'var(--hijau-lembut)',padding:12}}><small className="muted">{x.label}</small><strong style={{display:'block',fontSize:23}}>{x.value}</strong></div>)}
-      </div>
-      <div style={{display:'grid',gap:5,marginTop:12}}>
-        <label htmlFor="emp-smart-search">Cari Employee ID, nama, jabatan, unit, Front, Shift atau atasan</label>
-        <div className="lg-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setSearchOpen(false)}}>
-          <div className="ss-input-box">
-            <input id="emp-smart-search" autoComplete="off" value={search} onFocus={()=>setSearchOpen(true)} onChange={e=>{setSearch(e.target.value);setSearchOpen(true)}} placeholder="Smart search NIK / nama / jabatan / unit…"/>
-            {search&&<button type="button" className="ss-clear" aria-label="Bersihkan pencarian" onMouseDown={e=>e.preventDefault()} onClick={()=>{setSearch('');setSearchOpen(false)}}>×</button>}
-          </div>
-          {searchOpen&&<div className="lg-menu" role="listbox">
-            <div className="lg-menu-head"><span>Pilihan SmartSearch Karyawan</span><span>{smartSuggestions.length} cocok</span></div>
-            {smartSuggestions.length?smartSuggestions.map(item=><button key={item} type="button" className={'lg-opt'+(item.toLowerCase()===search.trim().toLowerCase()?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>{setSearch(item);setSearchOpen(false)}}><span>{item}</span><span className="lg-opt-pick">Pilih</span></button>):<div className="lg-empty">Tidak ada pilihan yang cocok dengan &ldquo;{search}&rdquo;.</div>}
-          </div>}
+    })():(()=>{
+      const missingNikCount=rows.filter(x=>!x.employeeId).length
+      const cadanganCount=rows.filter(x=>x.reserveStatus.toUpperCase()==='CADANGAN').length
+      const reviewCount=rows.filter(x=>x.needsReview).length
+      const kpis=[
+        {label:'Total Karyawan',value:rows.length,warn:false},
+        {label:'Employee ID Kosong',value:missingNikCount,warn:missingNikCount>0},
+        {label:'Status Cadangan',value:cadanganCount,warn:false},
+        {label:'Perlu Review',value:reviewCount,warn:reviewCount>0},
+      ]
+      return <div className="panel emp-list-panel">
+        <div className="emp-kpi-strip">
+          {kpis.map(x=><div key={x.label} className={'emp-kpi-card'+(x.warn?' is-warn':'')}>
+            <span className="emp-kpi-label">{x.label}</span>
+            <strong className="emp-kpi-value">{x.value}</strong>
+          </div>)}
         </div>
+        <div className="emp-list-toolbar">
+          <div className="emp-search-field">
+            <label htmlFor="emp-smart-search" className="emp-search-label">Cari karyawan</label>
+            <div className="lg-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setSearchOpen(false)}}>
+              <div className="ss-input-box">
+                <input id="emp-smart-search" autoComplete="off" value={search} onFocus={()=>setSearchOpen(true)} onChange={e=>{setSearch(e.target.value);setSearchOpen(true)}} placeholder="Cari NIK / nama / jabatan / unit / Front / Shift / atasan…"/>
+                {search&&<button type="button" className="ss-clear" aria-label="Bersihkan pencarian" onMouseDown={e=>e.preventDefault()} onClick={()=>{setSearch('');setSearchOpen(false)}}>×</button>}
+              </div>
+              {searchOpen&&<div className="lg-menu" role="listbox">
+                <div className="lg-menu-head"><span>Pilihan SmartSearch Karyawan</span><span>{smartSuggestions.length} cocok</span></div>
+                {smartSuggestions.length?smartSuggestions.map(item=><button key={item} type="button" className={'lg-opt'+(item.toLowerCase()===search.trim().toLowerCase()?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>{setSearch(item);setSearchOpen(false)}}><span>{item}</span><span className="lg-opt-pick">Pilih</span></button>):<div className="lg-empty">Tidak ada pilihan yang cocok dengan &ldquo;{search}&rdquo;.</div>}
+              </div>}
+            </div>
+          </div>
+          <div className="emp-zoom-wrap">
+            <div className="org-zoom-bar emp-zoom-bar" role="group" aria-label="Kontrol zoom daftar karyawan">
+              <button
+                type="button"
+                className="org-zoom-btn"
+                aria-label="Zoom out daftar karyawan"
+                title="Perkecil tabel karyawan"
+                disabled={listZoom<=ORG_ZOOM_MIN}
+                onClick={()=>setListZoom(v=>stepOrgZoom(v,-1))}
+              >−</button>
+              <button
+                type="button"
+                className="org-zoom-readout"
+                aria-label="Reset zoom daftar karyawan ke 100%"
+                title="Klik untuk reset ke 100%"
+                onClick={()=>setListZoom(1)}
+              >{Math.round(listZoom*100)}%</button>
+              <button
+                type="button"
+                className="org-zoom-btn"
+                aria-label="Zoom in daftar karyawan"
+                title="Perbesar tabel karyawan"
+                disabled={listZoom>=ORG_ZOOM_MAX}
+                onClick={()=>setListZoom(v=>stepOrgZoom(v,1))}
+              >+</button>
+              <button
+                type="button"
+                className="org-zoom-fit-btn"
+                aria-label="Sesuaikan lebar tabel karyawan"
+                title="Sesuaikan seluruh kolom tabel dengan lebar layar"
+                onClick={fitListToViewport}
+              >Pas</button>
+            </div>
+            <span className="emp-zoom-meta">{filtered.length}/{rows.length}</span>
+            <span className="emp-zoom-hint">Cubiti 2 jari / Ctrl+scroll</span>
+          </div>
+        </div>
+        <div className="table-wrap emp-table-scroll" ref={listScrollRef}>
+          <div
+            className="emp-table-zoom-stage"
+            style={isListScaled&&listStageSize?{width:Math.ceil(listStageSize.w*listZoom),height:Math.ceil(listStageSize.h*listZoom)}:undefined}
+          >
+            <div
+              className={'emp-table-zoom-inner'+(isListScaled?' is-scaled':'')}
+              ref={listInnerRef}
+              style={isListScaled?{transform:`scale(${listZoom})`,transformOrigin:'top left',minWidth:listViewportW>0?listViewportW:undefined}:undefined}
+            >
+              <table className="emp-list-table"><thead><tr>
+                <th className="emp-col-nik">Employee ID</th>
+                <th className="emp-col-name">Nama</th>
+                <th className="emp-col-role">Jabatan</th>
+                <th className="emp-col-sup">Atasan Langsung</th>
+                <th className="emp-col-code">Unit Code</th>
+                <th className="emp-col-code">Front</th>
+                <th className="emp-col-shift">Shift</th>
+                <th className="emp-col-status">Status</th>
+                {canEdit&&<th className="emp-col-action">Aksi</th>}
+              </tr></thead>
+                <tbody>{busy&&!rows.length?<TableSkeletonRows columns={canEdit?9:8} label="Memuat Master Karyawan…"/>:rowPager.visibleRows.map(x=>{
+                  const statusTone=x.reserveStatus?'active':x.needsReview?'warn':'muted'
+                  const statusLabel=x.reserveStatus||(x.needsReview?'Perlu Review':'Belum ditentukan')
+                  return <tr key={x.id}>
+                    <td className="emp-col-nik">{x.employeeId||<span className="emp-nik-empty">Belum ada</span>}</td>
+                    <td className="emp-col-name"><strong>{x.fullName}</strong></td>
+                    <td className="emp-col-role">{x.jobTitle||'—'}</td>
+                    <td className="emp-col-sup">{x.supervisorName?(x.supervisorEmployeeId?`${x.supervisorName} (${x.supervisorEmployeeId})`:x.supervisorName):(x.supervisorEmployeeId||'—')}</td>
+                    <td className="emp-col-code">{x.unitCode||'—'}</td>
+                    <td className="emp-col-code">{x.front||x.frontRaw||'—'}</td>
+                    <td className="emp-col-shift">{x.shift||x.shiftRaw||'—'}</td>
+                    <td className="emp-col-status"><span className={`emp-status-chip is-${statusTone}`}>{statusLabel}</span></td>
+                    {canEdit&&<td className="emp-col-action"><button type="button" className="emp-row-action-btn" onClick={()=>startEditHierarchy(x)}>Atur Atasan</button></td>}
+                  </tr>
+                })}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        {!filtered.length&&!busy&&<p className="muted">{rows.length?'Tidak ada karyawan yang cocok.':'Belum ada data karyawan. Gunakan Import Karyawan untuk membaca Sheet1.'}</p>}
+        <TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="karyawan" onLoadMore={rowPager.loadMore}/>
       </div>
-      <div className="table-wrap" style={{marginTop:12,maxHeight:620,overflow:'auto'}}>
-        <table><thead><tr><th>Employee ID</th><th>Nama</th><th>Jabatan</th><th>Atasan Langsung</th><th>Unit Code</th><th>Front</th><th>Shift</th><th>Status</th>{canEdit&&<th>Aksi</th>}</tr></thead>
-          <tbody>{busy&&!rows.length?<TableSkeletonRows columns={canEdit?9:8} label="Memuat Master Karyawan…"/>:rowPager.visibleRows.map(x=><tr key={x.id}>
-            <td>{x.employeeId||<span style={{color:'#b45309'}}>Belum ada</span>}</td><td><strong>{x.fullName}</strong></td>
-            <td>{x.jobTitle||'—'}</td>
-            <td>{x.supervisorName?(x.supervisorEmployeeId?`${x.supervisorName} (${x.supervisorEmployeeId})`:x.supervisorName):(x.supervisorEmployeeId||'—')}</td>
-            <td>{x.unitCode||'—'}</td>
-            <td>{x.front||x.frontRaw||'—'}</td><td>{x.shift||x.shiftRaw||'—'}</td>
-            <td>{x.reserveStatus|| (x.needsReview?'Perlu Review':'Belum ditentukan')}</td>
-            {canEdit&&<td><button type="button" onClick={()=>startEditHierarchy(x)}>Atur Atasan</button></td>}
-          </tr>)}</tbody>
-        </table>
-      </div>
-      {!filtered.length&&!busy&&<p className="muted">{rows.length?'Tidak ada karyawan yang cocok.':'Belum ada data karyawan. Gunakan Import Karyawan untuk membaca Sheet1.'}</p>}
-      <TablePaginationFooter visibleCount={rowPager.visibleCount} totalCount={rowPager.totalCount} hasMore={rowPager.hasMore} loading={busy} itemLabel="karyawan" onLoadMore={rowPager.loadMore}/>
-    </div>}
+    })()}
   </section>
 }

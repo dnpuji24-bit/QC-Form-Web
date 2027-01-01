@@ -3272,6 +3272,275 @@ html[data-contrast="high"] .org-zoom-fit-btn {
 .org-legend-items { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
 .org-line-solid { display: inline-block; width: 28px; border-top: 2px solid #0b3d2b; vertical-align: middle; margin-right: 6px; }
 .org-line-dash { display: inline-block; width: 28px; border-top: 2px dashed #0b5d40; vertical-align: middle; margin-right: 6px; }
+/* === Master Karyawan: Compact Daftar Karyawan & Table Zoom === */
+.master-employee-workspace .emp-workspace-head {
+  margin-bottom: 10px;
+  gap: 10px;
+}
+.master-employee-workspace .emp-workspace-head h2 {
+  font-size: 1.24rem;
+  margin: 2px 0;
+}
+.master-employee-workspace .emp-workspace-head p.muted {
+  font-size: 12px;
+  margin: 0;
+  line-height: 1.35;
+}
+.master-employee-workspace .emp-workspace-head .row-actions button {
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 12px;
+}
+.emp-list-panel {
+  margin-top: 10px;
+  padding: 12px 14px;
+}
+.emp-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.emp-kpi-card {
+  border-radius: 10px;
+  background: var(--hijau-lembut, #eefaf3);
+  border: 1px solid rgba(7, 61, 44, 0.14);
+  padding: 7px 10px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.emp-kpi-card.is-warn {
+  background: #fffbeb;
+  border-color: rgba(180, 83, 9, 0.28);
+}
+.emp-kpi-card.is-warn .emp-kpi-value {
+  color: #b45309;
+}
+.emp-kpi-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-text-muted, #455252);
+}
+.emp-kpi-value {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #073d2c;
+}
+.emp-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+.emp-search-field {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.emp-search-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-muted, #455252);
+}
+.emp-search-field .ss-input-box input {
+  min-height: 36px !important;
+  padding: 6px 32px 6px 10px !important;
+  font-size: 12.5px !important;
+  border-radius: 10px !important;
+}
+.emp-zoom-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.emp-zoom-bar .org-zoom-btn,
+.emp-zoom-bar .org-zoom-readout,
+.emp-zoom-bar .org-zoom-fit-btn {
+  height: 28px;
+  min-height: 28px;
+}
+.emp-zoom-bar .org-zoom-btn {
+  width: 28px;
+  min-width: 28px;
+}
+.emp-zoom-meta {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eefaf3;
+  border: 1px solid rgba(4, 102, 69, 0.2);
+  color: #073d2c;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.emp-zoom-hint {
+  font-size: 10.5px;
+  color: var(--prd-muted, #455252);
+  white-space: nowrap;
+}
+.emp-table-scroll {
+  margin-top: 10px;
+  max-height: 64dvh;
+  overflow: auto;
+  border-radius: 12px;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+.emp-table-zoom-stage {
+  position: relative;
+  width: 100%;
+}
+.emp-table-zoom-inner {
+  position: relative;
+  width: 100%;
+  min-width: max-content;
+  transform-origin: top left;
+}
+.emp-table-zoom-inner.is-scaled {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+}
+.emp-list-table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.emp-list-table th,
+.emp-list-table td {
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  vertical-align: middle;
+}
+.emp-list-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 6px 8px !important;
+  font-size: 10.5px !important;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap !important;
+  line-height: 1.2;
+}
+.emp-list-table tbody td {
+  padding: 5px 8px !important;
+  font-size: 11.5px !important;
+  line-height: 1.28;
+}
+.emp-list-table tbody tr:nth-child(even) {
+  background: rgba(7, 61, 44, 0.02);
+}
+.emp-list-table .emp-col-nik {
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px !important;
+  font-weight: 700;
+  color: #073d2c;
+}
+.emp-nik-empty {
+  color: #b45309;
+  font-family: inherit;
+  font-weight: 700;
+}
+.emp-list-table .emp-col-name {
+  min-width: 135px;
+  max-width: 200px;
+  white-space: normal;
+  overflow-wrap: break-word !important;
+}
+.emp-list-table .emp-col-role {
+  min-width: 110px;
+  max-width: 175px;
+  white-space: normal;
+  overflow-wrap: break-word !important;
+}
+.emp-list-table .emp-col-sup {
+  min-width: 130px;
+  max-width: 205px;
+  white-space: normal;
+  overflow-wrap: break-word !important;
+  color: var(--color-text-muted, #455252);
+}
+.emp-list-table .emp-col-code {
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums;
+}
+.emp-list-table .emp-col-shift {
+  white-space: nowrap !important;
+  text-align: center;
+}
+.emp-list-table .emp-col-status {
+  white-space: nowrap !important;
+}
+.emp-list-table .emp-col-action {
+  white-space: nowrap !important;
+  text-align: right;
+}
+.emp-status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.emp-status-chip.is-active {
+  background: #e6f6ee;
+  color: #046645;
+  border: 1px solid rgba(4, 102, 69, 0.22);
+}
+.emp-status-chip.is-warn {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid rgba(180, 83, 9, 0.24);
+}
+.emp-status-chip.is-muted {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid rgba(100, 116, 139, 0.2);
+}
+.emp-row-action-btn {
+  min-height: 26px !important;
+  padding: 3px 8px !important;
+  border-radius: 7px !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  background: #eefaf3 !important;
+  color: #073d2c !important;
+  border: 1px solid rgba(4, 102, 69, 0.24) !important;
+}
+.emp-row-action-btn:hover:not(:disabled) {
+  background: #046645 !important;
+  color: #ffffff !important;
+  border-color: #046645 !important;
+}
+html[data-contrast="high"] .emp-kpi-card,
+html[data-contrast="high"] .emp-status-chip,
+html[data-contrast="high"] .emp-row-action-btn,
+html[data-contrast="high"] .emp-zoom-meta {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
 /* === PHASE 5: UNIT MANAGEMENT, KALKULATOR NOZZLE & UX BOUNCE SPOTLIGHT GLASS === */
 .ux-bounce-glass,
 .ud-kpi-card,
