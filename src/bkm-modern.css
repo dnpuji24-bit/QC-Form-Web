@@ -446,6 +446,13 @@
   flex: none;
 }
 
+.bkm-workspace .bkm-mobile-icon-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: block;
+}
+
 .bkm-workspace button.bkm-icon-button,
 .bkm-workspace .ant-btn.bkm-icon-button {
   width: 30px !important;

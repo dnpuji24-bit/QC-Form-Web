@@ -27,7 +27,7 @@ type BkmGlobalFormat={
  pdfLayout:BkmPdfLayoutConfig
 }
 
-function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'|'send'|'pdf'|'clean'}){
+function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|'copy'|'trash'|'send'|'pdf'|'clean'|'sync'|'draft'}){
  const paths={
   save:'M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7',
   excel:'M5 3h10l4 4v14H5z M15 3v5h4 M8 11l5 7m0-7l-5 7',
@@ -40,6 +40,8 @@ function ToolbarIcon({name}:{name:'save'|'excel'|'print'|'info'|'check'|'clear'|
   send:'M22 2 11 13 M22 2 15 22 11 13 2 9 22 2',
   pdf:'M6 2h9l5 5v15H6z M15 2v5h5 M9 13h6 M9 17h4',
   clean:'M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.5 20 M8.5 7.5l8 8',
+  sync:'M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5 M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16 M16 16h5v5',
+  draft:'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5 M12 11v6 M9.5 14.5 12 17l2.5-2.5',
  }
  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }
@@ -1323,8 +1325,8 @@ export default function BkmWorkspace({user,offlineOnly=false}:{user:User;offline
    </div>
    <div className="bkm-toolbar bkm-input-toolbar">
     <div className="bkm-input-actions">
-     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Muat sumber tanggal" disabled={!serverAvailable||busy||!editable} loading={sourceSyncing||(busy&&!saving&&!syncingActual)} onClick={()=>void load()}><span className="bkm-desktop-label">{sourceSyncing?'Menyinkronkan…':sourceLoaded?'Muat ulang sumber':'Muat sumber tanggal'}</span><span className="bkm-mobile-label">{sourceSyncing?'Sinkron…':sourceLoaded?'Muat ulang':'Muat sumber'}</span></Button>
-     <Button className="bkm-secondary-cta ux-bounce-glass" aria-label="Simpan draft lokal" disabled={busy||!editable} onClick={localSave}><span className="bkm-desktop-label">Simpan draft lokal</span><span className="bkm-mobile-label">Draft lokal</span></Button>
+     <Tooltip title={sourceSyncing?'Menyinkronkan sumber tanggal…':sourceLoaded?'Muat ulang sumber tanggal':'Muat sumber tanggal'}><span><Button className="bkm-secondary-cta bkm-mobile-icon-btn bkm-load-source-btn ux-bounce-glass" aria-label="Muat sumber tanggal" icon={<ToolbarIcon name="sync"/>} disabled={!serverAvailable||busy||!editable} loading={sourceSyncing||(busy&&!saving&&!syncingActual)} onClick={()=>void load()}><span className="bkm-desktop-label">{sourceSyncing?'Menyinkronkan…':sourceLoaded?'Muat ulang sumber':'Muat sumber tanggal'}</span></Button></span></Tooltip>
+     <Tooltip title="Simpan draft lokal di perangkat ini"><span><Button className="bkm-secondary-cta bkm-mobile-icon-btn bkm-local-draft-btn ux-bounce-glass" aria-label="Simpan draft lokal" icon={<ToolbarIcon name="draft"/>} disabled={busy||!editable} onClick={localSave}><span className="bkm-desktop-label">Simpan draft lokal</span></Button></span></Tooltip>
      <Tooltip title={saving?'Sedang menyimpan':isForeignRecap?'Hanya pembuat rekap atau Owner yang dapat mengubah rekap ini':!editable?'Tidak memiliki izin edit':!valid?'Lengkapi data sebelum menyimpan':!serverAvailable?'Offline: masuk antrean kirim otomatis':'Simpan Rekap BKM (belum memposting ke Actual Plan)'}><span><Button className={'bkm-icon-button bkm-save-button ux-bounce-glass'+(saveConfirmed?' bkm-save-confirmed':'')} aria-label="Simpan Rekap" type="primary" disabled={busy||!editable||!valid} loading={saving} icon={<ToolbarIcon name={saveConfirmed?'check':'save'}/>} onClick={()=>void save()}/></span></Tooltip>
      <Button className="bkm-sync-actual-btn ux-bounce-glass" type="primary" icon={<ToolbarIcon name="send"/>} loading={syncingActual} disabled={!canSyncActual} onClick={openSyncConfirm}>
       {report.actualSync?'Perbarui Actual Plan':'Kirim ke Actual Plan'}

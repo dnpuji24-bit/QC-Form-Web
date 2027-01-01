@@ -569,6 +569,13 @@ test('buildCleanedBkmDocument resets entries while keeping date/company/division
 
  const mobileCss=read('src/ui-mobile.css')
  assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-input-actions\s+\.bkm-clean-btn\b/)
+ assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-input-actions\s+\.bkm-mobile-icon-btn\s*\{[\s\S]*width:\s*36px\s*!important;[\s\S]*padding:\s*0\s*!important;/)
+ assert.match(mobileCss,/\.bkm-workspace\s+\.bkm-input-actions\s+\.bkm-mobile-icon-btn\s+\.bkm-desktop-label\s*\{\s*display:\s*none\s*!important;\s*\}/)
+ assert.match(ws,/'sync'\|'draft'/)
+ assert.match(ws,/bkm-mobile-icon-btn bkm-load-source-btn/)
+ assert.match(ws,/bkm-mobile-icon-btn bkm-local-draft-btn/)
+ assert.match(ws,/aria-label="Simpan draft lokal"/)
+ assert.match(bkmCss,/\.bkm-workspace\s+\.bkm-mobile-icon-btn\s+svg\b/)
 })
 
 test('shouldAutoSyncBkmSource triggers only for editable new BKM drafts with valid changed dates and UI contracts',async()=>{
